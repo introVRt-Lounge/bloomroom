@@ -239,3 +239,78 @@ describe("running order bake key", () => {
         );
     });
 });
+
+describe("which tempo figure a running order should use", () => {
+    // A beat tracker drops beats through breakdowns. Each dropped beat is a
+    // discontinuity in the index-to-time mapping, so a least-squares fit over
+    // the whole track tilts and reports the tempo LOW - measured at 10.2% of
+    // 7,758 analysed tracks, worst case 45 BPM under. The median interval is
+    // immune because a dropped beat is one long gap among hundreds.
+    //
+    // This is the arithmetic that justifies ordering by medianBpm rather than
+    // by a fitted grid; the fitting used for joins is a different problem with
+    // its own residual guard.
+    const { fitBeatGrid } = require("../dist/audio/djAnalyze");
+
+    function grid(bpm, count, dropEvery) {
+        const period = 60 / bpm;
+        const beats = [];
+        for (let i = 0; i < count; i += 1) {
+            if (dropEvery && i > 0 && i % dropEvery === 0) continue;
+            beats.push(Number((i * period).toFixed(2)));
+        }
+        return beats;
+    }
+
+    function medianBpm(beats) {
+        const d = [];
+        for (let i = 1; i < beats.length; i += 1) d.push(beats[i] - beats[i - 1]);
+        d.sort((a, b) => a - b);
+        return 60 / d[Math.floor(d.length / 2)];
+    }
+
+    it("a whole-track fit reads a gappy grid as far slower than it is", () => {
+        const beats = grid(174, 600, 7);
+        const fitted = fitBeatGrid(beats);
+        assert.ok(fitted, "the fit still produces a number");
+        assert.ok(
+            fitted.bpm < 160,
+            `a 174 BPM track with dropped beats fits at ${fitted.bpm.toFixed(1)}, which is why ordering must not use it`,
+        );
+    });
+
+    it("the median interval survives the same dropped beats", () => {
+        // 10 ms quantisation costs a little precision at speed: a true 174
+        // reads 171.4 off a grid rounded to centiseconds, and exactly 174.00
+        // off an unrounded one. That residue is what makes the median wrong
+        // for beat matching and harmless for ordering.
+        const beats = grid(174, 600, 7);
+        const got = medianBpm(beats);
+        assert.ok(
+            Math.abs(got - 174) < 4,
+            `median reads ${got.toFixed(1)} against a true 174 - quantisation only`,
+        );
+    });
+
+    it("so a fast gappy track sorts next to fast tracks, not slow ones", () => {
+        const fastGappy = medianBpm(grid(174, 600, 7));
+        assert.ok(
+            tempoScore(fastGappy, 172) > tempoScore(fastGappy, 120),
+            "the gappy 174 belongs beside 172, not beside 120",
+        );
+    });
+
+    it("the fitted figure loses tempo affinity with everything", () => {
+        // Worse than sorting it wrongly: 174 fits at 149, which is outside
+        // the tolerance of both a fast and a slow neighbour, so the track
+        // scores zero against the whole set and tempo stops influencing its
+        // placement at all.
+        const fitted = fitBeatGrid(grid(174, 600, 7));
+        assert.equal(tempoScore(fitted.bpm, 172), 0, "no affinity with a fast neighbour");
+        assert.equal(tempoScore(fitted.bpm, 120), 0, "nor with a slow one");
+        assert.ok(
+            tempoScore(medianBpm(grid(174, 600, 7)), 172) > 0,
+            "while the median keeps the affinity that ordering exists to use",
+        );
+    });
+});
