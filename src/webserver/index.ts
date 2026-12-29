@@ -62,6 +62,7 @@ import { sweepBakeDir } from "../audio/bakeSweep";
 import {
     indexState,
     indexedGenres,
+    indexedLibraryIds,
     searchTracksPage,
 } from "../audio/trackIndex";
 import {
@@ -71,6 +72,7 @@ import {
     type LibraryTrackPager,
 } from "../audio/trackIndexBuild";
 import { PREVIEW_BITRATE, previewBudgetBytes, previewStartTicks, previewWindow } from "../audio/trackPreview";
+import { startPrewarmSchedule } from "../audio/djPrewarmSchedule";
 import { ffmpegBinary } from "../audio/albumBake";
 import { spawn } from "child_process";
 import { Readable } from "stream";
@@ -1262,6 +1264,31 @@ configureAudioJobs({
 });
 void loadLedger();
 void loadAudioJobs();
+
+// Keep the beat-grid store current. Clearing the backlog took a borrowed GPU;
+// keeping it clear must not, or every album imported afterwards is invisible
+// to beatmatching until someone remembers to run a pass.
+startPrewarmSchedule(
+    () => indexedLibraryIds(),
+    async (libraryId, genres) => {
+        if (!djAnalyzerConfigured()) return;
+        if (runningPrewarms.has(libraryId)) return;
+        let stop = false;
+        runningPrewarms.set(libraryId, () => {
+            stop = true;
+        });
+        try {
+            await rebuildTrackIndex(libraryId, indexPager).catch(() => undefined);
+            const result = await prewarmLibraryGrids(libraryId, { genres, shouldStop: () => stop });
+            console.log(
+                `Scheduled pre-warm for ${libraryId}: ${result.analysed} analysed, ` +
+                    `${result.alreadyStored} already stored, ${result.failed} failed`,
+            );
+        } finally {
+            runningPrewarms.delete(libraryId);
+        }
+    },
+);
 
 console.log("Starting VRChat Jellyfin server...");
 
