@@ -318,7 +318,19 @@ async function analyzerHealthy(base: string): Promise<boolean> {
  * one; this stays at two because it hides upload and decode time for free.
  */
 const DEFAULT_PER_HOST = 2;
-const MAX_CONCURRENCY = 12;
+/**
+ * Ceiling on in-flight analyses.
+ *
+ * 12 was right when the ring was one or two CPU analysers at ~100 s a track:
+ * past that you were only queueing work behind a saturated host. A GPU ring
+ * answers in ~2 s, so twelve hosts hit this ceiling with one request each and
+ * the limit became the thing holding the ring back rather than protecting it.
+ *
+ * Still bounded, because every in-flight analysis also holds a downloaded track
+ * in memory on this side; unbounded concurrency would trade an idle GPU for an
+ * OOM. Set `DJ_ANALYZE_CONCURRENCY` to tune per deployment.
+ */
+const MAX_CONCURRENCY = 48;
 
 export function analyzeConcurrency(hostCount: number): number {
     const configured = parseInt(process.env.DJ_ANALYZE_CONCURRENCY || "", 10);

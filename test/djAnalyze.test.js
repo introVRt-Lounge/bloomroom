@@ -380,11 +380,12 @@ describe("spreading the analysis", () => {
             assert.equal(analyzeConcurrency(1), 2, "one host still runs two at a time");
             assert.equal(analyzeConcurrency(3), 6, "three hosts carry three times the work");
             assert.equal(analyzeConcurrency(0), 2, "never drops to nothing");
-            assert.equal(analyzeConcurrency(20), 12, "capped so a big ring cannot run away");
+            assert.equal(analyzeConcurrency(20), 40, "a 20-host ring runs 40 at a time");
+            assert.equal(analyzeConcurrency(100), 48, "capped so a big ring cannot run away");
             process.env.DJ_ANALYZE_CONCURRENCY = "4";
             assert.equal(analyzeConcurrency(1), 4, "the operator can override it");
             process.env.DJ_ANALYZE_CONCURRENCY = "999";
-            assert.equal(analyzeConcurrency(1), 12, "and the cap still holds");
+            assert.equal(analyzeConcurrency(1), 48, "and the cap still holds");
         } finally {
             if (saved === undefined) delete process.env.DJ_ANALYZE_CONCURRENCY;
             else process.env.DJ_ANALYZE_CONCURRENCY = saved;
