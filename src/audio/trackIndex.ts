@@ -314,6 +314,20 @@ export type IndexState = {
     status: string;
 };
 
+/**
+ * Libraries this station has indexed.
+ *
+ * The scheduled pre-warm needs to know what to work on without being told,
+ * and an indexed library is exactly the set it can act on - anything else has
+ * no track list to walk.
+ */
+export function indexedLibraryIds(): string[] {
+    const rows = openTrackIndex()
+        .prepare("SELECT libraryId FROM index_state WHERE trackCount > 0 ORDER BY libraryId")
+        .all() as Array<Record<string, unknown>>;
+    return rows.map((row) => String(row.libraryId));
+}
+
 export function indexState(libraryId: string): IndexState {
     const handle = openTrackIndex();
     const row = handle
