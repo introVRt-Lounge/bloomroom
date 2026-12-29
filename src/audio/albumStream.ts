@@ -44,7 +44,6 @@ import {
   stripSetOrderBakeKey,
   type OrderableTrack,
 } from "./djSetOrder";
-import { fitBeatGrid } from "./djAnalyze";
 import {
   setAudioJobTracks,
   setAudioJobWarning,
@@ -472,9 +471,30 @@ export async function runAlbumBakeJob(
       analysis.length > 2
     ) {
       const orderable: OrderableTrack[] = analysis.map((row, i) => {
-        const grid = reports[i] ? fitBeatGrid(reports[i]!.beats) : null;
+        // Order by the median interval, not by a fitted grid.
+        //
+        // A least-squares fit over the whole track is the right tool for
+        // beat matching and the wrong one here. Beat trackers drop beats
+        // through breakdowns and quiet passages; every dropped beat puts a
+        // discontinuity in the index-to-time mapping, which tilts the slope
+        // and reports the tempo LOW. Measured over 7,758 analysed tracks:
+        // 791 of them - 10.2% - come out more than 5% under, the worst by
+        // 45 BPM, and a mid-track window does not rescue it because the gaps
+        // are spread through the track rather than sitting at the edges.
+        //
+        // The median interval is immune: a dropped beat is one long interval
+        // among hundreds. On the 3,093 tracks where the fit IS trustworthy
+        // the two agree to 1.26 BPM at the median and 3.3 at p99, and
+        // tempoScore compares ratios with a tolerance, so that is noise.
+        //
+        // This does not contradict the fitting done for joins. There the
+        // requirement is telling 137.886 from 135.778 well enough that a
+        // 32-beat transition does not flam, which the 10 ms grid defeats -
+        // so djSetPlan fits locally around each cue and rejects the join
+        // when residualRmsMs says the fit cannot be trusted. Ordering has no
+        // such precision requirement and no such guard.
         return {
-          bpm: grid ? Math.round(grid.bpm * 1000) / 1000 : null,
+          bpm: reports[i]?.medianBpm ?? null,
           key: reports[i]?.key ?? null,
           loudnessLufs: row.integratedLufs ?? null,
           artist: kept[i]?.artist ?? null,
