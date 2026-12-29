@@ -470,6 +470,11 @@ app.post("/music/:libraryId/dj-prewarm", requireJellyfin, async (req, res) => {
         return;
     }
     const limit = Number(req.body?.limit) > 0 ? Number(req.body.limit) : undefined;
+    // Scope the pass to the genres that actually get beatmatched. A whole
+    // library is days of CPU and most of it is never mixed out of.
+    const genres = Array.isArray(req.body?.genres)
+        ? (req.body.genres as unknown[]).map((g) => String(g)).filter(Boolean)
+        : undefined;
     let stop = false;
     runningPrewarms.set(libraryId, () => {
         stop = true;
@@ -484,7 +489,7 @@ app.post("/music/:libraryId/dj-prewarm", requireJellyfin, async (req, res) => {
         await rebuildTrackIndex(libraryId, indexPager).catch((err) => {
             console.warn(`Could not refresh the index before pre-warming ${libraryId}:`, err);
         });
-        const result = await prewarmLibraryGrids(libraryId, { limit, shouldStop: () => stop });
+        const result = await prewarmLibraryGrids(libraryId, { limit, genres, shouldStop: () => stop });
         console.log(
             `DJ pre-warm finished for ${libraryId}: ${result.analysed} analysed, ` +
                 `${result.alreadyStored} already stored, ${result.failed} failed`,
