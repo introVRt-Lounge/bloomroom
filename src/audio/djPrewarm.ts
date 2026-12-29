@@ -76,6 +76,17 @@ export function pendingPrewarmTracks(tracks: PrewarmTrack[]): PrewarmTrack[] {
     return tracks.filter((track) => !hasGrid(track.itemId, sourceStamp(track)));
 }
 
+/**
+ * The track is gone, not the ring.
+ *
+ * Jellyfin keeps listing items whose files have been moved or renamed until it
+ * rescans, so a bulk pass walks straight into runs of 404s. Those must not
+ * count toward the dead-ring limit: the library reorganises constantly and a
+ * contiguous block of stale ids was repeatedly killing a pass whose analysers
+ * were all healthy.
+ */
+export class MissingTrackError extends Error {}
+
 /** A stalled host must not wedge the pass; both calls are bounded. */
 const DOWNLOAD_TIMEOUT_MS = 120000;
 const ANALYZE_TIMEOUT_MS = 600000;
@@ -87,7 +98,7 @@ async function analyseOne(base: string, itemId: string): Promise<DjTrackReport |
     const response = await fetch(client.buildStaticAudioUrl(itemId), {
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`download failed (${response.status})`);
+    if (!response.ok) throw new MissingTrackError(`download failed (${response.status})`);
     // The analyser reads whatever ffmpeg reads, so the original bytes go
     // straight up - no normalising pass, which is most of what made the
     // analyser's own cache useless. Nothing needs them on disk.
@@ -170,7 +181,8 @@ export async function prewarmLibraryGrids(
             if (index >= pending.length) return;
             const track = pending[index];
             let stored = false;
-            for (let attempt = 0; attempt < hosts.length && !stored; attempt += 1) {
+            let missing = false;
+            for (let attempt = 0; attempt < hosts.length && !stored && !missing; attempt += 1) {
                 const base = hosts[(slot + index + attempt) % hosts.length];
                 try {
                     const report = await analyseOne(base, track.itemId);
@@ -179,6 +191,9 @@ export async function prewarmLibraryGrids(
                         stored = true;
                     }
                 } catch (err) {
+                    // No point trying the next host for a track the media
+                    // server will not serve to any of them.
+                    if (err instanceof MissingTrackError) missing = true;
                     console.warn(
                         `Pre-warm failed on ${base} for ${track.name || track.itemId}:`,
                         err instanceof Error ? err.message : err,
@@ -190,7 +205,9 @@ export async function prewarmLibraryGrids(
                 consecutiveFailures = 0;
             } else {
                 result.failed += 1;
-                consecutiveFailures += 1;
+                // Only a failure the ring is responsible for counts toward
+                // giving up. A missing track says nothing about the analysers.
+                if (!missing) consecutiveFailures += 1;
             }
             const done = result.alreadyStored + result.analysed;
             writePrewarmState(libraryId, { done, failed: result.failed });
