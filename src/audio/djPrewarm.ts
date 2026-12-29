@@ -38,13 +38,27 @@ export type PrewarmResult = {
  * Every track the local index knows about for this library, oldest id first so
  * a resumed pass walks them in the same order.
  */
-export function libraryTracksForPrewarm(libraryId: string): PrewarmTrack[] {
+export function libraryTracksForPrewarm(
+    libraryId: string,
+    genres?: string[],
+): PrewarmTrack[] {
+    // Analysis costs ~100 s of CPU per track, so a whole library is days. Most
+    // of it is never beatmatched either - nobody mixes out of a Sinatra record.
+    // Scoping to the genres that actually get mixed turns days into hours, and
+    // is only honest now that the genre tags are release-level.
+    const wanted = (genres ?? []).map((g) => g.trim().toLowerCase()).filter(Boolean);
+    const sql = wanted.length
+        ? `SELECT t.itemId, t.name, t.runtimeTicks FROM tracks t
+           WHERE t.libraryId = ?
+             AND EXISTS (SELECT 1 FROM track_genres g
+                         WHERE g.itemId = t.itemId
+                           AND LOWER(g.genre) IN (${wanted.map(() => "?").join(",")}))
+           ORDER BY t.itemId`
+        : `SELECT itemId, name, runtimeTicks FROM tracks
+           WHERE libraryId = ? ORDER BY itemId`;
     const rows = openTrackIndex()
-        .prepare(
-            `SELECT itemId, name, runtimeTicks FROM tracks
-             WHERE libraryId = ? ORDER BY itemId`,
-        )
-        .all(libraryId) as Array<Record<string, unknown>>;
+        .prepare(sql)
+        .all(libraryId, ...wanted) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
         itemId: String(row.itemId),
         name: row.name == null ? null : String(row.name),
@@ -108,12 +122,14 @@ export async function prewarmLibraryGrids(
         onProgress?: (done: number, total: number, label: string) => void;
         shouldStop?: () => boolean;
         limit?: number;
+        /** Only analyse tracks carrying one of these genres. Empty = whole library. */
+        genres?: string[];
     } = {},
 ): Promise<PrewarmResult> {
     const hosts = await healthyAnalyzers();
     if (!hosts.length) throw new Error("DJ analyser is not configured");
 
-    const all = libraryTracksForPrewarm(libraryId);
+    const all = libraryTracksForPrewarm(libraryId, opts.genres);
     const outstanding = pendingPrewarmTracks(all);
     const alreadyStored = all.length - outstanding.length;
     const pending =
