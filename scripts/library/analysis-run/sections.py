@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 SongFormer sections for every fetched track, keeping MuQ embeddings on the way
-(#263). One process per GPU; skips what is done.
+(#263). One process per GPU, each with its own shard; skips what is done.
 
-    sections.py manifest.jsonl --data /data [--limit N]
+    sections.py manifest.jsonl --data /data [--shard 0/2] [--limit N]
 
 Records are the JAMS files bakes read (see songformer-analyze.py). Embeddings
 are MuQ hidden layer 10, which the model computes anyway, averaged to one
@@ -54,6 +54,7 @@ def main():
     parser.add_argument("manifest")
     parser.add_argument("--data", required=True)
     parser.add_argument("--model-dir", default="/data/songformer-model")
+    parser.add_argument("--shard", default="0/1", help="this process / number of processes")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
 
@@ -62,7 +63,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     embeddings.mkdir(parents=True, exist_ok=True)
     with open(args.manifest, encoding="utf-8") as handle:
-        rows = [json.loads(line) for line in handle]
+        mine, of = map(int, args.shard.split("/"))
+        rows = [json.loads(line) for line in handle][mine::of]
 
     script = load_songformer_script()
     model_dir = os.path.abspath(args.model_dir)

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Run on the app's host: move finished beat grids from the analysis VM into the
-# app's grid store every few minutes, and keep the HAPI session job meter honest.
-# usage: collect.sh <user@vm> <ssh key> <hapi session id> <job key> <tracks to do>
+# Run on the app's host: every few minutes, move finished beat grids from the
+# analysis VM into the app's grid store, copy the other results to durable
+# storage, and keep the HAPI session job meter honest. Exits when the named phase
+# is complete.
+# usage: collect.sh grids|sections <user@vm> <ssh key> <hapi session id> <job key> <tracks to do>
 set -euo pipefail
-vm=$1 key=$2 session=$3 job=$4 total=$5
+phase=$1 vm=$2 key=$3 session=$4 job=$5 total=$6
 here=$(cd "$(dirname "$0")" && pwd)
 state=${DJ_RUN_STATE:-$HOME/dj263}
-mkdir -p "$state/batches"
+keep=${DJ_RUN_RESULTS:-/mnt/drives/backup2_1tb/vrchat-jellyfin-analysis}
+mkdir -p "$state/batches" "$keep"
+cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
 
 while true; do
@@ -22,16 +26,29 @@ while true; do
         fi
         mv "$pending" "$pending.imported"
     done
-    read -r ok bad gone running < <(remote 'cd /data; echo "$(ls grids | grep -c "json$") $(ls grids | grep -c "err$") $(ls fetch-errors | wc -l) $(pgrep -fc "[r]un.py (grids|fetch)")"') || {
+    rsync -a --exclude '*.part' --exclude '*.err' -e "ssh -i $key" \
+        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:run/manifest.jsonl" "$keep/" ||
+        echo "$(date -Is) copy to $keep failed" >>"$state/collect.log"
+
+    read -r ok bad gone sections extras < <(remote 'cd /data; echo "$(ls grids | grep -c "json$") $(ls grids | grep -c "err$") $(ls fetch-errors | wc -l) $(ls sections/songformer 2>/dev/null | grep -c "jams$") $(ls extras 2>/dev/null | grep -c "json$")"') || {
         sleep 120
         continue
     }
-    done_=$((ok + bad + gone))
-    hapi job update "$session" "$job" --done "$done_" --total "$total" \
-        --detail "BPM/key: $ok done, $bad damaged or unreadable, $gone missing from disk" >/dev/null || true
-    echo "$(date -Is) ok=$ok bad=$bad gone=$gone running=$running" >>"$state/collect.log"
-    if [ "$running" = 0 ]; then
-        [ "$done_" -ge "$total" ]
+    if [ "$phase" = grids ]; then
+        done_=$((ok + bad + gone))
+        detail="BPM/key: $ok done, $bad damaged or unreadable, $gone missing from disk; sections $sections"
+    else
+        done_=$sections
+        detail="sections $sections, keys/loudness $extras, $bad damaged, $gone missing from disk"
+    fi
+    hapi job update "$session" "$job" --done "$done_" --total "$total" --detail "$detail" >/dev/null || true
+    echo "$(date -Is) phase=$phase done=$done_ ok=$ok bad=$bad gone=$gone sections=$sections extras=$extras" >>"$state/collect.log"
+    if [ "$phase" = grids ]; then
+        # Finished when the workers have nothing left and have exited.
+        left=$(remote 'pgrep -fc "[r]un.py grids" || true')
+        [ "$left" = 0 ] && [ "$done_" -ge $((total * 99 / 100)) ] && exit 0
+    elif ! remote 'pgrep -f "[s]ections.py|[e]xtras.py" >/dev/null'; then
+        [ "$done_" -ge $((total * 98 / 100)) ]
         exit
     fi
     sleep 300
