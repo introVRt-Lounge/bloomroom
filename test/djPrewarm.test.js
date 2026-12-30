@@ -23,7 +23,7 @@ function report() {
         medianBpm: 130.435,
         key: "A minor",
         beatLoudness: beats.map(() => 1),
-        durationSec: 29.44,
+        durationSec: 200,
     };
 }
 

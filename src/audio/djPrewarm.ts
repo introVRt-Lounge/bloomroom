@@ -21,7 +21,7 @@ import {
     parseDjReport,
     type DjTrackReport,
 } from "./djAnalyze";
-import { hasGrid, sourceStamp, writeGrid, writePrewarmState } from "./djGridStore";
+import { hasGrid, sourceStamp, writeGrid, writePrewarmState, coversTrack } from "./djGridStore";
 
 export type PrewarmTrack = { itemId: string; name: string | null; runtimeTicks: number | null };
 
@@ -87,13 +87,17 @@ export function pendingPrewarmTracks(tracks: PrewarmTrack[]): PrewarmTrack[] {
  */
 export class MissingTrackError extends Error {}
 
+/** The file is damaged, not the ring: only part of it could be analysed. */
+export class ShortAnalysisError extends Error {}
+
 /** A stalled host must not wedge the pass; both calls are bounded. */
 const DOWNLOAD_TIMEOUT_MS = 120000;
 const ANALYZE_TIMEOUT_MS = 600000;
 /** Consecutive track failures that mean the ring is gone, not the track bad. */
 const FAILURE_LIMIT = 10;
 
-async function analyseOne(base: string, itemId: string): Promise<DjTrackReport | null> {
+async function analyseOne(base: string, track: PrewarmTrack): Promise<DjTrackReport | null> {
+    const { itemId } = track;
     const token = (process.env.DJ_ANALYZE_TOKEN || "").trim();
     const response = await fetch(client.buildStaticAudioUrl(itemId), {
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
@@ -117,7 +121,13 @@ async function analyseOne(base: string, itemId: string): Promise<DjTrackReport |
         const detail = await analysed.text().catch(() => "");
         throw new Error(`analyser failed (${analysed.status})${detail ? `: ${detail.slice(0, 160)}` : ""}`);
     }
-    return parseDjReport(await analysed.json());
+    const report = parseDjReport(await analysed.json());
+    if (report && !coversTrack(report.durationSec, sourceStamp(track))) {
+        throw new ShortAnalysisError(
+            `only ${Math.round(report.durationSec)} s of ${Math.round((track.runtimeTicks ?? 0) / 1e7)} s could be analysed`,
+        );
+    }
+    return report;
 }
 
 /**
@@ -185,7 +195,7 @@ export async function prewarmLibraryGrids(
             for (let attempt = 0; attempt < hosts.length && !stored && !missing; attempt += 1) {
                 const base = hosts[(slot + index + attempt) % hosts.length];
                 try {
-                    const report = await analyseOne(base, track.itemId);
+                    const report = await analyseOne(base, track);
                     if (report) {
                         writeGrid(track.itemId, sourceStamp(track), report);
                         stored = true;
@@ -193,7 +203,8 @@ export async function prewarmLibraryGrids(
                 } catch (err) {
                     // No point trying the next host for a track the media
                     // server will not serve to any of them.
-                    if (err instanceof MissingTrackError) missing = true;
+                    // A damaged file likewise: every host decodes it the same.
+                    if (err instanceof MissingTrackError || err instanceof ShortAnalysisError) missing = true;
                     console.warn(
                         `Pre-warm failed on ${base} for ${track.name || track.itemId}:`,
                         err instanceof Error ? err.message : err,

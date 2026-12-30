@@ -103,6 +103,17 @@ export function sourceStamp(track: { runtimeTicks?: number | null }): string {
     return String(track.runtimeTicks ?? 0);
 }
 
+/** Seconds an analysis may fall short of its track's runtime. */
+const MAX_UNANALYSED_SEC = 5;
+
+/**
+ * Whether the analyser heard the whole track. A decoder that gives up on a
+ * damaged file reports success for the part it read (#260).
+ */
+export function coversTrack(durationSec: number, stamp: string): boolean {
+    return durationSec >= Number(stamp) / 1e7 - MAX_UNANALYSED_SEC;
+}
+
 /**
  * Whether a usable grid exists, without reading it back. A grid is ~24 KB of
  * JSON, so a whole-library scan that only needs a yes or no must not parse it.
@@ -110,11 +121,11 @@ export function sourceStamp(track: { runtimeTicks?: number | null }): string {
 export function hasGrid(itemId: string, stamp: string): boolean {
     const row = openDjGridStore()
         .prepare(
-            `SELECT 1 AS present FROM grids
+            `SELECT durationSec FROM grids
              WHERE itemId = ? AND sourceStamp = ? AND analyzerVersion = ?`,
         )
-        .get(itemId, stamp, ANALYZER_VERSION);
-    return row != null;
+        .get(itemId, stamp, ANALYZER_VERSION) as { durationSec: number | null } | undefined;
+    return row != null && coversTrack(Number(row.durationSec) || 0, stamp);
 }
 
 /** A stored grid for this track, or null if absent, stale or from an older analyser. */
@@ -125,7 +136,7 @@ export function readGrid(itemId: string, stamp: string): StoredGrid | null {
              WHERE itemId = ? AND sourceStamp = ? AND analyzerVersion = ?`,
         )
         .get(itemId, stamp, ANALYZER_VERSION) as Record<string, unknown> | undefined;
-    if (!row) return null;
+    if (!row || !coversTrack(Number(row.durationSec) || 0, stamp)) return null;
     try {
         const beats = JSON.parse(String(row.beats)) as number[];
         const barPositions = JSON.parse(String(row.barPositions)) as number[];
