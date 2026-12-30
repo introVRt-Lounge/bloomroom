@@ -339,7 +339,8 @@ Staleness is checked against the track's runtime, because that is the only
 identity Jellyfin gives us without fetching the file - and a lookup that costs
 a download would defeat the point. Replacing a file with one of a different
 length re-analyses it; replacing it with one of identical length does not.
-Bump `ANALYZER_VERSION` in `src/audio/djGridStore.ts` to discard every grid.
+Each grid is labelled with the analyser that reported it. Remove a name from
+`ACCEPTED_ANALYZERS` in `src/audio/djAnalyze.ts` to discard that analyser's grids.
 
 | Variable | Default | Meaning |
 |---|---|---|

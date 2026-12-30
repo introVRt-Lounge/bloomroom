@@ -19,19 +19,20 @@
  * download. Jellyfin does not hand us a cheap content hash, so the staleness
  * check is the track's runtime: replacing a file with a different length
  * invalidates its grid, replacing it with an identical-length one does not.
- * Bump ANALYZER_VERSION to discard every grid at once.
+ * Removing a name from ACCEPTED_ANALYZERS discards that analyser's grids.
  */
 
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "fs";
 import path from "path";
-import type { DjTrackReport } from "./djAnalyze";
+import { ACCEPTED_ANALYZERS, type DjTrackReport } from "./djAnalyze";
 
 /**
- * Bump when the analyser changes in a way that moves beat times, so stored
- * grids from the old one stop being served.
+ * The analyser this repo ships. To discard grids from an old one, take it out
+ * of ACCEPTED_ANALYZERS.
  */
-export const ANALYZER_VERSION = "madmom-dbn-downbeat+librosa/1";
+export const ANALYZER_VERSION = ACCEPTED_ANALYZERS[0];
+const ACCEPTED_SQL = `analyzerVersion IN (${ACCEPTED_ANALYZERS.map(() => "?").join(",")})`;
 
 export type StoredGrid = DjTrackReport & {
     itemId: string;
@@ -111,9 +112,9 @@ export function hasGrid(itemId: string, stamp: string): boolean {
     const row = openDjGridStore()
         .prepare(
             `SELECT 1 AS present FROM grids
-             WHERE itemId = ? AND sourceStamp = ? AND analyzerVersion = ?`,
+             WHERE itemId = ? AND sourceStamp = ? AND ${ACCEPTED_SQL}`,
         )
-        .get(itemId, stamp, ANALYZER_VERSION);
+        .get(itemId, stamp, ...ACCEPTED_ANALYZERS);
     return row != null;
 }
 
@@ -122,9 +123,9 @@ export function readGrid(itemId: string, stamp: string): StoredGrid | null {
     const row = openDjGridStore()
         .prepare(
             `SELECT * FROM grids
-             WHERE itemId = ? AND sourceStamp = ? AND analyzerVersion = ?`,
+             WHERE itemId = ? AND sourceStamp = ? AND ${ACCEPTED_SQL}`,
         )
-        .get(itemId, stamp, ANALYZER_VERSION) as Record<string, unknown> | undefined;
+        .get(itemId, stamp, ...ACCEPTED_ANALYZERS) as Record<string, unknown> | undefined;
     if (!row) return null;
     try {
         const beats = JSON.parse(String(row.beats)) as number[];
@@ -172,7 +173,7 @@ export function writeGrid(itemId: string, stamp: string, report: DjTrackReport):
         .run(
             itemId,
             stamp,
-            ANALYZER_VERSION,
+            report.analyzerVersion ?? ANALYZER_VERSION,
             new Date().toISOString(),
             report.durationSec || 0,
             report.beatsPerBar || 4,
@@ -187,8 +188,8 @@ export function writeGrid(itemId: string, stamp: string, report: DjTrackReport):
 /** Every track holding a grid from the current analyser. */
 export function listGridIds(): string[] {
     const rows = openDjGridStore()
-        .prepare(`SELECT itemId FROM grids WHERE analyzerVersion = ? ORDER BY itemId`)
-        .all(ANALYZER_VERSION) as Array<{ itemId: string }>;
+        .prepare(`SELECT itemId FROM grids WHERE ${ACCEPTED_SQL} ORDER BY itemId`)
+        .all(...ACCEPTED_ANALYZERS) as Array<{ itemId: string }>;
     return rows.map((row) => String(row.itemId));
 }
 
@@ -260,8 +261,8 @@ export function gridStoreStats(): {
 } {
     const all = openDjGridStore().prepare(`SELECT COUNT(*) AS n FROM grids`).get() as { n: number };
     const current = openDjGridStore()
-        .prepare(`SELECT COUNT(*) AS n FROM grids WHERE analyzerVersion = ?`)
-        .get(ANALYZER_VERSION) as { n: number };
+        .prepare(`SELECT COUNT(*) AS n FROM grids WHERE ${ACCEPTED_SQL}`)
+        .get(...ACCEPTED_ANALYZERS) as { n: number };
     return {
         stored: Number(all.n) || 0,
         currentVersionCount: Number(current.n) || 0,

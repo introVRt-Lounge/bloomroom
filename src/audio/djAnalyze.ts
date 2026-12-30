@@ -29,7 +29,16 @@ export const GRID_TOLERANCE_MS = 25;
 /** Beats either side of a cue point used to fit the grid locally. */
 export const FIT_SPAN_BEATS = 96;
 
+/**
+ * Analysers whose grids are served, newest default first. A stored grid is
+ * labelled with the one that made it, and the label is written into files as
+ * provenance, so it has to be the analyser's own word and not ours (#265).
+ */
+export const ACCEPTED_ANALYZERS = ["madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1"];
+
 export type DjTrackReport = {
+    /** Which analyser made this, as one of ACCEPTED_ANALYZERS. */
+    analyzerVersion?: string;
     /** Beat times in seconds, on madmom's 10 ms reporting grid. */
     beats: number[];
     /** Position of each beat in its bar, 1 being the downbeat. */
@@ -299,7 +308,12 @@ export function parseDjReport(payload: unknown): DjTrackReport | null {
     const beatLoudness = Array.isArray(row.beatLoudness) ? row.beatLoudness.map(Number) : [];
     if (beats.length < 8 || barPositions.length !== beats.length) return null;
     if (beats.some((value) => !Number.isFinite(value))) return null;
+    // An analyser nobody has vetted is refused rather than stored under a
+    // name it did not give.
+    const analyzerVersion = typeof row.analyzer === "string" ? `${row.analyzer}/1` : ACCEPTED_ANALYZERS[0];
+    if (!ACCEPTED_ANALYZERS.includes(analyzerVersion)) return null;
     return {
+        analyzerVersion,
         beats,
         barPositions,
         beatsPerBar: Number(row.beatsPerBar) || 4,

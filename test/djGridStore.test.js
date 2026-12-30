@@ -160,3 +160,26 @@ describe("DJ grid store", () => {
         assert.equal(readPrewarmState("lib-nope"), null);
     });
 });
+
+describe("analyser provenance (#265)", () => {
+    const { parseDjReport } = require("../dist/audio/djAnalyze");
+    const { listGridIds } = require("../dist/audio/djGridStore");
+
+    beforeEach(() => {
+        closeDjGridStore();
+        openDjGridStore(":memory:");
+    });
+    after(() => closeDjGridStore());
+
+    it("stores the analyser's own name and still serves the grid", () => {
+        const parsed = parseDjReport({ ...report(), analyzer: "beat-this-dbn+librosa" });
+        writeGrid("gpu", "1", parsed);
+        assert.strictEqual(readGrid("gpu", "1").analyzerVersion, "beat-this-dbn+librosa/1");
+        assert.strictEqual(hasGrid("gpu", "1"), true);
+        assert.deepStrictEqual(listGridIds(), ["gpu"]);
+    });
+
+    it("refuses an analyser it does not know", () => {
+        assert.strictEqual(parseDjReport({ ...report(), analyzer: "something-else" }), null);
+    });
+});
