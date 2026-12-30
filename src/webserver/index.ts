@@ -17,6 +17,9 @@ import {
     resolveTtlMs,
 } from "../jellyfin/proxy/streamTtl";
 import path from "path";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { cutAudio, timelineCueSheet, transitionWindow } from "../audio/mixTimeline";
 import { buildOciHlsPublishConfig } from "../oci/config";
 import { publishItemHlsFanout, type FanoutPublishResult } from "../oci/publish";
 import { publishItemHlsFanoutProgressive } from "../oci/progressivePublish";
@@ -81,6 +84,7 @@ import { parseAlbumListQuery } from "../jellyfin/albumListQuery";
 import { composeBakeKey, findReusableBake } from "../audio/bakeReuse";
 import {
     findTapeByKey,
+    findTapeById,
     listTapes,
     loadLedger,
     markRevoked,
@@ -794,6 +798,60 @@ app.get("/listen/ledger/recent", (req, res) => {
             { namedOnly: req.query.named === "true" },
         ),
     });
+});
+
+/** The running order as a CUE sheet, so any cue-aware player can walk the joins. */
+app.get("/listen/ledger/:id/cue", (req, res) => {
+    const entry = findTapeById(req.params.id);
+    if (!entry?.timeline) {
+        res.status(404).json({ error: "No timeline was recorded for that tape" });
+        return;
+    }
+    res.attachment(`${entry.id}.cue`);
+    res.type("application/x-cue; charset=utf-8");
+    res.send(timelineCueSheet(entry.timeline, `${entry.id}.mp4`, entry.name || entry.label));
+});
+
+/**
+ * One join on its own, cut from the baked file itself so what is judged is what
+ * was pressed. `:number` is 1-based; `?context=` is seconds of each track alone.
+ */
+app.get("/listen/ledger/:id/transitions/:number", async (req, res) => {
+    const entry = findTapeById(req.params.id);
+    const window = entry?.timeline
+        ? transitionWindow(
+              entry.timeline,
+              Number(req.params.number),
+              req.query.context === undefined ? undefined : Number(req.query.context),
+          )
+        : null;
+    if (!entry || !window) {
+        res.status(404).json({ error: "No such transition on that tape" });
+        return;
+    }
+    const proxy = entry.proxyId ? ProxyManager.getProxy(entry.proxyId) : undefined;
+    const source = proxy ? bakedAudioFilePath(proxy) : null;
+    if (!source || !isSafeBakedPath(source, allowedBakeRoots()) || !existsSync(source)) {
+        res.status(410).json({ error: "That bake has expired; record it again to audition it" });
+        return;
+    }
+    let workDir: string | null = null;
+    const cleanUp = () => {
+        if (workDir) void rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    };
+    try {
+        workDir = await mkdtemp(path.join(tmpdir(), "transition-"));
+        const name = `${entry.id}-transition-${Number(req.params.number)}.flac`;
+        const output = path.join(workDir, name);
+        await cutAudio(source, window, output);
+        res.type("audio/flac");
+        res.setHeader("Content-Disposition", `inline; filename="${name}"`);
+        res.sendFile(output, cleanUp);
+    } catch (error) {
+        cleanUp();
+        console.error(`Transition cut failed tape=${entry.id}:`, error);
+        res.status(500).json({ error: "Could not cut that transition" });
+    }
 });
 
 /**
