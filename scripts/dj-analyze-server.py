@@ -38,7 +38,6 @@ warnings.filterwarnings("ignore")
 
 import numpy as np
 import librosa
-from madmom.features.downbeats import RNNDownBeatProcessor, DBNDownBeatTrackingProcessor
 
 
 def env(name: str, fallback: str = "") -> str:
@@ -53,6 +52,11 @@ TOKEN = env("DJ_ANALYZE_TOKEN")
 CACHE = Path(env("DJ_ANALYZE_CACHE", "/tmp/dj-analyze-cache"))
 BEATS_PER_BAR = 4
 
+# "madmom" (CPU) or "beat-this" (GPU). Each reports its own name, which is what
+# the grid is labelled with (#265).
+TRACKER = env("DJ_ANALYZE_TRACKER", "madmom")
+ANALYZER = {"madmom": "madmom-dbn-downbeat+librosa", "beat-this": "beat-this-dbn+librosa"}[TRACKER]
+
 # Seconds of a file's audio that may fail to decode before beat times are wrong.
 MAX_LOST_SEC = 5
 
@@ -61,16 +65,46 @@ MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 PITCHES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
-_rnn: RNNDownBeatProcessor | None = None
-_dbn: DBNDownBeatTrackingProcessor | None = None
+_processors = None
 
 
 def processors():
-    global _rnn, _dbn
-    if _rnn is None:
-        _rnn = RNNDownBeatProcessor()
-        _dbn = DBNDownBeatTrackingProcessor(beats_per_bar=[BEATS_PER_BAR], fps=100)
-    return _rnn, _dbn
+    global _processors
+    if _processors is None:
+        if TRACKER == "madmom":
+            from madmom.features.downbeats import RNNDownBeatProcessor, DBNDownBeatTrackingProcessor
+
+            _processors = (RNNDownBeatProcessor(), DBNDownBeatTrackingProcessor(beats_per_bar=[BEATS_PER_BAR], fps=100))
+        else:
+            import torch
+            from beat_this.inference import Audio2Beats
+
+            # dbn=True: the default peak picker has no tempo model and drops
+            # beats through quiet passages, so no deck could hold its grid.
+            _processors = Audio2Beats(device="cuda" if torch.cuda.is_available() else "cpu", dbn=True)
+    return _processors
+
+
+def track_beats(path: Path, y: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
+    """Beat times and each beat's position in its bar, 1 being the downbeat."""
+    if TRACKER == "madmom":
+        rnn, dbn = processors()
+        tracked = dbn(rnn(str(path)))
+        if tracked.size == 0:
+            raise ValueError("no beats found")
+        return tracked[:, 0], tracked[:, 1].astype(int)
+    beats, downbeats = processors()(y, sr)
+    beats = np.asarray(beats, dtype=float)
+    if beats.size == 0:
+        raise ValueError("no beats found")
+    down = set(np.round(np.asarray(downbeats, dtype=float), 4).tolist())
+    positions, position = [], 1
+    for t in np.round(beats, 4):
+        if float(t) in down:
+            position = 1
+        positions.append(position)
+        position = position % BEATS_PER_BAR + 1
+    return beats, np.asarray(positions)
 
 
 def estimate_key(y: np.ndarray, sr: int) -> str:
@@ -124,18 +158,13 @@ def packet_seconds(path: Path) -> float:
 
 
 def analyse(path: Path) -> dict:
-    rnn, dbn = processors()
-    tracked = dbn(rnn(str(path)))
-    if tracked.size == 0:
-        raise ValueError("no beats found")
-    beats = tracked[:, 0]
-    bar_pos = tracked[:, 1].astype(int)
-
     sr = 22050
     y = decode(path, sr)
     held = packet_seconds(path)
     if held - len(y) / sr > MAX_LOST_SEC:
         raise DamagedAudio(f"only {len(y) / sr:.0f} s of {held:.0f} s of audio decodes")
+    beats, bar_pos = track_beats(path, y, sr)
+
     rms = librosa.feature.rms(y=y, hop_length=512)[0]
     frames = np.clip(librosa.time_to_frames(beats, sr=sr, hop_length=512), 0, len(rms) - 1)
     per_beat = rms[frames]
@@ -151,7 +180,7 @@ def analyse(path: Path) -> dict:
         "key": estimate_key(y, sr),
         "beatLoudness": [round(float(v / reference), 4) for v in per_beat],
         "durationSec": round(len(y) / sr, 3),
-        "analyzer": "madmom-dbn-downbeat+librosa",
+        "analyzer": ANALYZER,
     }
 
 
@@ -159,7 +188,7 @@ def cached_analyse(data: bytes, suffix: str) -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()[:32]
     # The suffix retires results cached before damaged audio was refused.
-    cache_file = CACHE / f"{digest}-checked.json"
+    cache_file = CACHE / f"{digest}-checked-{TRACKER}.json"
     if cache_file.exists():
         payload = json.loads(cache_file.read_text())
         payload["cached"] = True
@@ -201,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         if self.path.rstrip("/") == "/healthz":
-            self._json(200, {"ok": True, "analyzer": "madmom-dbn-downbeat+librosa"})
+            self._json(200, {"ok": True, "analyzer": ANALYZER})
             return
         self.send_response(404)
         self.end_headers()

@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""
+Resumable, unattended whole-library analysis (#263), for a throwaway host.
+
+    run.py manifest --index listen-index.db --grids dj-grids.db --out manifest.jsonl
+    run.py fetch    --manifest manifest.jsonl --data /data
+    run.py grids    --manifest manifest.jsonl --data /data
+    run.py export   --data /data --seen exported.txt > batch.jsonl
+
+`manifest` reads copies of the app's databases. `fetch` downloads each track
+once; every analysis afterwards reads that copy. `grids` runs the analyser in
+dj-analyze-server.py (several of these may run at once). `export` prints the
+results not yet handed over, for `djGridImportCli`.
+
+Every step skips what is already on disk, so stopping anything at any time
+costs at most the tracks in flight.
+
+fetch needs JELLYFIN_HOST, JELLYFIN_USERNAME and JELLYFIN_PASSWORD.
+"""
+
+import argparse
+import concurrent.futures
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# Analysed first: what actually gets beatmatched.
+ELECTRONIC = re.compile(
+    r"electro|house|techno|trance|drum.?(and|n|&).?bass|jungle|breakbeat|breaks$|big beat|dance(?!.*rock)"
+    r"|disco|^garage$|uk garage|2-step|downtempo|trip hop|synth|idm|leftfield|dubstep|gabber|happy hardcore"
+    r"|hardstyle|uk hardcore|rave$|acid(?! rock| jazz)|hi.?nrg|eurobeat|chill.?(out|wave)|ebm|ambient"
+)
+ACCEPTED = ("madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1")
+FETCHERS = 6
+
+
+def read_manifest(path):
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle]
+
+
+def write_atomic(path: Path, text: str) -> None:
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(part, path)
+
+
+def manifest(args):
+    """Every track, electronic first, then untagged, then the rest."""
+    db = sqlite3.connect(f"file:{args.index}?mode=ro", uri=True)
+    db.execute("ATTACH ? AS g", (args.grids,))
+    genres = {}
+    for item, genre in db.execute("SELECT itemId, lower(genre) FROM track_genres"):
+        genres.setdefault(item, []).append(genre)
+    have = {
+        (item, stamp)
+        for item, stamp in db.execute(
+            f"SELECT itemId, sourceStamp FROM g.grids WHERE analyzerVersion IN ({','.join('?' * len(ACCEPTED))})",
+            ACCEPTED,
+        )
+    }
+    rows = []
+    for item, name, artist, ticks in db.execute(
+        "SELECT itemId, name, artist, runtimeTicks FROM tracks ORDER BY itemId"
+    ):
+        tags = genres.get(item, [])
+        rank = 0 if any(ELECTRONIC.search(t) for t in tags) else 1 if not tags else 2
+        ticks = ticks or 0
+        rows.append(
+            {
+                "itemId": item,
+                "runtimeTicks": ticks,
+                "title": name or "",
+                "artist": artist or "",
+                "rank": rank,
+                "needsGrid": (item, str(ticks)) not in have,
+            }
+        )
+    rows.sort(key=lambda r: r["rank"])
+    write_atomic(Path(args.out), "".join(json.dumps(r) + "\n" for r in rows))
+    todo = [r for r in rows if r["needsGrid"]]
+    print(f"{len(rows)} tracks, {len(todo)} need a grid, by rank {[sum(r['rank'] == n for r in todo) for n in range(3)]}")
+
+
+def login():
+    host = os.environ["JELLYFIN_HOST"].rstrip("/")
+    # Its own device id: reusing the server's would sign the server out.
+    auth = 'MediaBrowser Client="library-analysis", Device="analysis-vm", DeviceId="library-analysis-263", Version="1"'
+    body = json.dumps({"Username": os.environ["JELLYFIN_USERNAME"], "Pw": os.environ["JELLYFIN_PASSWORD"]})
+    request = urllib.request.Request(
+        f"{host}/Users/AuthenticateByName", body.encode(), {"Content-Type": "application/json", "Authorization": auth}
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return host, json.load(response)["AccessToken"]
+
+
+def fetch(args):
+    data = Path(args.data)
+    audio, errors = data / "audio", data / "fetch-errors"
+    audio.mkdir(exist_ok=True)
+    errors.mkdir(exist_ok=True)
+    host, token = login()
+    pending = [
+        r for r in read_manifest(args.manifest)
+        if (r["needsGrid"] or not args.grids_only)
+        and not (audio / r["itemId"]).exists()
+        and not (errors / r["itemId"]).exists()
+    ]
+    print(f"{len(pending)} to fetch", flush=True)
+    started, size = time.time(), 0
+
+    def one(row):
+        item = row["itemId"]
+        url = f"{host}/Audio/{item}/stream?" + urllib.parse.urlencode({"api_key": token, "static": "true"})
+        for attempt in range(3):
+            try:
+                part = audio / f"{item}.part"
+                with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as handle:
+                    shutil.copyfileobj(response, handle, 1 << 20)
+                os.replace(part, audio / item)
+                return (audio / item).stat().st_size
+            except urllib.error.HTTPError as err:
+                if err.code in (404, 500):  # listed but no longer on disk
+                    write_atomic(errors / item, f"HTTP {err.code}")
+                    return 0
+                reason = f"HTTP {err.code}"
+            except OSError as err:
+                reason = str(err)
+            time.sleep(10 * (attempt + 1))
+        print(f"gave up on {item}: {reason}", flush=True)  # retried by the next run
+        return 0
+
+    with concurrent.futures.ThreadPoolExecutor(FETCHERS) as pool:
+        for count, got in enumerate(pool.map(one, pending), 1):
+            size += got
+            if count % 100 == 0 or count == len(pending):
+                elapsed = time.time() - started
+                print(f"fetched {count}/{len(pending)} {size / 1e9:.1f} GB {size / 1e6 / elapsed:.0f} MB/s", flush=True)
+
+
+def load_analyser():
+    path = Path(__file__).with_name("dj-analyze-server.py")
+    if not path.exists():
+        path = Path(__file__).parents[2] / "dj-analyze-server.py"
+    spec = importlib.util.spec_from_file_location("dj_analyze_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def claim(path: Path) -> bool:
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+
+
+def grids(args):
+    """Clear `claims/` before starting workers: a killed worker leaves its claim."""
+    data = Path(args.data)
+    out, claims = data / "grids", data / "claims"
+    out.mkdir(exist_ok=True)
+    claims.mkdir(exist_ok=True)
+    analyser = load_analyser()
+    analyser.processors()
+    rows = [r for r in read_manifest(args.manifest) if r["needsGrid"]]
+    while True:
+        waiting = 0
+        worked = False
+        for row in rows:
+            item = row["itemId"]
+            result, error = out / f"{item}.json", out / f"{item}.err"
+            if result.exists() or error.exists() or (data / "fetch-errors" / item).exists():
+                continue
+            if not (data / "audio" / item).exists():
+                waiting += 1
+                continue
+            if not claim(claims / item):
+                continue
+            try:
+                report = analyser.analyse(data / "audio" / item)
+                write_atomic(result, json.dumps({"itemId": item, "runtimeTicks": row["runtimeTicks"], "report": report}))
+                print(f"ok {item}", flush=True)
+            except Exception as exc:  # one bad file must not end a long run
+                write_atomic(error, f"{type(exc).__name__}: {exc}")
+                print(f"FAILED {item}: {exc}", flush=True)
+                if "CUDA" in str(exc):  # the card, not the file: try again later
+                    error.unlink()
+                    (claims / item).unlink()
+                    if "out of memory" not in str(exc):
+                        sys.exit(1)
+                    time.sleep(30)
+            worked = True
+            # Fetching runs in priority order, so look again from the top.
+            if waiting:
+                break
+        if not waiting and not worked:
+            return
+        if not worked:
+            time.sleep(30)
+
+
+def export(args):
+    seen_path = Path(args.seen)
+    seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
+    new = []
+    for path in sorted(Path(args.data, "grids").glob("*.json")):
+        if path.stem not in seen:
+            sys.stdout.write(path.read_text().strip() + "\n")
+            new.append(path.stem)
+    with open(seen_path, "a", encoding="utf-8") as handle:
+        handle.write("".join(f"{item}\n" for item in new))
+    print(f"{len(new)} new results", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("manifest")
+    p.add_argument("--index", required=True)
+    p.add_argument("--grids", required=True)
+    p.add_argument("--out", required=True)
+    for name in ("fetch", "grids"):
+        p = commands.add_parser(name)
+        p.add_argument("--manifest", required=True)
+        p.add_argument("--data", required=True)
+        if name == "fetch":
+            p.add_argument("--grids-only", action="store_true", help="only tracks that lack a grid")
+    p = commands.add_parser("export")
+    p.add_argument("--data", required=True)
+    p.add_argument("--seen", required=True)
+    args = parser.parse_args()
+    {"manifest": manifest, "fetch": fetch, "grids": grids, "export": export}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()
