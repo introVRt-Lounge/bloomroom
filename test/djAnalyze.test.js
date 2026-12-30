@@ -339,6 +339,20 @@ describe("planDjSet", () => {
         assert.match(describeDjSet(plan), /1:none/);
     });
 
+    it("matches the next track to the tempo the outgoing one has at cue-out (#251)", () => {
+        // 128 BPM into cue-in, a shade faster by cue-out: both fits are clean.
+        const drifting = report({ bpm: 128, beats: 500 });
+        for (let i = 250; i < 500; i += 1) {
+            drifting.beats[i] = drifting.beats[249] + (i - 249) * (60 / 129);
+        }
+        const plan = planDjSet([drifting, report({ bpm: 126, beats: 400 })]);
+        const [out, into] = plan.rows;
+        assert.ok(out.entryGrid.periodSec - out.grid.periodSec > 0.002, "the two fits must differ");
+        const playedOut = out.grid.periodSec / out.track.tempoRatio;
+        const playedIn = into.entryGrid.periodSec / into.track.tempoRatio;
+        assert.ok(Math.abs(playedIn - playedOut) * 32 < 0.005, `${playedIn} against ${playedOut}`);
+    });
+
     it("leaves a wobbly track at its own tempo", () => {
         const loose = report({ bpm: 135.778, beats: 400 });
         for (let i = 0; i < loose.beats.length; i += 1) {
