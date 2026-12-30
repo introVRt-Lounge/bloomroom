@@ -1,0 +1,105 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert");
+
+const { fitFileGrid, keyNotations, toJams } = require("../dist/audio/analysisExport");
+
+/** Beats on madmom's 10 ms reporting grid, from a list of [bpm, count] stretches. */
+function track(...stretches) {
+    const beats = [];
+    let at = 0.5;
+    for (const [bpm, count] of stretches) {
+        for (let i = 0; i < count; i += 1) {
+            beats.push(Math.round(at * 100) / 100);
+            at += 60 / bpm;
+        }
+    }
+    return { beats, bars: beats.map((_, i) => (i % 4) + 1) };
+}
+
+/** Beat times a reader of the markers would draw, from the first downbeat on. */
+function drawn(markers, count) {
+    const times = [];
+    markers.forEach((marker, i) => {
+        const next = markers[i + 1];
+        const beats = next ? marker.beats_till_next_marker : count - times.length;
+        const period = next ? (next.position - marker.position) / beats : 60 / marker.bpm;
+        for (let n = 0; n < beats; n += 1) times.push(marker.position + n * period);
+    });
+    return times;
+}
+
+const worstMs = (beats, markers) =>
+    Math.max(...drawn(markers, beats.length).map((t, i) => Math.abs(t - beats[i]) * 1000));
+
+describe("fitFileGrid", () => {
+    it("gives a steady track a single terminal marker", () => {
+        const { beats, bars } = track([128, 600]);
+        const grid = fitFileGrid(beats, bars);
+        assert.strictEqual(grid.markers.length, 1);
+        assert.ok(Math.abs(grid.bpm - 128) < 0.01);
+        assert.ok(worstMs(beats, grid.markers) <= 25);
+    });
+
+    it("adds a marker where the tempo changes, on a downbeat", () => {
+        const { beats, bars } = track([120, 256], [124, 384]);
+        const grid = fitFileGrid(beats, bars);
+        assert.ok(grid.markers.length >= 2);
+        for (const marker of grid.markers.slice(0, -1)) assert.strictEqual(marker.beats_till_next_marker % 4, 0);
+        assert.ok(worstMs(beats, grid.markers) <= 25);
+        assert.ok(Math.abs(grid.bpm - 124) < 0.1, "tempo of the longest stretch");
+    });
+
+    it("starts the grid on the first downbeat", () => {
+        const { beats } = track([128, 200]);
+        const bars = beats.map((_, i) => ((i + 2) % 4) + 1);
+        const [marker] = fitFileGrid(beats, bars).markers;
+        assert.ok(Math.abs(marker.position - beats[2]) < 0.02);
+    });
+
+    it("refuses a gap in the tracked beats", () => {
+        const { beats, bars } = track([128, 400]);
+        const gappy = beats.map((b, i) => (i < 200 ? b : b + 7.3));
+        assert.strictEqual(fitFileGrid(gappy, bars), null);
+    });
+
+    it("refuses beats too loose to follow", () => {
+        const { beats, bars } = track([128, 400]);
+        const loose = beats.map((b, i) => b + (i % 2 ? 0.06 : -0.06));
+        assert.strictEqual(fitFileGrid(loose, bars), null);
+    });
+});
+
+describe("toJams", () => {
+    const { beats, bars } = track([128, 200]);
+    const stored = {
+        itemId: "abc",
+        analyzerVersion: "v1",
+        analyzedAt: "2026-12-30T00:00:00.000Z",
+        beats,
+        barPositions: bars,
+        beatsPerBar: 4,
+        medianBpm: 128,
+        key: "G# minor",
+        beatLoudness: beats.map(() => 1),
+        durationSec: 95,
+    };
+
+    it("carries path, tempo, key, beats and markers with provenance", () => {
+        const record = toJams(stored, "/media/music/a.mp3");
+        assert.strictEqual(record.file_metadata.identifiers.path, "/media/music/a.mp3");
+        const by = Object.fromEntries(record.annotations.map((a) => [a.namespace, a]));
+        assert.strictEqual(by.key_mode.data[0].value, "G#:minor");
+        assert.strictEqual(by.key_mode.sandbox.tkey, "G#m");
+        assert.strictEqual(by.beat.data.length, 200);
+        assert.strictEqual(by.beat.sandbox.serato_beatgrid.markers.length, 1);
+        assert.strictEqual(by.tempo.annotation_metadata.version, "v1");
+        assert.strictEqual(by.tempo.sandbox.analyzed_at, stored.analyzedAt);
+    });
+
+    it("omits an unknown key and rejects an unreliable grid", () => {
+        const record = toJams({ ...stored, key: "" }, "/x");
+        assert.ok(!record.annotations.some((a) => a.namespace === "key_mode"));
+        assert.strictEqual(toJams({ ...stored, beats: beats.slice(0, 8), barPositions: bars.slice(0, 8) }, "/x"), null);
+        assert.strictEqual(keyNotations("unknown"), null);
+    });
+});

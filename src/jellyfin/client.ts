@@ -225,6 +225,23 @@ export default class JellyfinClient {
     }
 
     /** Original audio file for album bake (no Jellyfin transcode). */
+    /** Server-side path and runtime of each track that still exists. */
+    public async getTrackFiles(ids: string[]): Promise<Map<string, { path: string; runtimeTicks: number | null }>> {
+        const response = await getItemsApi(this._api).getItems({
+            userId: this.userId!,
+            ids,
+            fields: [ItemFields.Path],
+            enableTotalRecordCount: false,
+        });
+        const files = new Map<string, { path: string; runtimeTicks: number | null }>();
+        for (const item of response.data.Items ?? []) {
+            if (item.Id && item.Path) {
+                files.set(item.Id, { path: item.Path, runtimeTicks: item.RunTimeTicks ?? null });
+            }
+        }
+        return files;
+    }
+
     public buildStaticAudioUrl(itemId: string): string {
         const url = new URL(`${this.serverUrl}/Audio/${itemId}/stream`);
         url.searchParams.set("api_key", this.apiKey);
