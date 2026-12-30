@@ -184,6 +184,14 @@ export function writeGrid(itemId: string, stamp: string, report: DjTrackReport):
         );
 }
 
+/** Every track holding a grid from the current analyser. */
+export function listGridIds(): string[] {
+    const rows = openDjGridStore()
+        .prepare(`SELECT itemId FROM grids WHERE analyzerVersion = ? ORDER BY itemId`)
+        .all(ANALYZER_VERSION) as Array<{ itemId: string }>;
+    return rows.map((row) => String(row.itemId));
+}
+
 /** Which of these tracks already have a usable grid. */
 export function readGrids(
     tracks: Array<{ itemId: string; runtimeTicks?: number | null }>,

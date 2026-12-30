@@ -300,6 +300,31 @@ at twelve.
 Beat matching and the continuous mix add one analyser call per track - about a
 minute per track the first time, then cached.
 
+## Exporting analysis for file tagging
+
+Analysis belongs in the music files too, where other DJ software can read it. This
+app exports; the library tooling writes.
+
+```bash
+node dist/audio/analysisExportCli.js > analysis.jsonl   # inside the app container
+```
+
+Each line is one [JAMS](https://jams.readthedocs.io) object:
+
+| Where | What |
+|---|---|
+| `file_metadata.identifiers.path` | Path as Jellyfin sees it |
+| `file_metadata.duration` | Seconds; a writer skips a file that differs by more than 1 s |
+| `tempo` annotation | BPM of the longest stretch (round it for `TBPM`) |
+| `key_mode` annotation | Key; `sandbox.tkey` is the `TKEY` value |
+| `beat` annotation | Every tracked beat; `sandbox.serato_beatgrid.markers` holds the Serato BeatGrid markers |
+| `annotation_metadata.version`, `sandbox.analyzed_at` | Analyser version and time |
+
+A track is exported only when its marker grid lies within 25 ms of every tracked
+beat across the whole file. Tempo changes get one marker per stretch; gaps and
+loose tracking leave the track out. The command only reads, and logs in under its
+own device id so the running server stays signed in.
+
 ## Bake time
 
 Measured in production, not on a dev box. All times are wall clock from the
