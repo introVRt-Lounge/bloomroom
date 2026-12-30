@@ -47,7 +47,10 @@ function yearFromRelease(value: unknown): number | null {
 }
 
 export class LidarrClient {
-    constructor(private readonly config: LidarrConfig) {}
+    constructor(
+        private readonly config: LidarrConfig,
+        private readonly editionAttempts = 30,
+    ) {}
 
     private headers(): Record<string, string> {
         return {
@@ -140,6 +143,14 @@ export class LidarrClient {
             return { status: "already_present", album: existing };
         }
 
+        const album = await this.addAlbum(foreignAlbumId);
+        await this.monitorAlbum(album.id);
+        await this.commandSearch([album.id]);
+        return { status: "added", album };
+    }
+
+    /** Add a release group without searching; returns the new album. */
+    private async addAlbum(foreignAlbumId: string): Promise<LidarrAlbumStatus> {
         const lookup = await this.lookupRaw(foreignAlbumId);
         if (!lookup) {
             throw new Error("album not found");
@@ -176,9 +187,75 @@ export class LidarrClient {
         if (!album || album.id < 1) {
             throw new Error("album add returned no id");
         }
+        return album;
+    }
+
+    /**
+     * Fetch one release group, pinned to an edition that carries the wanted
+     * recording. An album that already has files is left alone: an import could
+     * replace them.
+     */
+    async requestEdition(
+        foreignAlbumId: string,
+        releaseIds: string[],
+    ): Promise<
+        | { status: "searching"; album: LidarrAlbumStatus; commandId: number }
+        | { status: "already_queued" | "has_files" | "no_edition"; album: LidarrAlbumStatus }
+    > {
+        const existing = await this.getByForeignAlbumId(foreignAlbumId);
+        const album = existing && existing.id > 0 ? existing : await this.addAlbum(foreignAlbumId);
+        if ((await this.queueSnapshot()).some((q) => q.albumId === album.id)) {
+            return { status: "already_queued", album };
+        }
+
+        const row = await this.albumWithEditions(album.id);
+        if ((row.statistics?.trackFileCount || 0) > 0) return { status: "has_files", album };
+
+        const releases = row.releases || [];
+        const pick = releaseIds.find((id) => releases.some((r) => r.foreignReleaseId === id));
+        if (!pick) return { status: "no_edition", album };
+
+        const put = await fetch(this.api(`/album/${album.id}`), {
+            method: "PUT",
+            headers: this.headers(),
+            body: JSON.stringify({
+                ...row,
+                // Lidarr's refresh deletes releases the metadata profile excludes (singles,
+                // remixes) unless they are marked as added by hand; an update drops the mark.
+                addOptions: { addType: "manual", searchForNewAlbum: false },
+                monitored: true,
+                anyReleaseOk: false,
+                releases: releases.map((r) => ({ ...r, monitored: r.foreignReleaseId === pick })),
+            }),
+        });
+        if (!put.ok) throw new Error(`album edition change failed (${put.status})`);
         await this.monitorAlbum(album.id);
-        await this.commandSearch([album.id]);
-        return { status: "added", album };
+        return { status: "searching", album, commandId: await this.commandSearch([album.id]) };
+    }
+
+    /** A new album has no editions until Lidarr finishes reading its metadata. */
+    private async albumWithEditions(albumId: number) {
+        for (let attempt = 0; ; attempt++) {
+            const res = await fetch(this.api(`/album/${albumId}`), { headers: this.headers() });
+            if (!res.ok) throw new Error(`album id query failed (${res.status})`);
+            const row = (await res.json()) as {
+                statistics?: { trackFileCount?: number };
+                releases?: Array<{ foreignReleaseId?: string; monitored?: boolean }>;
+                [key: string]: unknown;
+            };
+            if (row.releases?.length) return row;
+            if (attempt >= this.editionAttempts) throw new Error("album editions not loaded yet");
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+    }
+
+    /** True while Lidarr is still running the search command. */
+    async searchRunning(commandId: number): Promise<boolean> {
+        const res = await fetch(this.api(`/command/${commandId}`), { headers: this.headers() });
+        if (res.status === 404) return false;
+        if (!res.ok) throw new Error(`search status failed (${res.status})`);
+        const row = (await res.json()) as { status?: string };
+        return row.status === "queued" || row.status === "started";
     }
 
     async queueSnapshot(): Promise<LidarrQueueSnapshot[]> {
@@ -254,7 +331,7 @@ export class LidarrClient {
         }
     }
 
-    private async commandSearch(albumIds: number[]): Promise<void> {
+    private async commandSearch(albumIds: number[]): Promise<number> {
         const res = await fetch(this.api("/command"), {
             method: "POST",
             headers: this.headers(),
@@ -263,5 +340,6 @@ export class LidarrClient {
         if (!res.ok) {
             throw new Error(`album search failed (${res.status})`);
         }
+        return Number(((await res.json()) as { id?: number }).id) || 0;
     }
 }
