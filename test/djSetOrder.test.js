@@ -15,6 +15,7 @@ const {
     orderScore,
     sameArtist,
     sameSong,
+    selectIncompatibleTracks,
     stripSetOrderBakeKey,
     tempoScore,
     transitionScore,
@@ -60,6 +61,28 @@ describe("tempoScore", () => {
 
     it("stays neutral when a tempo is unknown", () => {
         assert.equal(tempoScore(null, 128), TEMPO_POINTS * 0.5);
+    });
+});
+
+describe("selectIncompatibleTracks", () => {
+    it("drops the track from tonight's actual pool - 142.857 BPM against six housemates at 120-130.435, all flat 0 (#242)", () => {
+        const pool = [142.857, 125, 130.435, 125, 125, 120, 120].map((bpm) => ({ bpm }));
+        assert.deepEqual(selectIncompatibleTracks(pool), [0]);
+    });
+
+    it("leaves a healthy pool alone", () => {
+        const pool = [128, 130, 126, 124].map((bpm) => ({ bpm }));
+        assert.deepEqual(selectIncompatibleTracks(pool), []);
+    });
+
+    it("does not drop two outliers that mix with each other, even if nobody else", () => {
+        const pool = [128, 128, 180, 182].map((bpm) => ({ bpm }));
+        assert.deepEqual(selectIncompatibleTracks(pool), []);
+    });
+
+    it("treats an unreadable tempo as neutral, not a reason to drop", () => {
+        const pool = [null, 125, 130].map((bpm) => ({ bpm }));
+        assert.deepEqual(selectIncompatibleTracks(pool), []);
     });
 });
 
