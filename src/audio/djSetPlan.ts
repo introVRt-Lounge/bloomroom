@@ -49,7 +49,10 @@ export type DjSetJoin = {
 export type DjSetRow = {
     track: DjSetTrack | null;
     cues: DjCuePoints | null;
+    /** Local fit at cue-out; the outgoing join is built on it. */
     grid: BeatGrid | null;
+    /** Local fit at cue-in; the incoming join and the next stretch are built on it. */
+    entryGrid: BeatGrid | null;
     /** Tempo this track plays at after its stretch. */
     playedBpm: number | null;
     key: string;
@@ -103,7 +106,7 @@ export function planDjSet(
     for (let i = 0; i < reports.length; i += 1) {
         const report = reports[i];
         if (!report || report.beats.length < transitionBeats * 2) {
-            rows.push({ track: null, cues: null, grid: null, playedBpm: null, key: report?.key ?? "" });
+            rows.push({ track: null, cues: null, grid: null, entryGrid: null, playedBpm: null, key: report?.key ?? "" });
             if (i < last) joins.push({ overlapMs: 0, keysCompatible: false, keysClash: false });
             playingPeriodSec = null;
             continue;
@@ -122,14 +125,15 @@ export function planDjSet(
             : fitBeatGrid(report.beats);
         const entryGrid = (cues ? fitBeatGrid(report.beats, { around: cues.cueInBeat }) : grid) || grid;
         if (!grid || !entryGrid) {
-            rows.push({ track: null, cues, grid: null, playedBpm: null, key: report.key });
+            rows.push({ track: null, cues, grid: null, entryGrid: null, playedBpm: null, key: report.key });
             if (i < last) joins.push({ overlapMs: 0, keysCompatible: false, keysClash: false });
             playingPeriodSec = null;
             continue;
         }
-        worstFitResidualMs = Math.max(worstFitResidualMs, grid.residualRmsMs, entryGrid.residualRmsMs);
+        const residualMs = joinResidualMs({ grid, entryGrid }, i === last);
+        worstFitResidualMs = Math.max(worstFitResidualMs, residualMs);
 
-        const steady = Math.max(grid.residualRmsMs, entryGrid.residualRmsMs) <= MAX_FIT_RESIDUAL_MS;
+        const steady = residualMs <= MAX_FIT_RESIDUAL_MS;
         const tempoRatio: number =
             playingPeriodSec != null && steady
                 ? stretchRate(playingPeriodSec, entryGrid.periodSec, maxStretch)
@@ -151,9 +155,10 @@ export function planDjSet(
                 : { cueInMs: 0, playMs: 0, tempoRatio },
             cues,
             grid,
+            entryGrid,
             // Rubber Band tempo above 1 plays faster, so the played tempo is the
             // fitted tempo times the ratio, not divided by it.
-            playedBpm: Math.round(grid.bpm * tempoRatio * 1000) / 1000,
+            playedBpm: Math.round((i === last ? entryGrid : grid).bpm * tempoRatio * 1000) / 1000,
             key: report.key,
         });
 
@@ -174,6 +179,44 @@ export function planDjSet(
 }
 
 /**
+ * Worst fit that a join actually depends on. Nothing follows the last track, so
+ * its exit fit - usually a beatless outro - is deliberately not counted.
+ */
+function joinResidualMs(row: Pick<DjSetRow, "grid" | "entryGrid">, isLast: boolean): number {
+    return Math.max(row.entryGrid?.residualRmsMs ?? 0, isLast ? 0 : (row.grid?.residualRmsMs ?? 0));
+}
+
+/** The one deliberate exception to the fit gate, worded for the bake log. */
+export function describeExemptFit(plan: DjSetPlan): string | null {
+    const residualMs = plan.rows[plan.rows.length - 1]?.grid?.residualRmsMs ?? 0;
+    if (residualMs <= MAX_FIT_RESIDUAL_MS) return null;
+    return `last track exit fit ${residualMs.toFixed(1)}ms ignored: nothing follows it`;
+}
+
+/**
+ * Plan, drop what does not fit, and check again: a shorter lineup is cued and
+ * stretched afresh, so it can hold rows that passed the first time. `drop`
+ * removes those indexes from whatever `plan` reads.
+ */
+export async function planUntilFit(
+    plan: () => DjSetPlan | null,
+    drop: (indexes: number[], set: DjSetPlan) => Promise<void>,
+): Promise<DjSetPlan | null> {
+    let set = plan();
+    while (set) {
+        const indexes = selectUnfitRows(set);
+        if (!indexes.length) break;
+        if (indexes.length === set.rows.length) {
+            console.warn("DJ drop: no track in the set fits; keeping them rather than baking nothing");
+            break;
+        }
+        await drop(indexes, set);
+        set = plan();
+    }
+    return set;
+}
+
+/**
  * Which rows don't belong in a beatmatched set (#242): a grid too loose to
  * trust, or a cue window too short to register as more than a splice. Both
  * numbers are already computed by `planDjSet` for every row; this only reads
@@ -185,8 +228,7 @@ export function selectUnfitRows(plan: DjSetPlan): number[] {
     const last = plan.rows.length - 1;
     plan.rows.forEach((row, i) => {
         if (!row.track) return;
-        const residualMs = row.grid?.residualRmsMs ?? 0;
-        const tooUnsteady = residualMs > MAX_FIT_RESIDUAL_MS;
+        const tooUnsteady = joinResidualMs(row, i === last) > MAX_FIT_RESIDUAL_MS;
         const tooShort = row.track.playMs > 0 && row.track.playMs < MIN_PLAYABLE_MS;
         // The last track plays out to its natural end by design (there is
         // nothing after it to hand off to) - only an interior track's window
@@ -199,10 +241,11 @@ export function selectUnfitRows(plan: DjSetPlan): number[] {
 }
 
 /** Human-readable reason a row was dropped, for the bake log. */
-export function describeUnfitReason(row: DjSetRow): string {
-    const residualMs = row.grid?.residualRmsMs ?? 0;
+export function describeUnfitReason(row: DjSetRow, isLast = false): string {
+    const residualMs = joinResidualMs(row, isLast);
     if (residualMs > MAX_FIT_RESIDUAL_MS) {
-        return `grid unreliable (${residualMs.toFixed(1)}ms residual > ${MAX_FIT_RESIDUAL_MS}ms)`;
+        const end = residualMs === row.entryGrid?.residualRmsMs ? "cue-in" : "cue-out";
+        return `grid unreliable at ${end} (${residualMs.toFixed(1)}ms residual > ${MAX_FIT_RESIDUAL_MS}ms)`;
     }
     if (row.track && row.track.playMs < MIN_PLAYABLE_MS) {
         return `cue window too short (${Math.round(row.track.playMs / 1000)}s < ${Math.round(MIN_PLAYABLE_MS / 1000)}s)`;
