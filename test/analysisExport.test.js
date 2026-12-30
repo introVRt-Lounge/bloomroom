@@ -88,6 +88,7 @@ describe("toJams", () => {
         const record = toJams(stored, "/media/music/a.mp3");
         assert.strictEqual(record.file_metadata.identifiers.path, "/media/music/a.mp3");
         const by = Object.fromEntries(record.annotations.map((a) => [a.namespace, a]));
+        assert.strictEqual(by.tempo.data[0].confidence, 1, "JAMS tempo needs a number");
         assert.strictEqual(by.key_mode.data[0].value, "G#:minor");
         assert.strictEqual(by.key_mode.sandbox.tkey, "G#m");
         assert.strictEqual(by.beat.data.length, 200);

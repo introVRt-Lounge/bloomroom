@@ -138,7 +138,9 @@ export function toJams(grid: StoredGrid, filePath: string): object | null {
         time: 0,
         duration,
     });
-    const whole = (value: unknown) => [{ time: 0, duration, value, confidence: null }];
+    const whole = (value: unknown, confidence: number | null = null) => [
+        { time: 0, duration, value, confidence },
+    ];
     const key = keyNotations(grid.key);
 
     return {
@@ -147,7 +149,8 @@ export function toJams(grid: StoredGrid, filePath: string): object | null {
             identifiers: { path: filePath, jellyfin_item_id: grid.itemId },
         },
         annotations: [
-            annotation("tempo", whole(fitted.bpm)),
+            // JAMS requires a number here; the grid it comes from passed the check.
+            annotation("tempo", whole(fitted.bpm, 1)),
             ...(key ? [annotation("key_mode", whole(key.jams), { tkey: key.tkey })] : []),
             annotation(
                 "beat",
