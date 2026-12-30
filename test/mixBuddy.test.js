@@ -1,0 +1,95 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const { camelotCode, compatibleKeys, keyRelation } = require("../dist/audio/camelot");
+const { critiqueMix, fixMix } = require("../dist/audio/mixBuddy");
+
+/** A steady grid long enough to cue and fit. */
+function report(bpm, key) {
+    const period = 60 / bpm;
+    const beats = Array.from({ length: Math.floor(200 / period) }, (_, i) => 0.5 + i * period);
+    return {
+        itemId: "x",
+        analyzerVersion: "test",
+        analyzedAt: "2026-01-01T00:00:00Z",
+        beats,
+        barPositions: beats.map((_, i) => (i % 4) + 1),
+        beatsPerBar: 4,
+        medianBpm: bpm,
+        key,
+        beatLoudness: beats.map(() => 1),
+        durationSec: 200,
+    };
+}
+
+const track = (itemId, bpm, key, extra = {}) => ({
+    itemId,
+    name: `song ${itemId}`,
+    artist: `artist ${itemId}`,
+    report: report(bpm, key),
+    ...extra,
+});
+
+function library(rows) {
+    const byId = new Map(rows.map(([id, bpm, key]) => [id, track(id, bpm, key)]));
+    const pool = rows.map(([itemId, medianBpm, key]) => ({
+        itemId, medianBpm, key, name: `song ${itemId}`, artist: `artist ${itemId}`,
+    }));
+    return { pool, load: (c) => byId.get(c.itemId) };
+}
+
+test("names keys on the wheel and lists what mixes with one", () => {
+    assert.equal(camelotCode("A minor"), "8A");
+    assert.equal(camelotCode("C major"), "8B");
+    assert.deepEqual(compatibleKeys("A minor").map((k) => k.code), ["8A", "8B", "7A", "9A"]);
+    assert.equal(keyRelation("A minor", "D# minor"), "clash");
+    assert.equal(keyRelation("A minor", ""), null);
+});
+
+test("calls a clashing join a clash and a matching one smooth", () => {
+    const good = critiqueMix([track("a", 126, "A minor"), track("b", 127, "C major")]);
+    assert.equal(good.joins[0].verdict, "smooth");
+    assert.equal(good.score, 100);
+    const bad = critiqueMix([track("a", 126, "A minor"), track("b", 127, "D# minor")]);
+    assert.equal(bad.joins[0].verdict, "clash");
+    assert.equal(bad.score, 0);
+});
+
+test("reports the track the bake would drop for its tempo", () => {
+    const c = critiqueMix([track("a", 124, "A minor"), track("b", 126, "A minor"), track("c", 170, "A minor")]);
+    assert.deepEqual(c.dropped.map((d) => d.itemId), ["c"]);
+    assert.ok(!c.order.includes("c"));
+});
+
+test("swaps the unpinned clashing track and says why", () => {
+    const { pool, load } = library([["new", 126, "E minor"], ["wrong", 126, "D# minor"]]);
+    const fix = fixMix(
+        [track("a", 126, "A minor", { pinned: true }), track("b", 126, "D# minor")],
+        pool, load,
+    );
+    assert.deepEqual(fix.swaps.map((s) => [s.outId, s.inId]), [["b", "new"]]);
+    assert.match(fix.swaps[0].reason, /key/);
+    assert.equal(fix.critique.score, 100);
+});
+
+test("flags clashing pinned tracks and leaves them alone", () => {
+    const { pool, load } = library([["new", 126, "E minor"]]);
+    const fix = fixMix(
+        [track("a", 126, "A minor", { pinned: true }), track("b", 126, "D# minor", { pinned: true })],
+        pool, load,
+    );
+    assert.equal(fix.swaps.length, 0);
+    assert.deepEqual(fix.tracks.map((t) => t.itemId).sort(), ["a", "b"]);
+    assert.equal(fix.pinnedProblems.length, 1);
+});
+
+test("pressing again on a clean cart brings fresh tracks and keeps pins", () => {
+    const { pool, load } = library([["n1", 126, "A minor"], ["n2", 126, "C major"]]);
+    const cart = [track("a", 126, "A minor", { pinned: true }), track("b", 126, "A minor")];
+    const first = fixMix(cart, pool, load, { random: () => 0 });
+    assert.equal(first.swaps.length, 1);
+    const second = fixMix(first.tracks, pool, load, { random: () => 0, seen: ["b"] });
+    assert.equal(second.swaps.length, 1);
+    assert.notEqual(second.swaps[0].inId, first.swaps[0].inId);
+    assert.ok(second.tracks.some((t) => t.itemId === "a"));
+});
