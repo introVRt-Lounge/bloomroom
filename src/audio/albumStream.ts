@@ -463,13 +463,22 @@ export async function runAlbumBakeJob(
 
     // Arrange the running order before planning the joins: the analysis knows
     // which pairs mix, so a clashing selection gets rearranged rather than
-    // played as handed and flagged afterwards.
-    if (
-      continuous.continuous &&
-      !running.keepOrder &&
-      reports.length === analysis.length &&
-      analysis.length > 2
-    ) {
+    // played as handed and flagged afterwards. Reusable because dropping an
+    // unfit track (#242) can put two tracks that were never meant to be
+    // adjacent next to each other - same-artist, same-song, or just a worse
+    // pair than the ones the drop removed - so the survivors need the same
+    // pass run again, not just a gap closed over.
+    const reorderForBestFit = async (): Promise<void> => {
+      if (
+        !(
+          continuous.continuous &&
+          !running.keepOrder &&
+          reports.length === analysis.length &&
+          analysis.length > 2
+        )
+      ) {
+        return;
+      }
       const orderable: OrderableTrack[] = analysis.map((row, i) => {
         // Order by the median interval, not by a fitted grid.
         //
@@ -539,7 +548,8 @@ export async function runAlbumBakeJob(
           }),
         );
       }
-    }
+    };
+    await reorderForBestFit();
     let set =
       wantsAnalysis && reports.length === analysis.length && analysis.length > 1
         ? planDjSet(reports, {
@@ -575,6 +585,9 @@ export async function runAlbumBakeJob(
             trackPercent: 0,
           }),
         );
+        // The survivors may now sit next to a track they were never ordered
+        // against - the ones that used to separate them are gone.
+        await reorderForBestFit();
         // Dropping shifts every join after it - cue points and overlaps for a
         // reduced lineup are not a subset of the ones already computed.
         set =
