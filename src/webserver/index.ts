@@ -74,11 +74,13 @@ import {
     startTrackIndexRebuild,
     type LibraryTrackPager,
 } from "../audio/trackIndexBuild";
-import { PREVIEW_BITRATE, previewBudgetBytes, previewStartTicks, previewWindow } from "../audio/trackPreview";
+import { PREVIEW_BITRATE, previewStartSeconds, secondsToTicks } from "../audio/trackPreview";
+import { mergeGenreNames } from "../audio/genreName";
 import { startPrewarmSchedule } from "../audio/djPrewarmSchedule";
 import { ffmpegBinary } from "../audio/albumBake";
 import { spawn } from "child_process";
 import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 
 import { parseAlbumListQuery } from "../jellyfin/albumListQuery";
 import { composeBakeKey, findReusableBake } from "../audio/bakeReuse";
@@ -312,6 +314,7 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         genre: typeof req.query.genre === "string" && req.query.genre ? req.query.genre : undefined,
         limit: Number(req.query.limit) || 60,
+        offset: Number(req.query.offset) || 0,
         sort: sortParam === "recent" || sortParam === "played" ? sortParam : "relevance",
     });
     res.json({
@@ -342,24 +345,29 @@ app.post("/music/:libraryId/index", requireJellyfin, (req, res) => {
 });
 
 /**
- * Audition snippet, cut from the Wadsworth point rather than 0:00 - an intro
- * tells you nothing about whether a track belongs in a set.
+ * Audition a track from the Wadsworth point - an intro tells you nothing about
+ * whether it belongs in a set - or from `?at=` seconds when scrubbing. Plays to
+ * the end of the track unless the listener hangs up first.
  */
 app.get("/tracks/:trackId/preview", requireJellyfin, async (req, res) => {
+    const hangUp = new AbortController();
+    // Closing the response is what stops Jellyfin's transcode.
+    res.on("close", () => hangUp.abort());
     try {
         const audio = await client.getAudioTrack(req.params.trackId);
         if (!audio) {
             res.status(404).json({ error: "Track not found" });
             return;
         }
-        const window = previewWindow(audio.track.runtimeTicks);
+        const startSeconds = previewStartSeconds(audio.track.runtimeTicks, req.query.at);
 
         // No ffmpeg here on purpose: the bundled static binary cannot resolve
         // the Jellyfin hostname through Docker's embedded DNS, and a byte-offset
         // seek into a static file has no container header. Jellyfin seeks and
         // transcodes, and hands back an MP3 the browser can play as-is.
         const upstream = await fetch(
-            client.buildAudioPreviewUrl(req.params.trackId, previewStartTicks(window), PREVIEW_BITRATE),
+            client.buildAudioPreviewUrl(req.params.trackId, secondsToTicks(startSeconds), PREVIEW_BITRATE),
+            { signal: hangUp.signal },
         );
         if (!upstream.ok || !upstream.body) {
             res.status(502).json({ error: "Could not read that track" });
@@ -368,30 +376,15 @@ app.get("/tracks/:trackId/preview", requireJellyfin, async (req, res) => {
 
         res.setHeader("Content-Type", "audio/mpeg");
         res.setHeader("Cache-Control", "private, max-age=300");
-        res.setHeader("X-Preview-Start", String(window.startSeconds));
+        res.setHeader("X-Preview-Start", String(startSeconds));
 
-        // Take only the snippet, then hang up - that is what stops the transcode.
-        const budget = previewBudgetBytes(window, PREVIEW_BITRATE);
-        const reader = upstream.body.getReader();
-        let sent = 0;
-        let aborted = false;
-        req.on("close", () => {
-            aborted = true;
-            void reader.cancel().catch(() => undefined);
-        });
-        while (sent < budget && !aborted) {
-            const { done, value } = await reader.read();
-            if (done || !value) break;
-            sent += value.length;
-            if (!res.write(Buffer.from(value))) {
-                await new Promise<void>((resolve) => res.once("drain", resolve));
-            }
-        }
-        if (!aborted) void reader.cancel().catch(() => undefined);
-        res.end();
+        // pipeline applies backpressure, so a paused player does not fill memory.
+        await pipeline(Readable.fromWeb(upstream.body as import("stream/web").ReadableStream), res);
     } catch (error) {
+        if (hangUp.signal.aborted) return;
         logJellyfinError("Error building track preview:", error);
         if (!res.headersSent) res.status(500).json({ error: "Preview failed" });
+        else res.destroy();
     }
 });
 
@@ -414,7 +407,7 @@ app.get("/music/:libraryId/tracks", requireJellyfin, async (req, res) => {
 app.get("/music/:libraryId/genres", requireJellyfin, async (req, res) => {
     try {
         const genres = await client.listMusicGenres(req.params.libraryId);
-        res.json({ genres });
+        res.json({ genres: mergeGenreNames(genres) });
     } catch (error) {
         logJellyfinError("Error fetching music genres:", error);
         res.status(500).json({ error: "Failed to fetch genres" });

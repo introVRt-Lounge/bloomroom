@@ -7,7 +7,7 @@
  * whole thing is driveable without the mouse - type, arrow, Enter.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Autocomplete,
@@ -18,10 +18,13 @@ import {
   Progress,
   Select,
   SelectItem,
+  Slider,
 } from '@heroui/react';
-import { MagnifyingGlassIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
+import { ForwardIcon, MagnifyingGlassIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { formatRuntime } from '../formatRuntime';
 import { formatSpanMs } from '../../src/audio/listenCue';
+import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
 import { useMixCart } from '../MixCartContext';
 import MixCartPanel from '../components/MixCartPanel';
 
@@ -59,6 +62,14 @@ function orderedGenres(genres: string[], filtered: string): string[] {
   return [filtered, ...genres.filter((g) => g !== filtered)];
 }
 
+const PAGE_SIZE = 60;
+
+/** A position in a track, as m:ss. */
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 const TARGETS = [
   { key: '0', label: 'No target' },
   { key: '1800000', label: '30 minutes' },
@@ -75,7 +86,7 @@ function BuildMixPage() {
   // Search and facet live in the URL, so Back returns to the same shortlist.
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
-  const genre = searchParams.get('genre') ?? '';
+  const genreParam = searchParams.get('genre') ?? '';
   const sort = searchParams.get('sort') ?? 'relevance';
   const targetMs = Number(searchParams.get('target') ?? '0') || 0;
 
@@ -101,45 +112,125 @@ function BuildMixPage() {
   const [total, setTotal] = useState(0);
   const [index, setIndex] = useState<IndexInfo | null>(null);
   const [genres, setGenres] = useState<Array<{ genre: string; tracks: number }>>([]);
+  // Old links may spell it differently ("house"); show the merged spelling.
+  const genre =
+    genres.find((g) => g.genre.toLowerCase() === genreParam.toLowerCase())?.genre ?? genreParam;
   const [busy, setBusy] = useState(false);
   const [cursor, setCursor] = useState(0);
-  const [playing, setPlaying] = useState('');
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const [playing, setPlaying] = useState<IndexedRow | null>(null);
+  const [position, setPosition] = useState(0);
+  const [dragged, setDragged] = useState<number | null>(null);
   const [previewError, setPreviewError] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const positionRef = useRef(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  // Bumped on every new search, so a late page from the old one is dropped.
+  const generation = useRef(0);
+  const loadingRef = useRef(false);
+  // Which search the rows on screen answer; the next page may only extend that one.
+  const [rowsFor, setRowsFor] = useState('');
+
+  const searchUrl = useCallback(
+    (offset: number) => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+      if (q) params.set('q', q);
+      if (genre) params.set('genre', genre);
+      if (sort !== 'relevance') params.set('sort', sort);
+      return `/music/${libraryId}/search?${params}`;
+    },
+    [libraryId, q, genre, sort],
+  );
 
   useEffect(() => {
     if (!libraryId) return;
-    let cancelled = false;
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    if (genre) params.set('genre', genre);
-    if (sort !== 'relevance') params.set('sort', sort);
+    const mine = ++generation.current;
     setBusy(true);
+    setMoreError(false);
+    setLoadingMore(false);
+    loadingRef.current = false;
     const timer = window.setTimeout(() => {
-      fetch(`/music/${libraryId}/search?${params}`)
+      fetch(searchUrl(0))
         .then((response) => (response.ok ? response.json() : { tracks: [] }))
         .then((data: { tracks?: IndexedRow[]; total?: number; index?: IndexInfo }) => {
-          if (cancelled) return;
+          if (mine !== generation.current) return;
           setRows(Array.isArray(data.tracks) ? data.tracks : []);
+          setRowsFor(searchUrl(0));
           setTotal(typeof data.total === 'number' ? data.total : 0);
           if (data.index) setIndex(data.index);
           setCursor(0);
+          // A new result set starts at its top, not wherever the old one was read to.
+          const top = (listRef.current?.offsetTop ?? 0) - (headerRef.current?.offsetHeight ?? 0);
+          if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top) });
         })
         .catch(() => {
-          if (!cancelled) setRows([]);
+          if (mine !== generation.current) return;
+          setRows([]);
+          setTotal(0);
         })
         .finally(() => {
-          if (!cancelled) setBusy(false);
+          if (mine === generation.current) setBusy(false);
         });
       // Short debounce only: the index answers locally, so this is about
       // coalescing keystrokes, not about protecting a slow backend.
     }, 90);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [libraryId, q, genre, sort]);
+    return () => window.clearTimeout(timer);
+  }, [libraryId, searchUrl]);
+
+  const hasMore = rows.length < total;
+
+  const loadMore = useCallback(() => {
+    if (loadingRef.current) return;
+    const mine = generation.current;
+    loadingRef.current = true;
+    setLoadingMore(true);
+    setMoreError(false);
+    fetch(searchUrl(rows.length))
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json();
+      })
+      .then((data: { tracks?: IndexedRow[]; total?: number }) => {
+        if (mine !== generation.current) return;
+        const seen = new Set(rows.map((r) => r.itemId));
+        const fresh = (data.tracks ?? []).filter((r) => !seen.has(r.itemId));
+        setRows([...rows, ...fresh]);
+        // Nothing new means the end, whatever the count said.
+        setTotal(fresh.length ? (data.total ?? 0) : rows.length);
+      })
+      .catch(() => {
+        if (mine === generation.current) setMoreError(true);
+      })
+      .finally(() => {
+        if (mine !== generation.current) return;
+        loadingRef.current = false;
+        setLoadingMore(false);
+      });
+  }, [rows, searchUrl]);
+
+  // Only the rows on screen are in the DOM, so a 40,000-track scroll stays light.
+  const [listTop, setListTop] = useState(0);
+  useLayoutEffect(() => {
+    setListTop(listRef.current?.offsetTop ?? 0);
+  });
+  const virtualizer = useWindowVirtualizer({
+    count: rows.length,
+    estimateSize: () => 57,
+    overscan: 10,
+    scrollMargin: listTop,
+    scrollPaddingStart: headerRef.current?.offsetHeight ?? 0,
+    getItemKey: (i) => rows[i].itemId,
+  });
+  const virtualRows = virtualizer.getVirtualItems();
+  const lastShown = virtualRows.length ? virtualRows[virtualRows.length - 1].index : 0;
+
+  useEffect(() => {
+    if (rowsFor !== searchUrl(0)) return;
+    if (!busy && hasMore && !moreError && lastShown >= rows.length - 15) loadMore();
+  }, [busy, hasMore, moreError, lastShown, rows.length, loadMore, rowsFor, searchUrl]);
 
   useEffect(() => {
     if (!libraryId) return;
@@ -167,33 +258,69 @@ function BuildMixPage() {
     searchRef.current?.focus();
   }, []);
 
-  const preview = useCallback((row: IndexedRow) => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
+  const stop = useCallback(() => {
+    const audio = audioRef.current;
+    audioRef.current = null;
+    if (audio) {
+      audio.pause();
+      // Drop the source so the download, and the server's transcode, end now.
+      audio.removeAttribute('src');
+      audio.load();
     }
-    setPreviewError('');
-    if (playing === row.itemId) {
-      setPlaying('');
-      return;
-    }
-    const audio = new Audio(`/tracks/${row.itemId}/preview`);
-    audio.addEventListener('ended', () => setPlaying(''));
-    // A silent revert to the play icon is indistinguishable from a dead button,
-    // which is exactly how the broken preview looked for a week. Say it failed.
-    audio.addEventListener('error', () => {
-      setPlaying('');
-      setPreviewError(`Could not preview ${row.name || 'that track'}.`);
-    });
-    audioRef.current = audio;
-    setPlaying(row.itemId);
-    void audio.play().catch(() => {
-      setPlaying('');
-      setPreviewError(`Could not preview ${row.name || 'that track'}.`);
-    });
-  }, [playing]);
+    setPlaying(null);
+    setDragged(null);
+  }, []);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
+  const playFrom = useCallback(
+    (row: IndexedRow, at: number) => {
+      stop();
+      setPreviewError('');
+      const audio = new Audio(`/tracks/${row.itemId}/preview?at=${at.toFixed(2)}`);
+      // The stream begins at `at`, so the element's clock is relative to it.
+      const moveTo = (seconds: number) => {
+        positionRef.current = seconds;
+        setPosition(seconds);
+      };
+      // A silent revert to the play icon is indistinguishable from a dead button,
+      // which is exactly how the broken preview looked for a week. Say it failed.
+      const failed = () => {
+        if (audioRef.current !== audio) return;
+        stop();
+        setPreviewError(`Could not preview ${row.name || 'that track'}.`);
+      };
+      audio.addEventListener('timeupdate', () => {
+        if (audioRef.current === audio) moveTo(at + audio.currentTime);
+      });
+      audio.addEventListener('ended', () => {
+        if (audioRef.current === audio) stop();
+      });
+      audio.addEventListener('error', failed);
+      audioRef.current = audio;
+      moveTo(at);
+      setPlaying(row);
+      void audio.play().catch(failed);
+    },
+    [stop],
+  );
+
+  /** Play from the Wadsworth point, or stop if this row is already playing. */
+  const preview = useCallback(
+    (row: IndexedRow) => {
+      if (playing?.itemId === row.itemId) stop();
+      else playFrom(row, previewStartSeconds(row.runtimeTicks));
+    },
+    [playing, playFrom, stop],
+  );
+
+  const skip = useCallback(() => {
+    if (!playing) return;
+    const length = (playing.runtimeTicks || 0) / 10_000_000;
+    const next = positionRef.current + SKIP_SECONDS;
+    if (length && next >= length - 1) stop();
+    else playFrom(playing, next);
+  }, [playing, playFrom, stop]);
+
+  useEffect(() => stop, [stop]);
 
   const addRow = useCallback(
     (row: IndexedRow) => {
@@ -208,13 +335,18 @@ function BuildMixPage() {
     [cart],
   );
 
+  const moveCursor = (next: number) => {
+    setCursor(next);
+    if (next >= 0) virtualizer.scrollToIndex(next, { align: 'auto' });
+  };
+
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setCursor((c) => Math.min(rows.length - 1, c + 1));
+      moveCursor(Math.min(rows.length - 1, cursor + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setCursor((c) => Math.max(0, c - 1));
+      moveCursor(Math.max(0, cursor - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const row = rows[cursor];
@@ -240,7 +372,7 @@ function BuildMixPage() {
       <h1 className="text-2xl sm:text-3xl font-bold mb-1">Build a mix</h1>
       <p className="text-sm text-gray-400 mb-4">
         Type to find tracks, not albums. Arrow keys move, Enter adds, Ctrl+Enter auditions from
-        30% in.
+        30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
       </p>
 
       {index?.building && (
@@ -328,6 +460,7 @@ function BuildMixPage() {
         </aside>
 
         <div className="min-w-0 flex-1">
+          <div ref={headerRef} className="sticky top-0 z-30 bg-background py-2">
           <Input
             ref={searchRef}
             type="search"
@@ -341,84 +474,132 @@ function BuildMixPage() {
           <p className="mt-2 text-sm text-gray-400">
             {busy
               ? 'Searching…'
-              : total > rows.length
-                ? `Showing ${rows.length} of ${total.toLocaleString()} matches`
-                : `${rows.length} ${rows.length === 1 ? 'track' : 'tracks'}`}
+              : hasMore
+                ? `${rows.length.toLocaleString()} of ${total.toLocaleString()} tracks, scroll for more`
+                : `${rows.length.toLocaleString()} ${rows.length === 1 ? 'track' : 'tracks'}`}
             {genre ? ` in ${genre}` : ''}
-            {!busy && total > rows.length && (
-              <span className="text-gray-500"> · narrow it by typing</span>
-            )}
           </p>
+          {playing && (
+            <div className="mt-2 flex items-center gap-3 text-sm" data-testid="now-playing">
+              <Button isIconOnly size="sm" variant="flat" aria-label="Stop" onPress={stop}>
+                <StopIcon className="w-4 h-4" />
+              </Button>
+              <span className="w-1/3 min-w-0 truncate">
+                {[playing.name || 'Untitled', playing.artist].filter(Boolean).join(' · ')}
+              </span>
+              <span className="w-10 text-right tabular-nums text-gray-400">
+                {clock(dragged ?? position)}
+              </span>
+              {playing.runtimeTicks ? (
+                <Slider
+                  aria-label="Seek"
+                  size="sm"
+                  className="flex-1"
+                  minValue={0}
+                  maxValue={Math.floor(playing.runtimeTicks / 10_000_000)}
+                  step={1}
+                  value={dragged ?? Math.min(Math.floor(position), Math.floor(playing.runtimeTicks / 10_000_000))}
+                  onChange={(v) => setDragged(Array.isArray(v) ? v[0] : v)}
+                  onChangeEnd={(v) => playFrom(playing, Array.isArray(v) ? v[0] : v)}
+                />
+              ) : (
+                <span className="flex-1" />
+              )}
+              <span className="w-10 tabular-nums text-gray-400">
+                {formatRuntime(playing.runtimeTicks)}
+              </span>
+            </div>
+          )}
           {previewError && (
             <p className="mt-1 text-sm text-amber-300" role="alert" data-testid="preview-error">
               {previewError}
             </p>
           )}
 
-          <ul className="mt-3 divide-y divide-gray-800">
-            {rows.map((row, i) => (
-              <li
-                key={row.itemId}
-                className={`flex items-center gap-3 py-2 text-sm ${
-                  i === cursor ? 'bg-gray-800/70' : ''
-                }`}
-                onMouseEnter={() => setCursor(i)}
-              >
-                <Button
-                  isIconOnly
-                  size="sm"
-                  variant="light"
-                  aria-label={`Audition ${row.name || 'track'}`}
-                  onPress={() => preview(row)}
+          </div>
+
+          <ul ref={listRef} className="relative mt-1" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualRows.map((item) => {
+              const i = item.index;
+              const row = rows[i];
+              const isPlaying = playing?.itemId === row.itemId;
+              return (
+                <li
+                  key={item.key}
+                  data-index={i}
+                  ref={virtualizer.measureElement}
+                  className={`absolute left-0 top-0 flex w-full items-center gap-3 border-b border-gray-800 py-2 text-sm ${
+                    i === cursor ? 'bg-gray-800/70' : ''
+                  }`}
+                  style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}
+                  onMouseEnter={() => setCursor(i)}
                 >
-                  {playing === row.itemId ? (
-                    <StopIcon className="w-4 h-4" />
-                  ) : (
-                    <PlayIcon className="w-4 h-4" />
-                  )}
-                </Button>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">
-                    {row.name || 'Untitled'}
-                    {row.favorite && <span className="ml-2 text-amber-300" title="Favourite">★</span>}
-                    {row.copies > 1 && (
-                      <span className="ml-2 text-xs text-gray-500">{row.copies} copies</span>
-                    )}
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant={isPlaying ? 'flat' : 'light'}
+                    aria-label={
+                      isPlaying
+                        ? `Skip ${SKIP_SECONDS} seconds`
+                        : `Audition ${row.name || 'track'}`
+                    }
+                    onPress={() => (isPlaying ? skip() : preview(row))}
+                  >
+                    {isPlaying ? <ForwardIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
+                  </Button>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">
+                      {row.name || 'Untitled'}
+                      {row.favorite && <span className="ml-2 text-amber-300" title="Favourite">★</span>}
+                      {row.copies > 1 && (
+                        <span className="ml-2 text-xs text-gray-500">{row.copies} copies</span>
+                      )}
+                    </span>
+                    <span className="block truncate text-xs text-gray-500">
+                      {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-gray-500">
-                    {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
-                      .filter(Boolean)
-                      .join(' · ')}
+                  <span className="hidden shrink-0 gap-1 sm:flex">
+                    {orderedGenres(row.genres, genre).slice(0, 2).map((g) => (
+                      <Chip
+                        key={g}
+                        size="sm"
+                        variant="flat"
+                        className="cursor-pointer"
+                        onClick={() => patchParams({ genre: g })}
+                      >
+                        {g}
+                      </Chip>
+                    ))}
                   </span>
-                </span>
-                <span className="hidden shrink-0 gap-1 sm:flex">
-                  {orderedGenres(row.genres, genre).slice(0, 2).map((g) => (
-                    <Chip
-                      key={g}
-                      size="sm"
-                      variant="flat"
-                      className="cursor-pointer"
-                      onClick={() => patchParams({ genre: g })}
-                    >
-                      {g}
-                    </Chip>
-                  ))}
-                </span>
-                <span className="w-12 shrink-0 text-right text-gray-400">
-                  {formatRuntime(row.runtimeTicks)}
-                </span>
-                <Button
-                  size="sm"
-                  variant="light"
-                  className="shrink-0"
-                  isDisabled={cart.has(row.itemId) || cart.isFull}
-                  onPress={() => addRow(row)}
-                >
-                  {cart.has(row.itemId) ? 'In cart' : 'Add'}
-                </Button>
-              </li>
-            ))}
+                  <span className="w-12 shrink-0 text-right text-gray-400">
+                    {formatRuntime(row.runtimeTicks)}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="light"
+                    className="shrink-0"
+                    isDisabled={cart.has(row.itemId) || cart.isFull}
+                    onPress={() => addRow(row)}
+                  >
+                    {cart.has(row.itemId) ? 'In cart' : 'Add'}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
+
+          {loadingMore && <p className="py-3 text-center text-sm text-gray-500">Loading more…</p>}
+          {moreError && (
+            <p className="py-3 text-center text-sm text-amber-300" role="alert">
+              Could not load more.{' '}
+              <button type="button" className="underline" onClick={loadMore}>
+                Retry
+              </button>
+            </p>
+          )}
 
           {!busy && rows.length === 0 && index && !index.building && (
             <p className="py-10 text-center text-gray-400">

@@ -13,6 +13,7 @@ import { SortOrder } from "@jellyfin/sdk/lib/generated-client/models/sort-order"
 import axios from "axios";
 import fetch from "node-fetch";
 import { resolve } from "path";
+import { randomUUID } from "crypto";
 import { attachAxiosAuthRetry, withJellyfinAuthRetry } from "./authRetry";
 import { logJellyfinError } from "./safeLog";
 import { ProxyOptions, SubtitleMethod } from "./proxy/proxy";
@@ -221,6 +222,9 @@ export default class JellyfinClient {
         url.searchParams.set("audioCodec", "mp3");
         url.searchParams.set("audioBitRate", String(bitRate));
         url.searchParams.set("startTimeTicks", String(Math.max(0, Math.round(startTimeTicks))));
+        // Jellyfin names the transcode file without the start time, so two seeks
+        // in one play session would be served the same audio.
+        url.searchParams.set("playSessionId", randomUUID());
         return url.toString();
     }
 

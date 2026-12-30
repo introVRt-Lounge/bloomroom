@@ -3,17 +3,19 @@ const assert = require("node:assert/strict");
 
 const {
     closeTrackIndex,
-    collapseDuplicates,
     ftsQuery,
     indexState,
     indexedGenres,
     openTrackIndex,
     replaceLibraryTracks,
     searchTracks,
+    searchTracksPage,
     trackIndexPath,
 } = require("../dist/audio/trackIndex");
 const { rebuildTrackIndex, indexProgress } = require("../dist/audio/trackIndexBuild");
-const { previewBudgetBytes, previewStartTicks, previewWindow, WADSWORTH } = require("../dist/audio/trackPreview");
+const { previewStartSeconds, secondsToTicks, WADSWORTH } = require("../dist/audio/trackPreview");
+
+const { displayGenre, mergeGenreNames } = require("../dist/audio/genreName");
 
 const LIB = "lib1";
 const ticks = (seconds) => seconds * 10_000_000;
@@ -100,14 +102,39 @@ describe("duplicate copies", () => {
         assert.equal(blue[0].copies, 2, "and the row says how many copies exist");
     });
 
-    it("collapses case-insensitively and leaves distinct tracks alone", () => {
-        const rows = collapseDuplicates([
-            { itemId: "a", artist: "New Order", name: "Blue Monday", runtimeTicks: 10, copies: 1 },
-            { itemId: "b", artist: "new order", name: "blue monday", runtimeTicks: 99, copies: 1 },
-            { itemId: "c", artist: "New Order", name: "Temptation", runtimeTicks: 50, copies: 1 },
+    it("pages without repeating or losing a song", () => {
+        const all = searchTracksPage({ libraryId: LIB, sort: "played" });
+        const paged = [];
+        for (let offset = 0; offset < all.total; offset += 1) {
+            paged.push(...searchTracksPage({ libraryId: LIB, sort: "played", limit: 1, offset }).tracks);
+        }
+        assert.equal(all.total, 4, "five rows, one of them a second copy");
+        assert.deepEqual(paged.map((r) => r.itemId), all.tracks.map((r) => r.itemId));
+        assert.equal(searchTracksPage({ libraryId: LIB, offset: all.total }).tracks.length, 0);
+    });
+});
+
+describe("genre spellings", () => {
+    it("merges case and punctuation variants into one facet", () => {
+        replaceLibraryTracks("lib5", [
+            track({ itemId: "g1", libraryId: "lib5", name: "One", genres: ["House", "house"] }),
+            track({ itemId: "g2", libraryId: "lib5", name: "Two", genres: ["house", "hip hop"] }),
+            track({ itemId: "g3", libraryId: "lib5", name: "Three", genres: ["HOUSE", "Hip-Hop"] }),
         ]);
-        assert.equal(rows.length, 2);
-        assert.equal(rows.find((r) => r.name.toLowerCase() === "blue monday").itemId, "b");
+        const facet = Object.fromEntries(indexedGenres("lib5").map((g) => [g.genre, g.tracks]));
+        assert.deepEqual(facet, { House: 3, "Hip-Hop": 2 });
+        // A bookmarked ?genre=house still works.
+        assert.equal(searchTracks({ libraryId: "lib5", genre: "house" }).length, 3);
+    });
+
+    it("picks a readable spelling", () => {
+        const show = (...names) => displayGenre(names.map((name, i) => ({ name, count: names.length - i })));
+        assert.equal(show("electronic", "ELECTRONIC", "Electronic"), "Electronic");
+        assert.equal(show("drum and bass"), "Drum and Bass");
+        assert.equal(show("Children'S Music", "children's music"), "Children's Music");
+        assert.equal(show("idm", "IDM"), "IDM");
+        assert.equal(show("GABBER", "gabber"), "Gabber");
+        assert.deepEqual(mergeGenreNames(["House", "house", "R&B"]), ["House", "R&B"]);
     });
 });
 
@@ -187,56 +214,24 @@ describe("rebuilding", () => {
     });
 });
 
-describe("preview window", () => {
+describe("preview start", () => {
     it("starts at the Wadsworth point, not at the intro", () => {
-        const w = previewWindow(ticks(300));
         assert.equal(WADSWORTH, 0.3);
-        assert.equal(w.startSeconds, 90);
-        assert.equal(w.durationSeconds, 24);
+        assert.equal(previewStartSeconds(ticks(300)), 90);
+        assert.equal(previewStartSeconds(null), 0);
     });
 
-    it("keeps the window inside a short track", () => {
-        // 40s track: 30% is 12s, and 12+24 would run 36s past nothing.
-        const w = previewWindow(ticks(40));
-        assert.ok(w.startSeconds + w.durationSeconds <= 40 + 0.01, "window must fit the track");
-        assert.equal(w.startSeconds, 12);
+    it("honours a scrub position and keeps it inside the track", () => {
+        assert.equal(previewStartSeconds(ticks(300), "120"), 120);
+        assert.equal(previewStartSeconds(ticks(300), "0"), 0);
+        assert.equal(previewStartSeconds(ticks(300), "900"), 299);
+        assert.equal(previewStartSeconds(ticks(300), "-5"), 0);
+        assert.equal(previewStartSeconds(ticks(300), "nope"), 90);
     });
 
-    it("never asks for a negative start on a very short track", () => {
-        const w = previewWindow(ticks(8));
-        assert.ok(w.startSeconds >= 0);
-        assert.ok(w.durationSeconds > 0);
-        assert.ok(w.startSeconds + w.durationSeconds <= 8.01);
-    });
-
-    it("falls back when the runtime is unknown", () => {
-        const w = previewWindow(null);
-        assert.equal(w.startSeconds, 0);
-        assert.equal(w.durationSeconds, 24);
-    });
-
-    it("asks Jellyfin to seek, in ticks, to the Wadsworth point", () => {
-        // Production failed with "Failed to resolve hostname jellyfin" when ffmpeg
-        // held the URL, and a byte offset into a static file has no container
-        // header. Jellyfin seeks instead, and it wants 100ns ticks.
-        const w = previewWindow(ticks(600));
-        assert.equal(previewStartTicks(w), Math.round(600 * WADSWORTH) * 10_000_000);
-        assert.equal(Number.isInteger(previewStartTicks(w)), true);
-        assert.equal(previewStartTicks(previewWindow(null)), 0);
-    });
-
-    it("budgets only the snippet, so the transcode stops instead of running the track out", () => {
-        const w = previewWindow(ticks(600));
-        const budget = previewBudgetBytes(w, 96_000);
-        const audioBytes = (w.durationSeconds * 96_000) / 8;
-        assert.ok(budget > audioBytes, "leaves room for the ID3 tag ahead of frame one");
-        // The guard that matters: a 24s snippet must not pull a whole 10 minute track.
-        assert.ok(budget < audioBytes * 3, `budget ${budget} is snippet-sized`);
-    });
-
-    it("seeks by time, never by byte offset, so FLAC and M4A still decode", () => {
-        const preview = require("../dist/audio/trackPreview");
-        assert.equal(typeof preview.previewByteRange, "undefined");
+    it("asks Jellyfin to seek in whole ticks", () => {
+        assert.equal(secondsToTicks(180), 1_800_000_000);
+        assert.equal(Number.isInteger(secondsToTicks(12.345678912)), true);
     });
 });
 
@@ -274,8 +269,8 @@ describe("build-a-mix surface", () => {
 
     it("auditions from the Wadsworth point", () => {
         assert.match(server, /app\.get\("\/tracks\/:trackId\/preview"/);
-        assert.match(page, /\/tracks\/\$\{row\.itemId\}\/preview/);
-        assert.match(server, /previewWindow\(audio\.track\.runtimeTicks\)/);
+        assert.match(page, /\/tracks\/\$\{row\.itemId\}\/preview\?at=/);
+        assert.match(server, /previewStartSeconds\(audio\.track\.runtimeTicks, req\.query\.at\)/);
     });
 
     it("shows the signals a picker uses, and the duplicate count", () => {
