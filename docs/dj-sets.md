@@ -398,6 +398,25 @@ of the beat intervals near the median, left out when under 80% of them agree.
 The command only reads, and logs in under its
 own device id so the running server stays signed in.
 
+## Analysing a whole library at once
+
+The nightly pre-warm keeps up with new arrivals. A backlog of thousands of
+tracks wants a throwaway machine with a GPU instead, and
+`scripts/library/analysis-run/` is that run ([#263](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/263)):
+
+| Step | Where | What |
+|---|---|---|
+| `provision.sh` | the VM | driver, CUDA and the beat-tracking environments |
+| `run.py manifest` | app host | every track, electronic genres first |
+| `start-fetch.sh` | the VM | downloads each track once from Jellyfin |
+| `start-grids.sh 0 12` | the VM | beat-this workers, one count per GPU |
+| `collect.sh` | app host | imports finished grids and updates a session job meter |
+| `start-sections.sh 1 6` | the VM | SongFormer records and MuQ embeddings on one GPU; CPU key, loudness and fingerprint measurements (`extras.py`) |
+
+Every step skips finished work, so anything can be stopped and started again.
+Grids are labelled `beat-this-dbn+librosa/1` and pass the same checks as ones
+the app makes itself. `provision-sections.sh` builds the section models.
+
 ## Bake time
 
 Measured in production, not on a dev box. All times are wall clock from the

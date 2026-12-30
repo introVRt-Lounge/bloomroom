@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""
+Cheap CPU measurements taken while the audio is on local disk (#263), one JSON
+file per track. Each comes from the standard tool for it:
+
+  keys         Essentia KeyExtractor, `edma` and `bgate` profiles: second
+               opinions on the stored key, for #277
+  loudness     EBU R128 integrated, range and true peak (ffmpeg ebur128)
+  fingerprint  Chromaprint (fpcalc), as AcoustID uses
+
+    extras.py manifest.jsonl --data /data --shard 0/8
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+
+def loudness(path):
+    log = subprocess.run(
+        ["ffmpeg", "-nostats", "-i", str(path), "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"],
+        capture_output=True, text=True, errors="replace",
+    ).stderr
+    summary = log[log.rindex("Summary:"):]
+
+    def value(label):
+        match = re.search(rf"{label}:\s+(-?[\d.]+|-inf)", summary)
+        return None if not match or match[1] == "-inf" else float(match[1])
+
+    return {"integratedLufs": value("I"), "rangeLu": value("LRA"), "truePeakDbfs": value("Peak")}
+
+
+def measure(es, path):
+    audio = es.MonoLoader(filename=str(path), sampleRate=44100)()
+    keys = {}
+    for profile in ("edma", "bgate"):
+        key, scale, strength = es.KeyExtractor(profileType=profile)(audio)
+        keys[profile] = {"key": f"{key} {scale}", "strength": round(float(strength), 4)}
+    fingerprint = subprocess.run(["fpcalc", "-json", str(path)], capture_output=True, text=True)
+    # fpcalc exits non-zero on a damaged tail yet still prints what it read.
+    if not fingerprint.stdout.strip():
+        raise ValueError(f"fpcalc failed: {fingerprint.stderr.strip()[:200]}")
+    return {"essentiaKeys": keys, "loudness": loudness(path), "chromaprint": json.loads(fingerprint.stdout)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("manifest")
+    parser.add_argument("--data", required=True)
+    parser.add_argument("--shard", default="0/1", help="this worker / number of workers")
+    args = parser.parse_args()
+    mine, of = map(int, args.shard.split("/"))
+
+    import essentia
+    import essentia.standard as es
+
+    essentia.log.infoActive = essentia.log.warningActive = False
+    data = Path(args.data)
+    out = data / "extras"
+    out.mkdir(exist_ok=True)
+    with open(args.manifest, encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle][mine::of]
+
+    while True:
+        waiting = 0
+        worked = False
+        for row in rows:
+            item = row["itemId"]
+            result, error = out / f"{item}.json", out / f"{item}.err"
+            if result.exists() or error.exists() or (data / "fetch-errors" / item).exists():
+                continue
+            if not (data / "audio" / item).exists():
+                waiting += 1
+                continue
+            try:
+                record = {"itemId": item, "runtimeTicks": row["runtimeTicks"], **measure(es, data / "audio" / item)}
+                part = out / f"{item}.part"
+                part.write_text(json.dumps(record))
+                os.replace(part, result)
+            except Exception as exc:  # one bad file must not end a long run
+                error.write_text(f"{type(exc).__name__}: {exc}")
+            worked = True
+            if waiting:
+                break
+        if not waiting and not worked:
+            return
+        if not worked:
+            time.sleep(30)
+
+
+if __name__ == "__main__":
+    main()
