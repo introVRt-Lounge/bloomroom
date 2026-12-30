@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert");
 
-const { fitFileGrid, keyNotations, toJams } = require("../dist/audio/analysisExport");
+const { fitFileGrid, intervalTempo, keyNotations, toJams } = require("../dist/audio/analysisExport");
 
 /** Beats on madmom's 10 ms reporting grid, from a list of [bpm, count] stretches. */
 function track(...stretches) {
@@ -97,10 +97,22 @@ describe("toJams", () => {
         assert.strictEqual(by.tempo.sandbox.analyzed_at, stored.analyzedAt);
     });
 
-    it("omits an unknown key and rejects an unreliable grid", () => {
-        const record = toJams({ ...stored, key: "" }, "/x");
-        assert.ok(!record.annotations.some((a) => a.namespace === "key_mode"));
-        assert.strictEqual(toJams({ ...stored, beats: beats.slice(0, 8), barPositions: bars.slice(0, 8) }, "/x"), null);
+    it("keeps tempo and key, without beats, when the grid fails", () => {
+        const gappy = beats.map((b, i) => (i < 100 ? b : b + 7.3));
+        const record = toJams({ ...stored, beats: gappy }, "/x");
+        assert.deepStrictEqual(record.annotations.map((a) => a.namespace), ["tempo", "key_mode"]);
+        const [{ value, confidence }] = record.annotations[0].data;
+        assert.ok(Math.abs(value - 128) < 0.1, `tempo ${value}`);
+        assert.ok(confidence > 0.9 && confidence < 1);
+    });
+
+    it("leaves out what it cannot read", () => {
+        const scattered = beats.map((_, i) => i * 0.5 + [0, 0.2, 0.25][i % 3]);
+        assert.strictEqual(intervalTempo(scattered), null);
+        const keyed = toJams({ ...stored, beats: scattered }, "/x");
+        assert.deepStrictEqual(keyed.annotations.map((a) => a.namespace), ["key_mode"]);
+        assert.strictEqual(toJams({ ...stored, beats: scattered, key: "" }, "/x"), null);
+        assert.ok(!toJams({ ...stored, key: "" }, "/x").annotations.some((a) => a.namespace === "key_mode"));
         assert.strictEqual(keyNotations("unknown"), null);
     });
 });
