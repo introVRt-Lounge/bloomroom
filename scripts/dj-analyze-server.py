@@ -53,6 +53,9 @@ TOKEN = env("DJ_ANALYZE_TOKEN")
 CACHE = Path(env("DJ_ANALYZE_CACHE", "/tmp/dj-analyze-cache"))
 BEATS_PER_BAR = 4
 
+# Seconds of a file's audio that may fail to decode before beat times are wrong.
+MAX_LOST_SEC = 5
+
 # Krumhansl-Schmuckler profiles, the standard key templates.
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
@@ -96,6 +99,30 @@ def decode(path: Path, sr: int) -> np.ndarray:
     return np.frombuffer(raw, dtype=np.float32)
 
 
+class DamagedAudio(ValueError):
+    """The file holds audio that cannot be decoded: its fault, not this host's."""
+
+
+def packet_seconds(path: Path) -> float:
+    """Length of the audio packets in the file, whether or not they decode.
+
+    Unlike the duration in the header, which for a VBR MP3 without a Xing frame
+    is a guess from the file size that can be several times too long.
+    """
+    out = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
+         "-show_entries", "packet=duration_time", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True,
+    ).stdout
+    total = 0.0
+    for value in out.split():
+        try:
+            total += float(value.strip(","))
+        except ValueError:  # "N/A"
+            pass
+    return total
+
+
 def analyse(path: Path) -> dict:
     rnn, dbn = processors()
     tracked = dbn(rnn(str(path)))
@@ -106,6 +133,9 @@ def analyse(path: Path) -> dict:
 
     sr = 22050
     y = decode(path, sr)
+    held = packet_seconds(path)
+    if held - len(y) / sr > MAX_LOST_SEC:
+        raise DamagedAudio(f"only {len(y) / sr:.0f} s of {held:.0f} s of audio decodes")
     rms = librosa.feature.rms(y=y, hop_length=512)[0]
     frames = np.clip(librosa.time_to_frames(beats, sr=sr, hop_length=512), 0, len(rms) - 1)
     per_beat = rms[frames]
@@ -128,8 +158,8 @@ def analyse(path: Path) -> dict:
 def cached_analyse(data: bytes, suffix: str) -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()[:32]
-    # The suffix retires results cached from the old decoder.
-    cache_file = CACHE / f"{digest}-ffmpeg.json"
+    # The suffix retires results cached before damaged audio was refused.
+    cache_file = CACHE / f"{digest}-checked.json"
     if cache_file.exists():
         payload = json.loads(cache_file.read_text())
         payload["cached"] = True
@@ -207,6 +237,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
         try:
             self._json(200, cached_analyse(audio, suffix))
+        except DamagedAudio as exc:
+            print(f"damaged audio: {exc}", flush=True)
+            self._json(422, {"error": str(exc)})
         except Exception as exc:  # surface the reason; the caller degrades gracefully
             print(f"analyse failed: {exc}", flush=True)
             self._json(500, {"error": str(exc)})
