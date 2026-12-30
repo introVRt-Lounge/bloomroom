@@ -51,7 +51,7 @@ export type DjSetRow = {
     cues: DjCuePoints | null;
     /** Local fit at cue-out; the outgoing join is built on it. */
     grid: BeatGrid | null;
-    /** Local fit at cue-in; the incoming join and the next stretch are built on it. */
+    /** Local fit at cue-in; the incoming join is built on it. */
     entryGrid: BeatGrid | null;
     /** Tempo this track plays at after its stretch. */
     playedBpm: number | null;
@@ -172,7 +172,8 @@ export function planDjSet(
                 keysClash: keyScore(report.key, next?.key ?? null) === 0,
             });
         }
-        playingPeriodSec = entryGrid.periodSec / tempoRatio;
+        // The next track meets this one at cue-out, so match the tempo there.
+        playingPeriodSec = grid.periodSec / tempoRatio;
     }
 
     return { rows, joins, worstFitResidualMs: Math.round(worstFitResidualMs * 10) / 10 };
