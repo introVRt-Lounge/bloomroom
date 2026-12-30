@@ -376,14 +376,14 @@ describe("selectUnfitRows", () => {
     });
 
     /** Jitter a run of beats so only the fit around them goes bad. */
-    const looseBetween = (from, to, beats = 400) => {
+    const looseBetween = (from, to, beats = 400, jitter = 0.06) => {
         const wobbly = report({ beats });
-        for (let i = from; i < to; i += 1) wobbly.beats[i] += i % 2 === 0 ? 0.06 : -0.06;
+        for (let i = from; i < to; i += 1) wobbly.beats[i] += i % 2 === 0 ? jitter : -jitter;
         return wobbly;
     };
 
     it("flags a bad fit at cue-in even when cue-out is clean (#250)", () => {
-        const plan = planDjSet([report({ beats: 400 }), looseBetween(0, 140), report({ beats: 400 })]);
+        const plan = planDjSet([report({ beats: 400 }), looseBetween(80, 120, 600, 0.12), report({ beats: 400 })]);
         const row = plan.rows[1];
         assert.ok(row.entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the entry must be loose");
         assert.ok(row.grid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the exit must be clean");
@@ -391,8 +391,38 @@ describe("selectUnfitRows", () => {
         assert.match(describeUnfitReason(row), /unreliable at cue-in/);
     });
 
+    it("ignores loose beats that are never played (#254)", () => {
+        const intro = report({ beats: 600, quietIntroBeats: 128 });
+        for (let i = 0; i < 90; i += 1) intro.beats[i] += i % 2 === 0 ? 0.06 : -0.06;
+        const plan = planDjSet([report({ beats: 400 }), intro, report({ beats: 400 })]);
+        const row = plan.rows[1];
+        assert.ok(row.cues.cueInBeat >= 90, "the fixture must cue in after the loose run");
+        assert.ok(row.entryGrid.residualRmsMs < 5, `cue-in fit ${row.entryGrid.residualRmsMs}ms`);
+        assert.deepEqual(selectUnfitRows(plan), []);
+    });
+
+    it("rejects a bad overlap that a long clean fit would average away (#254)", () => {
+        // Quiet throughout, so the cue search falls back to the last phrase
+        // without asking whether its beats are steady.
+        const tail = looseBetween(352, 385, 400, 0.05);
+        tail.beatLoudness.fill(0.1);
+        const plan = planDjSet([report({ beats: 400 }), tail, report({ beats: 400 })]);
+        assert.equal(plan.rows[1].cues.cueOutBeat, 352, "the fixture must cue out onto the loose run");
+        assert.deepEqual(selectUnfitRows(plan), [1]);
+        assert.match(describeUnfitReason(plan.rows[1]), /unreliable at cue-out/);
+    });
+
+    it("does not gate the opener's cue-in fit, which no join uses (#254)", () => {
+        const plan = planDjSet([looseBetween(80, 120, 600, 0.12), report({ beats: 400 })]);
+        const row = plan.rows[0];
+        assert.ok(row.entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the entry must be loose");
+        assert.ok(row.grid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the exit must be clean");
+        assert.deepEqual(selectUnfitRows(plan), []);
+        assert.match(describeExemptFit(plan), /first track cue-in fit/);
+    });
+
     it("ignores the last track's exit fit, and says so (#250)", () => {
-        const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), looseBetween(260, 400)]);
+        const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), looseBetween(256, 320)]);
         const row = plan.rows[2];
         assert.ok(row.grid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the exit must be loose");
         assert.ok(row.entryGrid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the entry must be clean");

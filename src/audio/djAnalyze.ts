@@ -27,7 +27,7 @@ export const MAX_STRETCH = 0.08;
  */
 export const GRID_TOLERANCE_MS = 25;
 /** Beats either side of a cue point used to fit the grid locally. */
-const FIT_SPAN_BEATS = 96;
+export const FIT_SPAN_BEATS = 96;
 
 export type DjTrackReport = {
     /** Beat times in seconds, on madmom's 10 ms reporting grid. */
@@ -60,10 +60,11 @@ export type BeatGrid = {
  */
 export function fitBeatGrid(
     beats: number[],
-    opts: { around?: number; span?: number } = {},
+    /** `from`/`to` (exclusive) fit exactly that run; `around` fits either side of a beat. */
+    opts: { around?: number; span?: number; from?: number; to?: number } = {},
 ): BeatGrid | null {
-    let from = 0;
-    let to = beats.length;
+    let from = Math.max(0, Math.round(opts.from ?? 0));
+    let to = Math.min(beats.length, Math.round(opts.to ?? beats.length));
     if (opts.around != null) {
         const span = opts.span ?? FIT_SPAN_BEATS;
         const low = Math.max(0, Math.round(opts.around) - span);
