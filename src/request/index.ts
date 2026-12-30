@@ -9,6 +9,7 @@ import { startMovieRequestPoller } from "./poller";
 import { RadarrClient, readRadarrConfig } from "./radarrClient";
 import { defaultRequestStorePath, MovieRequestStore } from "./requestStore";
 import { mountMovieRequestRoutes } from "./routes";
+import { mountTrackVersionRoutes } from "./trackVersionRoutes";
 import type express from "express";
 
 export { buildMovieRequestFeatureConfig } from "./featureConfig";
@@ -59,6 +60,7 @@ export function initAlbumRequests(app: express.Express): { stop: () => void } {
         lidarr,
         store,
     });
+    mountTrackVersionRoutes(app, { enabled: feature.enabled, lidarr, store });
 
     if (!feature.enabled || !lidarr || !store) {
         console.log("Album requests disabled (need album catalog)");

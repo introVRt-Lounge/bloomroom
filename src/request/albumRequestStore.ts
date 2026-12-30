@@ -3,6 +3,14 @@ import path from "path";
 
 export type AlbumRequestStatus = "queued" | "available" | "notified";
 
+/** Present when the request was made to get a longer version of one track. */
+export interface RequestedTrack {
+    title: string;
+    artist: string;
+    seconds: number;
+    searchCommandId: number | null;
+}
+
 export interface AlbumRequestRecord {
     id: string;
     foreignAlbumId: string;
@@ -15,6 +23,7 @@ export interface AlbumRequestRecord {
     createdAt: string;
     availableAt: string | null;
     notifiedAt: string | null;
+    track?: RequestedTrack;
 }
 
 export interface AlbumRequestPublicRow {
@@ -80,6 +89,14 @@ export class AlbumRequestStore {
         );
     }
 
+    /** Track fetches stay listed after the toast, so the length check can be read later. */
+    listTrackFetches(discordUserId: string, limit = 20): AlbumRequestRecord[] {
+        return this.read()
+            .requests.filter((r) => r.track && r.discordUserId === discordUserId)
+            .slice(-limit)
+            .reverse();
+    }
+
     getById(id: string): AlbumRequestRecord | undefined {
         return this.read().requests.find((r) => r.id === id);
     }
@@ -92,6 +109,7 @@ export class AlbumRequestStore {
         discordUserId: string;
         lidarrId: number | null;
         status?: AlbumRequestStatus;
+        track?: RequestedTrack;
     }): AlbumRequestRecord {
         const store = this.read();
         const now = new Date().toISOString();
@@ -107,6 +125,7 @@ export class AlbumRequestStore {
             createdAt: now,
             availableAt: input.status === "available" || input.status === "notified" ? now : null,
             notifiedAt: input.status === "notified" ? now : null,
+            ...(input.track ? { track: input.track } : {}),
         };
         store.requests.push(record);
         if (store.requests.length > 500) {
