@@ -200,6 +200,8 @@ def grids(args):
                     if "out of memory" not in str(exc):
                         sys.exit(1)
                     time.sleep(30)
+            if "torch" in sys.modules:  # hand cached GPU memory back to the other jobs
+                sys.modules["torch"].cuda.empty_cache()
             worked = True
             # Fetching runs in priority order, so look again from the top.
             if waiting:

@@ -411,6 +411,7 @@ tracks wants a throwaway machine with a GPU instead, and
 | `start-fetch.sh` | the VM | downloads each track once from Jellyfin |
 | `start-grids.sh 0 12` | the VM | beat-this workers, one count per GPU |
 | `collect.sh` | app host | imports finished grids and updates a session job meter |
+| `start-sections.sh 1 6` | the VM | SongFormer records and MuQ embeddings on one GPU; CPU key, loudness and fingerprint measurements (`extras.py`) |
 
 Every step skips finished work, so anything can be stopped and started again.
 Grids are labelled `beat-this-dbn+librosa/1` and pass the same checks as ones
