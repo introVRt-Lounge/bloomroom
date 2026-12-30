@@ -27,6 +27,8 @@ import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
 import { useMixCart } from '../MixCartContext';
 import MixCartPanel from '../components/MixCartPanel';
+import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
+import { useSiteConfig } from '../SiteConfigContext';
 
 type IndexedRow = {
   itemId: string;
@@ -149,6 +151,8 @@ function BuildMixPage() {
   const [position, setPosition] = useState(0);
   const [dragged, setDragged] = useState<number | null>(null);
   const [previewError, setPreviewError] = useState('');
+  const [versionsOf, setVersionsOf] = useState<VersionSubject | null>(null);
+  const { albumRequestsEnabled } = useSiteConfig();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const positionRef = useRef(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -682,6 +686,23 @@ function BuildMixPage() {
                   <span className="w-12 shrink-0 text-right text-gray-400">
                     {formatRuntime(row.runtimeTicks)}
                   </span>
+                  {albumRequestsEnabled && row.name && row.artist && Boolean(row.runtimeTicks) && (
+                    <Button
+                      size="sm"
+                      variant="light"
+                      className="shrink-0 text-gray-400"
+                      aria-label={`Find a longer version of ${row.name}`}
+                      onPress={() =>
+                        setVersionsOf({
+                          name: row.name!,
+                          artist: row.artist!,
+                          runtimeTicks: row.runtimeTicks!,
+                        })
+                      }
+                    >
+                      Longer
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="light"
@@ -715,6 +736,11 @@ function BuildMixPage() {
       </div>
 
       <MixCartPanel />
+      <TrackVersionsModal
+        libraryId={libraryId || ''}
+        track={versionsOf}
+        onClose={() => setVersionsOf(null)}
+      />
     </div>
   );
 }

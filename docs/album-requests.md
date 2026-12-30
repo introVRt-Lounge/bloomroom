@@ -13,9 +13,18 @@ On a Listen library, after a search finishes, a quiet **Request** control appear
 
 The panel only shows once a search query is active and the search is not in flight.
 
+## Longer versions of one track
+
+On **Build a mix**, each track has a **Longer** control. It lists the copies already in the library, then versions at least 30 seconds longer that have been released, and the listener picks one ("original" is ambiguous between remixes).
+
+- Versions and their lengths come from MusicBrainz recording search. The acquisition backend only knows track lengths for albums it already holds.
+- DJ-mix releases are left out (they hold blended excerpts), as are Various Artists releases (requesting one would pull that whole catalogue into the acquisition app).
+- The backend works per release, so picking a track fetches its release, pinned to an edition that carries that recording. A release whose files are already held is refused, so no existing file is replaced.
+- The request joins the same store, poller and ready toast as album requests. The status list reports searching, downloading, nothing available, and whether the arrived copy matches the expected length.
+
 ## Public surface
 
-The browser never talks to the acquisition backend. Lookup, queue ETA, ready state, covers, and toast ack go through `/api/album-requests*`. Responses carry album title, artist, year, a same-origin cover path, and a human ETA. They do not carry acquisition hostnames, API keys, indexer names, download-client names, or filesystem paths.
+The browser never talks to the acquisition backend or MusicBrainz. Version lookup and fetch go through `/api/track-versions*`. Lookup, queue ETA, ready state, covers, and toast ack go through `/api/album-requests*`. Responses carry album title, artist, year, a same-origin cover path, and a human ETA. They do not carry acquisition hostnames, API keys, indexer names, download-client names, or filesystem paths.
 
 ## Env (required to enable)
 

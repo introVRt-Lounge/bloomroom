@@ -117,7 +117,8 @@ export function mountTrackVersionRoutes(
                 res.status(404).json({ error: "No edition with that version can be fetched." });
                 return;
             }
-            if (!opts.store!.findOpen(version.releaseGroupId, identity.discordUserId)) {
+            const record =
+                opts.store!.findOpen(version.releaseGroupId, identity.discordUserId) ||
                 opts.store!.add({
                     foreignAlbumId: version.releaseGroupId,
                     title: result.album.title,
@@ -132,9 +133,9 @@ export function mountTrackVersionRoutes(
                         searchCommandId: result.status === "searching" ? result.commandId : null,
                     },
                 });
-            }
             res.json({
                 ok: true,
+                requestId: record.id,
                 message:
                     result.status === "already_queued"
                         ? "That release is already on its way."
