@@ -323,7 +323,7 @@ Each line is one [JAMS](https://jams.readthedocs.io) object:
 A track carries beats only when its marker grid lies within 25 ms of every
 tracked beat across the whole file; tempo changes get one marker per stretch.
 Every other track still exports key and tempo. Without a grid, tempo is the mean
-of the beat intervals near the median, left out when under half of them agree.
+of the beat intervals near the median, left out when under 80% of them agree.
 The command only reads, and logs in under its
 own device id so the running server stays signed in.
 

@@ -14,8 +14,8 @@ import type { StoredGrid } from "./djGridStore";
 
 /** Beats per marker, on average, below which the tracker is just being chased. */
 const MIN_BEATS_PER_MARKER = 32;
-/** Under this share of agreeing beat intervals there is no one tempo to name. */
-const MIN_TEMPO_AGREEMENT = 0.5;
+/** Under this share of agreeing beat intervals a tempo is too often wrong to tag. */
+const MIN_TEMPO_AGREEMENT = 0.8;
 
 /** The marker shapes of serato-tools' TrackBeatgrid; the last one is terminal. */
 export type SeratoMarker =
