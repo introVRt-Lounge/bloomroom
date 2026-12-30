@@ -40,6 +40,9 @@ type IndexedRow = {
   playCount: number;
   favorite: boolean;
   copies: number;
+  bpm: number | null;
+  camelot: string | null;
+  keyRelation: string | null;
 };
 
 type IndexInfo = {
@@ -63,6 +66,25 @@ function orderedGenres(genres: string[], filtered: string): string[] {
 }
 
 const PAGE_SIZE = 60;
+
+/** Each range includes its start and excludes its end, as the server reads it. */
+const BPM_RANGES = [
+  { key: '-90', label: 'Under 90' },
+  { key: '90-105', label: '90-104' },
+  { key: '105-115', label: '105-114' },
+  { key: '115-123', label: '115-122' },
+  { key: '123-128', label: '123-127' },
+  { key: '128-133', label: '128-132' },
+  { key: '133-140', label: '133-139' },
+  { key: '140-160', label: '140-159' },
+  { key: '160-', label: '160 and up' },
+];
+
+type KeyOption = {
+  key: string;
+  code: string;
+  compatible: Array<{ key: string; code: string; relation: string }>;
+};
 
 /** A position in a track, as m:ss. */
 function clock(seconds: number): string {
@@ -89,6 +111,8 @@ function BuildMixPage() {
   const genreParam = searchParams.get('genre') ?? '';
   const sort = searchParams.get('sort') ?? 'relevance';
   const targetMs = Number(searchParams.get('target') ?? '0') || 0;
+  const bpm = searchParams.get('bpm') ?? '';
+  const keyParam = searchParams.get('key') ?? '';
 
   const patchParams = useCallback(
     (patch: Record<string, string>) => {
@@ -112,6 +136,8 @@ function BuildMixPage() {
   const [total, setTotal] = useState(0);
   const [index, setIndex] = useState<IndexInfo | null>(null);
   const [genres, setGenres] = useState<Array<{ genre: string; tracks: number }>>([]);
+  const [keys, setKeys] = useState<KeyOption[]>([]);
+  const chosenKey = keys.find((k) => k.key === keyParam);
   // Old links may spell it differently ("house"); show the merged spelling.
   const genre =
     genres.find((g) => g.genre.toLowerCase() === genreParam.toLowerCase())?.genre ?? genreParam;
@@ -140,9 +166,11 @@ function BuildMixPage() {
       if (q) params.set('q', q);
       if (genre) params.set('genre', genre);
       if (sort !== 'relevance') params.set('sort', sort);
+      if (bpm) params.set('bpm', bpm);
+      if (keyParam) params.set('key', keyParam);
       return `/music/${libraryId}/search?${params}`;
     },
-    [libraryId, q, genre, sort],
+    [libraryId, q, genre, sort, bpm, keyParam],
   );
 
   useEffect(() => {
@@ -241,6 +269,19 @@ function BuildMixPage() {
       )
       .catch(() => setGenres([]));
   }, [libraryId, index?.trackCount]);
+
+  useEffect(() => {
+    fetch('/music/keys')
+      .then((response) => (response.ok ? response.json() : { keys: [] }))
+      .then((data: { keys?: KeyOption[] }) =>
+        setKeys(
+          [...(data.keys ?? [])].sort(
+            (a, b) => parseInt(a.code, 10) - parseInt(b.code, 10) || a.code.localeCompare(b.code),
+          ),
+        ),
+      )
+      .catch(() => setKeys([]));
+  }, []);
 
   // While the first build runs, keep asking - it is a long job by design.
   useEffect(() => {
@@ -406,6 +447,50 @@ function BuildMixPage() {
           </Autocomplete>
 
           <Select
+            label="BPM"
+            placeholder="Any tempo"
+            className="mt-3"
+            selectionMode="multiple"
+            selectedKeys={new Set(bpm ? bpm.split(',') : [])}
+            onSelectionChange={(picked) =>
+              patchParams({
+                bpm: BPM_RANGES.map((r) => r.key)
+                  .filter((key) => Array.from(picked).includes(key))
+                  .join(','),
+              })
+            }
+          >
+            {BPM_RANGES.map((range) => (
+              <SelectItem key={range.key}>{range.label}</SelectItem>
+            ))}
+          </Select>
+
+          <Select
+            label="Key"
+            placeholder="Any key"
+            className="mt-3"
+            selectedKeys={new Set(chosenKey ? [chosenKey.key] : [])}
+            onSelectionChange={(picked) => patchParams({ key: String(Array.from(picked)[0] || '') })}
+          >
+            {keys.map((k) => (
+              <SelectItem key={k.key} textValue={`${k.code} ${k.key}`}>
+                {k.code} · {k.key}
+              </SelectItem>
+            ))}
+          </Select>
+          {chosenKey && (
+            <p className="mt-2 text-xs text-gray-400" data-testid="key-matches">
+              Showing keys that mix with {chosenKey.code}:{' '}
+              {chosenKey.compatible.map((c) => `${c.code} ${c.key} (${c.relation})`).join(', ')}
+            </p>
+          )}
+          {(bpm || chosenKey) && (
+            <p className="mt-2 text-xs text-gray-500">
+              Only analysed tracks can match tempo or key; the rest are hidden.
+            </p>
+          )}
+
+          <Select
             label="Order"
             className="mt-3"
             selectedKeys={new Set([sort])}
@@ -555,6 +640,12 @@ function BuildMixPage() {
                         <span className="ml-2 text-xs text-gray-500">{row.copies} copies</span>
                       )}
                     </span>
+                    {/* No room for columns on a phone. */}
+                    <span className="block truncate text-xs text-gray-400 sm:hidden">
+                      {[row.bpm ? `${Math.round(row.bpm)} BPM` : null, row.camelot, row.keyRelation]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                     <span className="block truncate text-xs text-gray-500">
                       {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
                         .filter(Boolean)
@@ -573,6 +664,20 @@ function BuildMixPage() {
                         {g}
                       </Chip>
                     ))}
+                  </span>
+                  <span
+                    className="hidden w-14 shrink-0 text-right tabular-nums text-gray-400 sm:block"
+                    title="Beats per minute"
+                  >
+                    {row.bpm ? Math.round(row.bpm) : '-'}
+                    <span className="block text-xs text-gray-600">BPM</span>
+                  </span>
+                  <span
+                    className="hidden w-16 shrink-0 text-right text-gray-400 sm:block"
+                    title="Key, in Camelot wheel notation"
+                  >
+                    {row.camelot ?? '-'}
+                    <span className="block text-xs text-gray-600">{row.keyRelation ?? 'key'}</span>
                   </span>
                   <span className="w-12 shrink-0 text-right text-gray-400">
                     {formatRuntime(row.runtimeTicks)}
@@ -603,7 +708,7 @@ function BuildMixPage() {
 
           {!busy && rows.length === 0 && index && !index.building && (
             <p className="py-10 text-center text-gray-400">
-              {q || genre ? 'Nothing matches that.' : 'Start typing to find tracks.'}
+              {q || genre || bpm || keyParam ? 'Nothing matches that.' : 'Start typing to find tracks.'}
             </p>
           )}
         </div>

@@ -1,0 +1,249 @@
+/**
+ * Mix buddy: how the cart will bake, and "Fix my mix" (#270).
+ *
+ * Opening it, pinning, or any other cart change asks again. A fix is applied to
+ * the cart straight away, as one undoable step.
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react';
+import { ArrowUturnLeftIcon, LockClosedIcon, LockOpenIcon } from '@heroicons/react/24/outline';
+import { useMixCart } from '../MixCartContext';
+import type { BuddyResult, BuddyRow } from '../../src/audio/mixBuddyService';
+import type { BuddyJoin } from '../../src/audio/mixBuddy';
+
+const VERDICT_STYLE: Record<BuddyJoin['verdict'], string> = {
+  smooth: 'text-green-300',
+  workable: 'text-amber-200',
+  clash: 'text-red-300',
+  unknown: 'text-gray-500',
+};
+
+const RELATION_WORDS: Record<string, string> = {
+  same: 'same key',
+  relative: 'relative key',
+  adjacent: 'next on the wheel',
+  diagonal: 'diagonal move',
+  boost: 'energy boost',
+  clash: 'keys clash',
+};
+
+function facts(row?: BuddyRow): string {
+  if (!row) return '';
+  return [row.bpm ? `${Math.round(row.bpm)} BPM` : null, row.camelot].filter(Boolean).join(' · ') || 'not analysed';
+}
+
+function title(row?: BuddyRow): string {
+  return [row?.name || 'Untitled', row?.artist].filter(Boolean).join(' · ');
+}
+
+function joinWords(join: BuddyJoin): string {
+  const parts = [join.keyRelation ? RELATION_WORDS[join.keyRelation] : 'key unknown'];
+  if (join.tempoGapPct != null) {
+    parts.push(`tempo ${join.tempoGapPct > 0 ? '+' : ''}${join.tempoGapPct}%`);
+  }
+  return parts.join(', ');
+}
+
+function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const cart = useMixCart();
+  const [result, setResult] = useState<BuddyResult | null>(null);
+  const [swapped, setSwapped] = useState<BuddyResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  /** Tracks already swapped out, so the next press does not bring them back. */
+  const seen = useRef(new Set<string>());
+
+  const trackIds = cart.tracks.map((t) => t.itemId);
+  const pinnedIds = cart.tracks.filter((t) => t.pinned).map((t) => t.itemId);
+  const request = JSON.stringify([trackIds, pinnedIds]);
+
+  const ask = async (fix: boolean): Promise<BuddyResult> => {
+    const response = await fetch('/listen/cart/mixbuddy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackIds, pinnedIds, seenIds: [...seen.current], fix }),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  };
+
+  useEffect(() => {
+    if (!isOpen || !trackIds.length) return;
+    let cancelled = false;
+    setError('');
+    ask(false)
+      .then((data) => !cancelled && setResult(data))
+      .catch(() => !cancelled && setError('Mix buddy could not read this cart.'));
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, request]);
+
+  const fix = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await ask(true);
+      const rows = new Map(data.rows.map((r) => [r.itemId, r]));
+      const current = new Map(cart.tracks.map((t) => [t.itemId, t]));
+      for (const swap of data.swaps ?? []) seen.current.add(swap.outId);
+      cart.replace(
+        (data.order ?? trackIds).map((id) => {
+          const row = rows.get(id);
+          return (
+            current.get(id) ?? {
+              itemId: id,
+              name: row?.name ?? null,
+              artist: row?.artist ?? null,
+              albumId: row?.albumId ?? null,
+              runtimeTicks: row?.runtimeTicks ?? null,
+            }
+          );
+        }),
+        'Fixed the mix',
+      );
+      setSwapped(data);
+    } catch {
+      setError('Fix my mix failed. Your cart is unchanged.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows = new Map(
+    [...(swapped?.rows ?? []), ...(result?.rows ?? [])].map((r) => [r.itemId, r]),
+  );
+  const critique = result?.critique;
+  const dropped = new Map(critique?.dropped.map((d) => [d.itemId, d.reason]) ?? []);
+  // Bake order first, then whatever the bake would leave out.
+  const listed = critique
+    ? [...critique.order, ...trackIds.filter((id) => !critique.order.includes(id))].filter((id) =>
+        trackIds.includes(id),
+      )
+    : [];
+  const clashes = critique?.joins.filter((j) => j.verdict === 'clash').length ?? 0;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} size="3xl" scrollBehavior="inside">
+      <ModalContent>
+        <ModalHeader className="flex-col items-start gap-1">
+          <span>Mix buddy</span>
+          {critique && (
+            <span className="text-sm font-normal text-gray-400" data-testid="buddy-summary">
+              {critique.score == null
+                ? 'Nothing to judge yet: add at least two analysed tracks.'
+                : `${critique.score}% of joins mix · ${clashes} ${clashes === 1 ? 'clash' : 'clashes'}`}
+              {critique.dropped.length ? ` · the bake would drop ${critique.dropped.length}` : ''}
+              {critique.unanalysed.length ? ` · ${critique.unanalysed.length} not analysed` : ''}
+            </span>
+          )}
+        </ModalHeader>
+        <ModalBody>
+          {error && (
+            <p className="text-sm text-amber-300" role="alert">
+              {error}
+            </p>
+          )}
+          {!critique && !error && <p className="text-sm text-gray-400">Listening to your cart…</p>}
+
+          {swapped && (
+            <div className="rounded border border-gray-700 p-3 text-sm" data-testid="buddy-swaps">
+              <p className="text-gray-300">
+                {swapped.swaps?.length
+                  ? `Swapped ${swapped.swaps.length}`
+                  : 'Nothing could be swapped: no unpinned track had a better match.'}
+              </p>
+              <ul className="mt-1 space-y-1">
+                {swapped.swaps?.map((s) => (
+                  <li key={s.inId}>
+                    <span className="text-gray-500 line-through">{title(rows.get(s.outId))}</span>
+                    {' → '}
+                    <span>{title(rows.get(s.inId))}</span>
+                    <span className="block text-xs text-gray-500">{s.reason}</span>
+                  </li>
+                ))}
+              </ul>
+              {swapped.pinnedProblems?.map((p) => (
+                <p key={p.itemId} className="mt-1 text-xs text-amber-300">
+                  Kept {title(rows.get(p.itemId))}: {p.reason}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <ol className="text-sm">
+            {listed.map((id) => {
+              const row = rows.get(id);
+              const track = cart.tracks.find((t) => t.itemId === id);
+              const join = critique?.joins.find((j) => j.toId === id);
+              const kept = Boolean(track?.pinned || row?.favorite);
+              return (
+                <li key={id} className="border-b border-gray-800 py-2">
+                  {join && (
+                    <p className={`pb-1 text-xs ${VERDICT_STYLE[join.verdict]}`}>
+                      {join.verdict}: {joinWords(join)}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      variant={kept ? 'flat' : 'light'}
+                      aria-label={`${track?.pinned ? 'Unpin' : 'Pin'} ${row?.name || 'track'}`}
+                      aria-pressed={kept}
+                      isDisabled={row?.favorite}
+                      onPress={() => cart.togglePin(id)}
+                    >
+                      {kept ? <LockClosedIcon className="w-4 h-4" /> : <LockOpenIcon className="w-4 h-4" />}
+                    </Button>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">
+                        {title(row)}
+                        {row?.favorite && (
+                          <span className="ml-2 text-amber-300" title="Favourite, always kept">
+                            ★
+                          </span>
+                        )}
+                      </span>
+                      {dropped.has(id) && (
+                        <span className="block text-xs text-red-300">Bake would drop it: {dropped.get(id)}</span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-gray-400">{facts(row)}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-xs text-gray-500">
+            Shown in the order the bake would play. Pinned tracks and favourites are never swapped.
+            When nothing is wrong, Fix my mix swaps every unpinned track for a fresh one.
+          </p>
+        </ModalBody>
+        <ModalFooter className="justify-between">
+          {cart.canUndo ? (
+            <Button
+              size="sm"
+              variant="light"
+              startContent={<ArrowUturnLeftIcon className="w-4 h-4" />}
+              onPress={() => {
+                cart.undo();
+                setSwapped(null);
+              }}
+            >
+              Undo
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button color="primary" isLoading={busy} isDisabled={!critique} onPress={fix}>
+            Fix my mix
+          </Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}
+
+export default MixBuddyModal;

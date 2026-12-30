@@ -140,6 +140,8 @@ export type TrackSearchOptions = {
     offset?: number;
     /** Newest additions first instead of relevance - for an empty query. */
     sort?: "relevance" | "recent" | "played";
+    /** Restrict to these tracks; `signature` must change when the set does. */
+    only?: { signature: string; ids: () => string[] };
 };
 
 export type TrackSearchResult = {
@@ -194,7 +196,7 @@ const RECENT_SEARCHES = 4;
 function matchingSongs(handle: DatabaseSync, opts: TrackSearchOptions): Song[] {
     const match = opts.q ? ftsQuery(opts.q) : null;
     const genre = opts.genre ? canonicalGenre(handle, opts.genre) : "";
-    const key = JSON.stringify([opts.libraryId, match, genre, opts.sort || "relevance"]);
+    const key = JSON.stringify([opts.libraryId, match, genre, opts.sort || "relevance", opts.only?.signature ?? ""]);
     const cached = recentSearches.get(key);
     if (cached) return cached;
 
@@ -211,6 +213,11 @@ function matchingSongs(handle: DatabaseSync, opts: TrackSearchOptions): Song[] {
         from += " JOIN track_genres g ON g.itemId = t.itemId";
         where.push("g.genre = ?");
         params.push(genre);
+    }
+
+    if (opts.only) {
+        where.push("t.itemId IN (SELECT value FROM json_each(?))");
+        params.push(JSON.stringify(opts.only.ids()));
     }
 
     const order =

@@ -118,6 +118,38 @@ export function hasGrid(itemId: string, stamp: string): boolean {
     return row != null;
 }
 
+/** Which tracks have a usable analysis, without reading any beats. */
+export function gridStamps(): Array<{ itemId: string; analyzedAt: string }> {
+    return openDjGridStore()
+        .prepare(`SELECT itemId, analyzedAt FROM grids WHERE ${ACCEPTED_SQL}`)
+        .all(...ACCEPTED_ANALYZERS) as Array<{ itemId: string; analyzedAt: string }>;
+}
+
+export type GridRow = {
+    itemId: string;
+    analyzedAt: string;
+    beats: string;
+    barPositions: string;
+    medianBpm: number | null;
+    musicalKey: string | null;
+};
+
+export function acceptedGridRows(ids: string[]): GridRow[] {
+    return openDjGridStore()
+        .prepare(
+            `SELECT itemId, analyzedAt, beats, barPositions, medianBpm, musicalKey FROM grids
+             WHERE itemId IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids)) as GridRow[];
+}
+
+/** Tempo and key as the bake reads them, for every usable analysis. */
+export function gridSummaries(): Array<{ itemId: string; medianBpm: number | null; musicalKey: string | null }> {
+    return openDjGridStore()
+        .prepare(`SELECT itemId, medianBpm, musicalKey FROM grids WHERE ${ACCEPTED_SQL}`)
+        .all(...ACCEPTED_ANALYZERS) as Array<{ itemId: string; medianBpm: number | null; musicalKey: string | null }>;
+}
+
 /** A stored grid for this track, or null if absent, stale or from an older analyser. */
 export function readGrid(itemId: string, stamp: string): StoredGrid | null {
     const row = openDjGridStore()
