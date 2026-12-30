@@ -44,6 +44,7 @@ import {
   planDjSet,
   planUntilFit,
 } from "./djSetPlan";
+import { readSections, type TrackSections } from "./djSections";
 import {
   chooseSetOrder,
   describeSetOrder,
@@ -282,7 +283,7 @@ export async function runAlbumBakeJob(
     const coverCache = new Map<string, string>();
     const durationsMs: number[] = [];
     const analysis: DjTrackAnalysis[] = [];
-    const reports: Array<DjTrackReport | null> = [];
+    const reports: Array<(DjTrackReport & { sections?: TrackSections | null }) | null> = [];
     const total = source.tracks.length;
     for (let i = 0; i < total; i++) {
       const track = source.tracks[i];
@@ -472,6 +473,16 @@ export async function runAlbumBakeJob(
         }
       }
       reports.splice(0, reports.length, ...analysed);
+    }
+
+    // Section records travel on the report, so every reorder and drop below
+    // keeps them beside their own track. Missing ones fall back to cuePoints.
+    if (continuous.continuous && reports.length === kept.length) {
+      reports.forEach((report, i) => {
+        if (!report) return;
+        const track = kept[i];
+        reports[i] = { ...report, sections: readSections(track.itemId, sourceStamp(track)) };
+      });
     }
 
     // Arrange the running order before planning the joins: the analysis knows

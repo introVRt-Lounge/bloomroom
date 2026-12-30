@@ -24,6 +24,7 @@ import {
     type DjTrackReport,
 } from "./djAnalyze";
 import { keyScore } from "./djSetOrder";
+import { sectionCuePoints, type TrackSections } from "./djSections";
 
 export type DjSetTrack = {
     /** Cue-in offset in source time, before any stretch. */
@@ -48,6 +49,8 @@ export type DjSetJoin = {
 };
 
 export type DjSetRow = {
+    /** What placed the cue points: a section model's name, or `cuePoints`. */
+    cueSource?: string;
     track: DjSetTrack | null;
     cues: DjCuePoints | null;
     /** Local fit at cue-out; the outgoing join is built on it. */
@@ -89,7 +92,7 @@ export const MIN_PLAYABLE_MS = 120_000;
 export const MAX_PLAYABLE_MS = 240_000;
 
 export function planDjSet(
-    reports: Array<DjTrackReport | null>,
+    reports: Array<(DjTrackReport & { sections?: TrackSections | null }) | null>,
     opts: { transitionBeats?: number; maxStretch?: number; cues?: boolean; maxPlayableMs?: number } = {},
 ): DjSetPlan {
     const transitionBeats = opts.transitionBeats ?? TRANSITION_BEATS;
@@ -113,7 +116,7 @@ export function planDjSet(
             continue;
         }
 
-        const cues = wantCues
+        let cues = wantCues
             ? cuePoints(report, {
                 transitionBeats,
                 keepIntro: i === 0,
@@ -121,31 +124,40 @@ export function planDjSet(
                 maxPlayableSec: maxPlayableMs / 1000,
             })
             : null;
-        // Each end is fitted only on beats the listener hears: audio before
-        // cue-in or past the exit transition cannot make a join drift (#254).
-        const exitEnd = cues ? cues.cueOutBeat + transitionBeats : 0;
-        let grid = cues
-            ? fitBeatGrid(report.beats, {
-                from: Math.max(Math.min(cues.cueInBeat, cues.cueOutBeat), cues.cueOutBeat - FIT_SPAN_BEATS),
-                to: exitEnd + 1,
-            })
-            : fitBeatGrid(report.beats);
-        let entryGrid = (cues
-            ? fitBeatGrid(report.beats, {
-                from: cues.cueInBeat,
-                // The last track has no exit; it plays on to its end.
-                to: Math.min(cues.cueInBeat + FIT_SPAN_BEATS, i === last ? report.beats.length : exitEnd) + 1,
-            })
-            : grid) || grid;
+        let cueSource = cues ? "cuePoints" : undefined;
+        // A lone track has no join for its sections to place.
+        if (cues && report.sections && last > 0) {
+            const fromSections = sectionCuePoints(report, report.sections.sections, {
+                transitionBeats,
+                minPlayableSec: MIN_PLAYABLE_MS / 1000,
+                maxPlayableSec: maxPlayableMs / 1000,
+                fixedCueInBeat: i === 0 ? cues.cueInBeat : undefined,
+                keepOutro: i === last,
+                holds: (cueInBeat, cueOutBeat) => {
+                    const fits = fitEnds(report, cueInBeat, cueOutBeat ?? cues!.cueOutBeat, transitionBeats, i === last);
+                    return fits != null && joinResidualMs(fits, i === 0, i === last) <= MAX_FIT_RESIDUAL_MS;
+                },
+            });
+            if (fromSections) {
+                cues = {
+                    ...fromSections,
+                    cueOutBeat: i === last ? Math.max(cues.cueOutBeat, fromSections.cueInBeat) : fromSections.cueOutBeat,
+                    found: true,
+                };
+                cueSource = report.sections.model;
+            }
+        }
+        const fits = cues
+            ? fitEnds(report, cues.cueInBeat, cues.cueOutBeat, transitionBeats, i === last)
+            : null;
+        const whole = cues ? null : fitBeatGrid(report.beats);
+        const grid = cues ? (fits?.grid ?? null) : whole;
+        const entryGrid = cues ? (fits?.entryGrid ?? null) : whole;
         if (!grid || !entryGrid) {
             rows.push({ track: null, cues, grid: null, entryGrid: null, playedBpm: null, key: report.key });
             if (i < last) joins.push({ overlapMs: 0, keysCompatible: false, keysClash: false });
             playingPeriodSec = null;
             continue;
-        }
-        if (cues) {
-            grid = holdTransition(grid, report.beats, cues.cueOutBeat, transitionBeats);
-            entryGrid = holdTransition(entryGrid, report.beats, cues.cueInBeat, transitionBeats);
         }
         const residualMs = joinResidualMs({ grid, entryGrid }, i === 0, i === last);
         worstFitResidualMs = Math.max(worstFitResidualMs, residualMs);
@@ -179,6 +191,7 @@ export function planDjSet(
                 ? { cueInMs: Math.round(cueInMs), playMs: Math.round(playMs), tempoRatio }
                 : { cueInMs: 0, playMs: 0, tempoRatio },
             cues,
+            cueSource,
             grid,
             entryGrid,
             // Rubber Band tempo above 1 plays faster, so the played tempo is the
@@ -202,6 +215,36 @@ export function planDjSet(
     }
 
     return { rows, joins, worstFitResidualMs: Math.round(worstFitResidualMs * 10) / 10 };
+}
+
+/**
+ * The local fits a join is built on. Each end is fitted only on beats the
+ * listener hears: audio before cue-in or past the exit transition cannot make
+ * a join drift (#254).
+ */
+function fitEnds(
+    report: DjTrackReport,
+    cueInBeat: number,
+    cueOutBeat: number,
+    transitionBeats: number,
+    isLast: boolean,
+): { grid: BeatGrid; entryGrid: BeatGrid } | null {
+    const exitEnd = cueOutBeat + transitionBeats;
+    const grid = fitBeatGrid(report.beats, {
+        from: Math.max(Math.min(cueInBeat, cueOutBeat), cueOutBeat - FIT_SPAN_BEATS),
+        to: exitEnd + 1,
+    });
+    const entryGrid =
+        fitBeatGrid(report.beats, {
+            from: cueInBeat,
+            // The last track has no exit; it plays on to its end.
+            to: Math.min(cueInBeat + FIT_SPAN_BEATS, isLast ? report.beats.length : exitEnd) + 1,
+        }) || grid;
+    if (!grid || !entryGrid) return null;
+    return {
+        grid: holdTransition(grid, report.beats, cueOutBeat, transitionBeats),
+        entryGrid: holdTransition(entryGrid, report.beats, cueInBeat, transitionBeats),
+    };
 }
 
 /**
@@ -320,6 +363,7 @@ export function describeDjSet(plan: DjSetPlan): string {
                 `${Math.round((row.track.cueInMs + row.track.playMs) / 1000)}s` +
                 `@${row.playedBpm}bpm` +
                 `${row.track.tempoRatio === 1 ? "" : `x${row.track.tempoRatio}`}` +
+                `${row.cueSource && row.cueSource !== "cuePoints" ? `~${row.cueSource}` : ""}` +
                 `${keyNote}`
             );
         })

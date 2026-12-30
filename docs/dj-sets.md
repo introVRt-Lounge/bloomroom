@@ -111,6 +111,75 @@ arrives - the phrase before it is usually the drums-only intro, which is exactly
 what a DJ mixes in under the outgoing track. The first track keeps its intro and
 the last keeps its outro.
 
+### Cue points from song structure
+
+Where a track has a section record, a continuous mix takes its cue points from
+it ([#256](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/256)):
+
+- **In:** 32 beats before the first section that is not intro or silence.
+- **Out:** the start of the outro, else where a chorus ends, else the latest
+  section boundary.
+- Both sit on a downbeat on a steady grid, 120-240 s apart. The first track
+  keeps its intro and the last keeps its outro.
+
+A track with no record, or none that satisfies the rule, uses the search above.
+The bake's timeline records which one placed each track (`cueSource`:
+`songformer` or `cuePoints`), and the bake log marks section cues `~songformer`.
+
+The labels come from [SongFormer](https://github.com/ASLP-lab/SongFormer). The
+rule is ours.
+
+> **Non-commercial use only.** SongFormer is CC BY 4.0, but it depends on
+> [MuQ](https://huggingface.co/OpenMuQ/MuQ-large-msd-iter) weights released
+> CC BY-NC 4.0. The analysis and its records are for this station's
+> non-commercial use. A commercial deployment must delete the records and not
+> run the analyser.
+
+#### Records
+
+One [JAMS](https://jams.readthedocs.io) file per track, `<itemId>.jams`, in
+`DJ_SECTIONS_DIR` (default `dj-sections/` beside the grid store). Each holds
+every labelled section as a `segment_open` annotation, the model and its
+revision, and the track's Jellyfin runtime. A record whose runtime no longer
+matches the file is ignored.
+
+#### Analysing
+
+Bakes only read records; they never run the model. Analyse on a machine of its
+own, **never on the media server**, and preferably on a GPU. Measured on 28
+tracks (162 minutes of audio):
+
+| Host | Model time | Per track | Memory |
+|---|---|---|---|
+| RTX 5070 Ti | 116 s | about 4 s | 15 of 16 GB VRAM |
+| 16 CPU cores | 2022 s | 22-118 s | about 15 GB RAM |
+
+Both produced the same sections on all 28.
+
+```bash
+python3 -m venv venv && . venv/bin/activate
+# GPU (RTX 50 series needs torch 2.7 or later)
+pip install torch==2.7.1 torchaudio==2.7.1 torchvision==0.22.1 \
+  --index-url https://download.pytorch.org/whl/cu128
+# CPU instead: torch==2.4.0 torchaudio==2.4.0 torchvision==0.19.0
+pip install transformers==4.51.1 librosa==0.11.0 numpy==1.25.0 scipy==1.15.2 \
+  einops==0.8.1 ema-pytorch==0.7.7 loguru muq==0.1.0 omegaconf \
+  x-transformers==2.4.14 msaf==0.1.80 tqdm safetensors \
+  huggingface-hub==0.30.1 nnAudio soxr jams==0.3.5 'setuptools<70'
+
+python3 scripts/songformer-analyze.py --model-dir ./songformer-model \
+  --out ./dj-sections tracks.json
+docker cp ./dj-sections/. vrchat-jellyfin:/data/dj-sections/
+```
+
+`tracks.json` lists what to analyse, with paths relative to itself:
+
+```json
+[{"itemId": "517833b5...", "runtimeTicks": 1580000000, "path": "audio/a.flac"}]
+```
+
+A rerun skips tracks already written by the same model revision.
+
 ### Key
 
 Every track gets a key and a Camelot position. Without this the bake happily put
@@ -202,6 +271,7 @@ that order and the bake job unwraps it in reverse.
 | `DJ_ANALYZE_TOKEN` | - | Bearer token shared with the analyser |
 | `DJ_ANALYZE_CONCURRENCY` | 2 per healthy host | Tracks analysed at once, capped at 12 |
 | `DJ_GRID_STORE_PATH` | `dj-grids.db` beside `PROXY_STORE_PATH` | Where analysed beat grids are kept |
+| `DJ_SECTIONS_DIR` | `dj-sections/` beside the grid store | Where section records are read from (non-commercial, see above) |
 | `AUDIO_BAKE_DIR` | beside `PROXY_STORE_PATH` | Where finished MP4s land. An hour of visuals is ~1.7 GB, so point this at a disk with room (#217) |
 | `LUMIBAKE_BAKE_URLS` | - | Comma-separated ring of visual bakers |
 | `LUMIBAKE_PROBE_OFF` | unset | Set to disable preset screening in the baker |

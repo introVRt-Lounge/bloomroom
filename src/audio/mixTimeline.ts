@@ -24,6 +24,8 @@ export type TimelineTrack = {
     gainDb: number;
     playedBpm: number | null;
     key: string | null;
+    /** What placed the cue points; absent when the bake did not cue. */
+    cueSource?: string;
 };
 
 export type TimelineJoin = {
@@ -54,7 +56,7 @@ export function buildMixTimeline(opts: {
     /** Null for a hard-cut bake, which simply butts the tracks together. */
     plan: DjMixPlan | null;
     durationsMs: number[];
-    rows?: Array<{ playedBpm: number | null; key: string }>;
+    rows?: Array<{ playedBpm: number | null; key: string; cueSource?: string }>;
     dropped: TimelineDrop[];
 }): MixTimeline {
     const { plan } = opts;
@@ -80,6 +82,7 @@ export function buildMixTimeline(opts: {
             gainDb: input?.gainDb ?? 0,
             playedBpm: opts.rows?.[i]?.playedBpm ?? null,
             key: opts.rows?.[i]?.key || null,
+            cueSource: opts.rows?.[i]?.cueSource,
         });
         clock = startMs + playedMs;
     });
