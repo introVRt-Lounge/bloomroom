@@ -16,7 +16,12 @@ Work is **not done** until every one of these is true. Not "nearly", not
 2. **There was a PR, and it is merged.**
 3. **The branch and worktree are deleted.** Either by you, or trivially about
    to be by the overseer session — which works from the repo root and never
-   from a worktree.
+   from a worktree. "Merged and clean" describes the *branch*; it says nothing
+   about whether a live session is still anchored to that directory as its
+   working directory. Check that the owning session has actually finished
+   before removing its worktree, not just that its work has landed — removing
+   a directory out from under a running session kills its ability to resume,
+   whatever state its git history is in.
 4. **The work is complete, or the remainder is a follow-up ticket.** There is
    no uncommitted code, because there is nowhere for uncommitted code to live.
    You are done.
@@ -39,6 +44,14 @@ so anyone obeying the rule below and running from `master` would have run old
 code without knowing it.
 
 None of that was one bad session. It was every session leaving one thing behind.
+
+It is also not just a branch-litter problem. The overseer removed a worktree
+that was merged and git-clean, and it crashed the live session still sitting
+in it — a missing `cwd` gets misreported as a missing executable, so the
+failure looked like a broken `claude` binary rather than a deleted directory.
+No work was lost (completed jobs persist their results outside the worktree),
+but it cost a resume cycle. Clean is necessary; done-with-it is a separate
+fact, and the only way to know it is to ask.
 
 ---
 
