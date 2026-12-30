@@ -24,7 +24,7 @@ function report(overrides = {}) {
         medianBpm: 130.435,
         key: "A minor",
         beatLoudness: beats.map(() => 1),
-        durationSec: 29.44,
+        durationSec: 200,
         ...overrides,
     };
 }
@@ -158,5 +158,28 @@ describe("DJ grid store", () => {
         assert.equal(state.total, 900);
         assert.equal(state.failed, 2);
         assert.equal(readPrewarmState("lib-nope"), null);
+    });
+});
+
+describe("an analysis that stopped short of the track (#260)", () => {
+    const { coversTrack } = require("../dist/audio/djGridStore");
+
+    beforeEach(() => {
+        closeDjGridStore();
+        openDjGridStore(":memory:");
+    });
+    after(() => closeDjGridStore());
+
+    it("is not served, so the next pass analyses it again", () => {
+        const stamp = sourceStamp({ runtimeTicks: 440 * 1e7 });
+        writeGrid("damaged", stamp, report({ durationSec: 20 }));
+        assert.strictEqual(hasGrid("damaged", stamp), false);
+        assert.strictEqual(readGrid("damaged", stamp), null);
+    });
+
+    it("tolerates a few seconds, a longer decode and an unknown runtime", () => {
+        assert.strictEqual(coversTrack(297, sourceStamp({ runtimeTicks: 300 * 1e7 })), true);
+        assert.strictEqual(coversTrack(320, sourceStamp({ runtimeTicks: 300 * 1e7 })), true);
+        assert.strictEqual(coversTrack(20, sourceStamp({})), true);
     });
 });

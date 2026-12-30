@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import warnings
 from email.parser import BytesParser
@@ -79,6 +80,22 @@ def estimate_key(y: np.ndarray, sr: int) -> str:
     return best[1]
 
 
+def decode(path: Path, sr: int) -> np.ndarray:
+    """Mono audio through ffmpeg, which reads past damaged frames.
+
+    librosa.load stops at the first MP3 data libmpg123 cannot resync over and
+    returns what it had, so a six minute track came back as 20 seconds (#260).
+    """
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "quiet", "-i", str(path), "-map", "0:a:0",
+         "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+        capture_output=True,
+    ).stdout
+    if not raw:
+        raise ValueError("audio could not be decoded")
+    return np.frombuffer(raw, dtype=np.float32)
+
+
 def analyse(path: Path) -> dict:
     rnn, dbn = processors()
     tracked = dbn(rnn(str(path)))
@@ -87,7 +104,8 @@ def analyse(path: Path) -> dict:
     beats = tracked[:, 0]
     bar_pos = tracked[:, 1].astype(int)
 
-    y, sr = librosa.load(str(path), sr=22050, mono=True)
+    sr = 22050
+    y = decode(path, sr)
     rms = librosa.feature.rms(y=y, hop_length=512)[0]
     frames = np.clip(librosa.time_to_frames(beats, sr=sr, hop_length=512), 0, len(rms) - 1)
     per_beat = rms[frames]
@@ -110,7 +128,8 @@ def analyse(path: Path) -> dict:
 def cached_analyse(data: bytes, suffix: str) -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()[:32]
-    cache_file = CACHE / f"{digest}.json"
+    # The suffix retires results cached from the old decoder.
+    cache_file = CACHE / f"{digest}-ffmpeg.json"
     if cache_file.exists():
         payload = json.loads(cache_file.read_text())
         payload["cached"] = True
