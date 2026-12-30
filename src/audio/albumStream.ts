@@ -613,7 +613,7 @@ export async function runAlbumBakeJob(
       : await planUntilFit(planSet, async (dropAt, unfit) => {
           const dropSet = new Set(dropAt);
           dropAt.forEach((i) => {
-            const reason = describeUnfitReason(unfit.rows[i], i === unfit.rows.length - 1);
+            const reason = describeUnfitReason(unfit.rows[i], i === unfit.rows.length - 1, i === 0);
             console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
             drop(kept[i], reason);
             stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };

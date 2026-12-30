@@ -10,6 +10,7 @@
  */
 
 import {
+    FIT_SPAN_BEATS,
     MAX_STRETCH,
     TRANSITION_BEATS,
     cuePoints,
@@ -120,17 +121,33 @@ export function planDjSet(
                 maxPlayableSec: maxPlayableMs / 1000,
             })
             : null;
-        const grid = cues
-            ? fitBeatGrid(report.beats, { around: cues.cueOutBeat })
+        // Each end is fitted only on beats the listener hears: audio before
+        // cue-in or past the exit transition cannot make a join drift (#254).
+        const exitEnd = cues ? cues.cueOutBeat + transitionBeats : 0;
+        let grid = cues
+            ? fitBeatGrid(report.beats, {
+                from: Math.max(Math.min(cues.cueInBeat, cues.cueOutBeat), cues.cueOutBeat - FIT_SPAN_BEATS),
+                to: exitEnd + 1,
+            })
             : fitBeatGrid(report.beats);
-        const entryGrid = (cues ? fitBeatGrid(report.beats, { around: cues.cueInBeat }) : grid) || grid;
+        let entryGrid = (cues
+            ? fitBeatGrid(report.beats, {
+                from: cues.cueInBeat,
+                // The last track has no exit; it plays on to its end.
+                to: Math.min(cues.cueInBeat + FIT_SPAN_BEATS, i === last ? report.beats.length : exitEnd) + 1,
+            })
+            : grid) || grid;
         if (!grid || !entryGrid) {
             rows.push({ track: null, cues, grid: null, entryGrid: null, playedBpm: null, key: report.key });
             if (i < last) joins.push({ overlapMs: 0, keysCompatible: false, keysClash: false });
             playingPeriodSec = null;
             continue;
         }
-        const residualMs = joinResidualMs({ grid, entryGrid }, i === last);
+        if (cues) {
+            grid = holdTransition(grid, report.beats, cues.cueOutBeat, transitionBeats);
+            entryGrid = holdTransition(entryGrid, report.beats, cues.cueInBeat, transitionBeats);
+        }
+        const residualMs = joinResidualMs({ grid, entryGrid }, i === 0, i === last);
         worstFitResidualMs = Math.max(worstFitResidualMs, residualMs);
 
         const steady = residualMs <= MAX_FIT_RESIDUAL_MS;
@@ -141,7 +158,15 @@ export function planDjSet(
 
         // Cue-in is read off the entry grid, cue-out off the exit grid: a long
         // track can drift between them and each end should use its own fit.
-        const cueInMs = cues ? Math.max(0, gridTimeSec(entryGrid, cues.cueInBeat) * 1000) : 0;
+        // An opener's cue-in fit is not gated, so a loose one is not trusted
+        // to place the start either: take the tracked beat itself.
+        const looseOpener = i === 0 && entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS;
+        const cueInSec = !cues
+            ? 0
+            : looseOpener
+              ? report.beats[cues.cueInBeat]
+              : gridTimeSec(entryGrid, cues.cueInBeat);
+        const cueInMs = Math.max(0, cueInSec * 1000);
         const exitMs = cues ? gridTimeSec(grid, cues.cueOutBeat + transitionBeats) * 1000 : 0;
         const playMs = !cues
             ? 0
@@ -180,18 +205,41 @@ export function planDjSet(
 }
 
 /**
- * Worst fit that a join actually depends on. Nothing follows the last track, so
- * its exit fit - usually a beatless outro - is deliberately not counted.
+ * A long fit can average away a bad stretch exactly where two tracks overlap,
+ * so the residual the gate reads is never better than the overlap's own.
  */
-function joinResidualMs(row: Pick<DjSetRow, "grid" | "entryGrid">, isLast: boolean): number {
-    return Math.max(row.entryGrid?.residualRmsMs ?? 0, isLast ? 0 : (row.grid?.residualRmsMs ?? 0));
+function holdTransition(grid: BeatGrid, beats: number[], from: number, length: number): BeatGrid {
+    const run = beats.slice(from, from + length + 1);
+    if (!run.length) return grid;
+    const squared = run.reduce((sum, at, i) => sum + (at - gridTimeSec(grid, from + i)) ** 2, 0);
+    const overlapMs = Math.sqrt(squared / run.length) * 1000;
+    return { ...grid, residualRmsMs: Math.max(grid.residualRmsMs, overlapMs) };
 }
 
-/** The one deliberate exception to the fit gate, worded for the bake log. */
+/**
+ * Worst fit that a join actually depends on. Nothing leads into the first track
+ * and nothing follows the last, so the opener's cue-in fit and the closer's exit
+ * fit are deliberately not counted.
+ */
+function joinResidualMs(row: Pick<DjSetRow, "grid" | "entryGrid">, isFirst: boolean, isLast: boolean): number {
+    return Math.max(
+        isFirst ? 0 : (row.entryGrid?.residualRmsMs ?? 0),
+        isLast ? 0 : (row.grid?.residualRmsMs ?? 0),
+    );
+}
+
+/** The deliberate exceptions to the fit gate, worded for the bake log. */
 export function describeExemptFit(plan: DjSetPlan): string | null {
-    const residualMs = plan.rows[plan.rows.length - 1]?.grid?.residualRmsMs ?? 0;
-    if (residualMs <= MAX_FIT_RESIDUAL_MS) return null;
-    return `last track exit fit ${residualMs.toFixed(1)}ms ignored: nothing follows it`;
+    const notes: string[] = [];
+    const opener = plan.rows[0]?.entryGrid?.residualRmsMs ?? 0;
+    if (opener > MAX_FIT_RESIDUAL_MS) {
+        notes.push(`first track cue-in fit ${opener.toFixed(1)}ms ignored: nothing leads into it`);
+    }
+    const closer = plan.rows[plan.rows.length - 1]?.grid?.residualRmsMs ?? 0;
+    if (closer > MAX_FIT_RESIDUAL_MS) {
+        notes.push(`last track exit fit ${closer.toFixed(1)}ms ignored: nothing follows it`);
+    }
+    return notes.length ? notes.join("; ") : null;
 }
 
 /**
@@ -229,7 +277,7 @@ export function selectUnfitRows(plan: DjSetPlan): number[] {
     const last = plan.rows.length - 1;
     plan.rows.forEach((row, i) => {
         if (!row.track) return;
-        const tooUnsteady = joinResidualMs(row, i === last) > MAX_FIT_RESIDUAL_MS;
+        const tooUnsteady = joinResidualMs(row, i === 0, i === last) > MAX_FIT_RESIDUAL_MS;
         const tooShort = row.track.playMs > 0 && row.track.playMs < MIN_PLAYABLE_MS;
         // The last track plays out to its natural end by design (there is
         // nothing after it to hand off to) - only an interior track's window
@@ -242,8 +290,8 @@ export function selectUnfitRows(plan: DjSetPlan): number[] {
 }
 
 /** Human-readable reason a row was dropped, for the bake log. */
-export function describeUnfitReason(row: DjSetRow, isLast = false): string {
-    const residualMs = joinResidualMs(row, isLast);
+export function describeUnfitReason(row: DjSetRow, isLast = false, isFirst = false): string {
+    const residualMs = joinResidualMs(row, isFirst, isLast);
     if (residualMs > MAX_FIT_RESIDUAL_MS) {
         const end = residualMs === row.entryGrid?.residualRmsMs ? "cue-in" : "cue-out";
         return `grid unreliable at ${end} (${residualMs.toFixed(1)}ms residual > ${MAX_FIT_RESIDUAL_MS}ms)`;
