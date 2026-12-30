@@ -16,6 +16,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "fs";
 import path from "path";
+import { displayGenre, genreKey } from "./genreName";
 
 export type IndexedTrack = {
     itemId: string;
@@ -99,11 +100,16 @@ export function openTrackIndex(filePath = trackIndexPath()): DatabaseSync {
     // WAL keeps reads fast while a rebuild writes.
     if (filePath !== ":memory:") opened.exec("PRAGMA journal_mode = WAL");
     opened.exec(SCHEMA);
+    // Indexes built before genres were merged are fixed without a rescan.
+    opened.exec("BEGIN");
+    mergeGenreSpellings(opened);
+    opened.exec("COMMIT");
     db = opened;
     return opened;
 }
 
 export function closeTrackIndex(): void {
+    recentSearches.clear();
     db?.close();
     db = null;
 }
@@ -126,29 +132,12 @@ export function ftsQuery(raw: string): string | null {
     return tokens.map((token) => `"${token}"*`).join(" AND ");
 }
 
-/** Longest copy wins: a 7-second "intro" row is rarely the one you meant. */
-export function collapseDuplicates(rows: TrackSearchRow[]): TrackSearchRow[] {
-    const byKey = new Map<string, TrackSearchRow>();
-    for (const row of rows) {
-        const key = `${(row.artist || "").toLowerCase()}|${(row.name || "").toLowerCase()}`;
-        const seen = byKey.get(key);
-        if (!seen) {
-            byKey.set(key, { ...row, copies: 1 });
-            continue;
-        }
-        seen.copies += 1;
-        if ((row.runtimeTicks || 0) > (seen.runtimeTicks || 0)) {
-            byKey.set(key, { ...row, copies: seen.copies });
-        }
-    }
-    return [...byKey.values()];
-}
-
 export type TrackSearchOptions = {
     libraryId: string;
     q?: string;
     genre?: string;
     limit?: number;
+    offset?: number;
     /** Newest additions first instead of relevance - for an empty query. */
     sort?: "relevance" | "recent" | "played";
 };
@@ -166,12 +155,51 @@ export function searchTracks(opts: TrackSearchOptions): TrackSearchRow[] {
 export function searchTracksPage(opts: TrackSearchOptions): TrackSearchResult {
     const handle = openTrackIndex();
     const limit = Math.min(200, Math.max(1, opts.limit || 50));
-    // Over-fetch so collapsing duplicates still fills the page.
-    const fetchLimit = limit * 3;
+    const offset = Math.max(0, Math.floor(opts.offset || 0));
+    const songs = matchingSongs(handle, opts);
+    const page = songs.slice(offset, offset + limit);
+
+    const trackStmt = handle.prepare("SELECT * FROM tracks WHERE itemId = ?");
+    const genreStmt = handle.prepare("SELECT genre FROM track_genres WHERE itemId = ? ORDER BY genre");
+    const tracks: TrackSearchRow[] = page.map(({ itemId, copies }) => {
+        const row = trackStmt.get(itemId) as Record<string, unknown>;
+        return {
+            itemId,
+            libraryId: String(row.libraryId),
+            name: (row.name as string) ?? null,
+            artist: (row.artist as string) ?? null,
+            album: (row.album as string) ?? null,
+            albumId: (row.albumId as string) ?? null,
+            genres: (genreStmt.all(itemId) as Array<{ genre: string }>).map((g) => g.genre),
+            year: row.year == null ? null : Number(row.year),
+            runtimeTicks: row.runtimeTicks == null ? null : Number(row.runtimeTicks),
+            playCount: Number(row.playCount || 0),
+            favorite: Number(row.favorite || 0) === 1,
+            createdAt: (row.createdAt as string) ?? null,
+            copies,
+        };
+    });
+    return { tracks, total: songs.length };
+}
+
+type Song = { itemId: string; copies: number };
+
+/**
+ * Ordered results of recent searches. Scrolling asks for the same search many
+ * times, and re-sorting 40,000 tracks per page blocks the server for no gain.
+ */
+const recentSearches = new Map<string, Song[]>();
+const RECENT_SEARCHES = 4;
+
+function matchingSongs(handle: DatabaseSync, opts: TrackSearchOptions): Song[] {
     const match = opts.q ? ftsQuery(opts.q) : null;
+    const genre = opts.genre ? canonicalGenre(handle, opts.genre) : "";
+    const key = JSON.stringify([opts.libraryId, match, genre, opts.sort || "relevance"]);
+    const cached = recentSearches.get(key);
+    if (cached) return cached;
 
     const where: string[] = ["t.libraryId = ?"];
-    const params: Array<string | number> = [opts.libraryId];
+    const params: string[] = [opts.libraryId];
     let from = "tracks t";
 
     if (match) {
@@ -179,54 +207,80 @@ export function searchTracksPage(opts: TrackSearchOptions): TrackSearchResult {
         where.push("tracks_fts MATCH ?");
         params.push(match);
     }
-    if (opts.genre) {
+    if (genre) {
         from += " JOIN track_genres g ON g.itemId = t.itemId";
         where.push("g.genre = ?");
-        params.push(opts.genre);
+        params.push(genre);
     }
 
     const order =
         opts.sort === "recent"
-            ? "t.createdAt DESC"
+            ? "added DESC"
             : opts.sort === "played"
-              ? "t.playCount DESC, t.createdAt DESC"
+              ? "plays DESC, added DESC"
               : match
-                ? "bm25(tracks_fts), t.playCount DESC"
-                : "t.playCount DESC, t.createdAt DESC";
+                ? "score, plays DESC"
+                : "plays DESC, added DESC";
 
+    // Copies of one artist+title are collapsed before paging, so a page boundary
+    // can never show the same song twice. The longest copy represents it: a
+    // 7-second "intro" row is rarely the one you meant. The runtime is prefixed
+    // to the id so one max() picks that copy.
     const sql = `
-        SELECT t.itemId, t.libraryId, t.name, t.artist, t.album, t.albumId,
-               t.year, t.runtimeTicks, t.playCount, t.favorite, t.createdAt
-        FROM ${from}
-        WHERE ${where.join(" AND ")}
-        ORDER BY ${order}
-        LIMIT ?
+        WITH matched AS MATERIALIZED (
+            SELECT t.itemId, t.artist, t.name, t.runtimeTicks, t.playCount, t.createdAt,
+                   ${match ? "bm25(tracks_fts)" : "0"} AS score
+            FROM ${from}
+            WHERE ${where.join(" AND ")}
+        )
+        SELECT substr(max(printf('%020d', coalesce(runtimeTicks, 0)) || itemId), 21) AS itemId,
+               COUNT(*) AS copies,
+               MIN(score) AS score,
+               MAX(playCount) AS plays,
+               MAX(createdAt) AS added
+        FROM matched
+        GROUP BY lower(coalesce(artist, '')), lower(coalesce(name, ''))
+        ORDER BY ${order}, itemId
     `;
-    params.push(fetchLimit);
+    const songs = (handle.prepare(sql).all(...params) as Array<{ itemId: string; copies: number }>).map(
+        (row) => ({ itemId: String(row.itemId), copies: Number(row.copies) }),
+    );
 
-    // Same filter, no limit: the UI has to be able to say what it is not showing.
-    const countSql = `SELECT COUNT(*) AS n FROM ${from} WHERE ${where.join(" AND ")}`;
-    const counted = handle.prepare(countSql).get(...params.slice(0, -1)) as { n?: number } | undefined;
-    const total = Number(counted?.n || 0);
+    recentSearches.set(key, songs);
+    if (recentSearches.size > RECENT_SEARCHES) {
+        recentSearches.delete(recentSearches.keys().next().value as string);
+    }
+    return songs;
+}
 
-    const rows = handle.prepare(sql).all(...params) as Array<Record<string, unknown>>;
-    const genreStmt = handle.prepare("SELECT genre FROM track_genres WHERE itemId = ? ORDER BY genre");
-    const mapped: TrackSearchRow[] = rows.map((row) => ({
-        itemId: String(row.itemId),
-        libraryId: String(row.libraryId),
-        name: (row.name as string) ?? null,
-        artist: (row.artist as string) ?? null,
-        album: (row.album as string) ?? null,
-        albumId: (row.albumId as string) ?? null,
-        genres: (genreStmt.all(String(row.itemId)) as Array<{ genre: string }>).map((g) => g.genre),
-        year: row.year == null ? null : Number(row.year),
-        runtimeTicks: row.runtimeTicks == null ? null : Number(row.runtimeTicks),
-        playCount: Number(row.playCount || 0),
-        favorite: Number(row.favorite || 0) === 1,
-        createdAt: (row.createdAt as string) ?? null,
-        copies: 1,
-    }));
-    return { tracks: collapseDuplicates(mapped).slice(0, limit), total };
+/** The stored spelling for whatever spelling was asked for (old bookmarked URLs). */
+function canonicalGenre(handle: DatabaseSync, genre: string): string {
+    const key = genreKey(genre);
+    const known = handle.prepare("SELECT DISTINCT genre FROM track_genres").all() as Array<{ genre: string }>;
+    return known.find((row) => genreKey(row.genre) === key)?.genre ?? genre;
+}
+
+/** Rewrite track_genres so each genre has exactly one spelling. */
+function mergeGenreSpellings(handle: DatabaseSync): void {
+    const rows = handle
+        .prepare("SELECT genre AS name, COUNT(*) AS count FROM track_genres GROUP BY genre")
+        .all() as Array<{ name: string; count: number }>;
+    const groups = new Map<string, Array<{ name: string; count: number }>>();
+    for (const row of rows) {
+        const key = genreKey(row.name);
+        groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    const rename = handle.prepare("UPDATE OR IGNORE track_genres SET genre = ? WHERE genre = ?");
+    // Left behind only where the track already had the target spelling.
+    const drop = handle.prepare("DELETE FROM track_genres WHERE genre = ?");
+    for (const variants of groups.values()) {
+        const display = displayGenre(variants);
+        for (const { name } of variants) {
+            if (name === display) continue;
+            rename.run(display, name);
+            drop.run(name);
+        }
+    }
 }
 
 /** Genres present in this library, with how many tracks carry each. */
@@ -290,6 +344,7 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
                 if (genre) insertGenre.run(track.itemId, genre);
             }
         }
+        mergeGenreSpellings(handle);
         handle
             .prepare(
                 `INSERT INTO index_state (libraryId, builtAt, trackCount, status)
@@ -301,6 +356,7 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
             )
             .run(libraryId, new Date().toISOString(), tracks.length);
         handle.exec("COMMIT");
+        recentSearches.clear();
     } catch (err) {
         handle.exec("ROLLBACK");
         throw err;
