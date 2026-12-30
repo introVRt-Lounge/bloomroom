@@ -93,3 +93,14 @@ test("pressing again on a clean cart brings fresh tracks and keeps pins", () => 
     assert.notEqual(second.swaps[0].inId, first.swaps[0].inId);
     assert.ok(second.tracks.some((t) => t.itemId === "a"));
 });
+
+test("tries the other side of a clash when nothing fits in the blamed slot", () => {
+    // No key sits beside both F# major and A minor, so C major's slot cannot be filled.
+    const { pool, load } = library([["new", 126, "E minor"]]);
+    const fix = fixMix(
+        [track("a", 126, "F# major"), track("b", 126, "C major"), track("c", 126, "A minor")],
+        pool, load, { keepOrder: true },
+    );
+    assert.deepEqual(fix.swaps.map((s) => [s.outId, s.inId]), [["a", "new"]]);
+    assert.equal(fix.critique.score, 100);
+});

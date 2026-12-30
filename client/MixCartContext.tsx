@@ -15,6 +15,8 @@ export type MixCartTrack = {
   artist: string | null;
   albumId?: string | null;
   runtimeTicks?: number | null;
+  /** Kept by "Fix my mix". */
+  pinned?: boolean;
 };
 
 /** Matches CART_MAX in src/audio/listenCart.ts. */
@@ -35,6 +37,9 @@ export type MixCart = {
   addMany: (tracks: MixCartTrack[]) => void;
   remove: (itemId: string) => void;
   move: (from: number, to: number) => void;
+  togglePin: (itemId: string) => void;
+  /** Swap in a whole new running order as one undoable step. */
+  replace: (tracks: MixCartTrack[], action: string) => void;
   clear: () => void;
   /** Single-level undo, so a half-present user can be brave with reorder and remove. */
   undo: () => void;
@@ -59,6 +64,7 @@ function readStored(): MixCartTrack[] {
         artist: typeof row.artist === 'string' ? row.artist : null,
         albumId: typeof row.albumId === 'string' ? row.albumId : null,
         runtimeTicks: typeof row.runtimeTicks === 'number' ? row.runtimeTicks : null,
+        pinned: row.pinned === true,
       }));
   } catch {
     return [];
@@ -180,6 +186,13 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
         ),
       move: (from: number, to: number) =>
         mutate('Moved a track', (current) => moveCartTrack(current, from, to)),
+      togglePin: (itemId: string) =>
+        mutate('Changed a pin', (current) =>
+          current.map((track) =>
+            track.itemId === itemId ? { ...track, pinned: !track.pinned } : track,
+          ),
+        ),
+      replace: (next: MixCartTrack[], action: string) => mutate(action, () => next),
       clear: () => mutate('Cleared the cart', () => []),
       undo: () => {
         if (!undoState) return;

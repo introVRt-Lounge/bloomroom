@@ -236,3 +236,14 @@ Transition audio needs the baked file: it answers `410` once the link has expire
 | Cart state | `client/MixCartContext.tsx` |
 | Dock, paste box | `client/components/MixCartPanel.tsx`, `MixCartPastePanel.tsx` |
 | Tests | `test/listenCart.test.js` |
+
+## Tempo, key and the mix buddy
+
+`GET /music/:libraryId/search` also takes `bpm=120-128,160-` (ranges include
+their start, exclude their end) and `key=A minor`, which matches that key and
+the ones that mix with it on the Camelot wheel. Rows carry `bpm`, `camelot` and
+`keyRelation`. Only analysed tracks can match either filter.
+
+`POST /listen/cart/mixbuddy` with `{ trackIds, pinnedIds, seenIds, fix }`
+returns how the cart will bake. With `fix: true` it also returns the swapped
+running order and why each track was swapped. Favourites count as pinned.

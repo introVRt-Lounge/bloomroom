@@ -52,6 +52,10 @@ import {
     normalizeMixCount,
     normalizeMixSeed,
 } from "../audio/listenMix";
+import { ALL_KEYS, camelotCode, compatibleKeys } from "../audio/camelot";
+import { factFilter, withFacts } from "../audio/mixFilters";
+import { runMixBuddy } from "../audio/mixBuddyService";
+import { warmTrackFacts } from "../audio/trackFacts";
 import { cartBakeKey, normalizeCartQueries, normalizeCartTrackIds } from "../audio/listenCart";
 import {
     resolveCartQueries,
@@ -310,6 +314,7 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
     }
     const sortParam = typeof req.query.sort === "string" ? req.query.sort : "";
     const page = searchTracksPage({
+        only: factFilter(req.query.bpm, req.query.key),
         libraryId,
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         genre: typeof req.query.genre === "string" && req.query.genre ? req.query.genre : undefined,
@@ -318,9 +323,16 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
         sort: sortParam === "recent" || sortParam === "played" ? sortParam : "relevance",
     });
     res.json({
-        tracks: page.tracks,
+        tracks: withFacts(page.tracks, req.query.key),
         total: page.total,
         index: { ...state, building: Boolean(indexProgress(libraryId)?.running) },
+    });
+});
+
+/** The keys, in wheel notation, for the key filter; each with what mixes with it. */
+app.get("/music/keys", requireJellyfin, (_req, res) => {
+    res.json({
+        keys: ALL_KEYS.map((key) => ({ key, code: camelotCode(key), compatible: compatibleKeys(key) })),
     });
 });
 
@@ -741,6 +753,29 @@ app.get("/listen/cart/tracks", requireJellyfin, async (req, res) => {
     } catch (error) {
         logJellyfinError("Error loading mix cart tracks:", error);
         res.status(500).json({ error: "Failed to load these tracks" });
+    }
+});
+
+/** Mix buddy: how a cart will bake, and on `fix` which tracks to swap (#270). */
+app.post("/listen/cart/mixbuddy", requireJellyfin, (req, res) => {
+    const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
+    const trackIds = normalizeCartTrackIds(req.body?.trackIds);
+    if (!trackIds.length) {
+        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        return;
+    }
+    try {
+        res.json(
+            runMixBuddy({
+                trackIds,
+                pinnedIds: ids(req.body?.pinnedIds),
+                seenIds: ids(req.body?.seenIds),
+                fix: req.body?.fix === true,
+            }),
+        );
+    } catch (error) {
+        console.error("Mix buddy failed:", error);
+        res.status(500).json({ error: "Mix buddy could not read this cart" });
     }
 });
 
@@ -1350,6 +1385,8 @@ const port = parseInt(process.env.WEBSERVER_PORT || "4000");
 server.listen(port, () => {
     console.log(`Webserver listening on port ${port}`);
     void authenticateWithRetry();
+    // Off the request path: the first BPM filter would otherwise pay for it.
+    void warmTrackFacts().catch((error) => console.warn("Tempo warm-up failed:", error));
 });
 
 server.on("error", (error) => {

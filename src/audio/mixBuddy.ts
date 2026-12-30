@@ -150,7 +150,7 @@ export type Fix = {
 
 /** How many of the best matches to draw from, so each press can differ. */
 const DRAW_FROM = 12;
-const MAX_ROUNDS = 4;
+const MAX_ROUNDS = 6;
 
 function clashReason(join: BuddyJoin, a: BuddyTrack, b: BuddyTrack): string {
     const parts: string[] = [];
@@ -164,7 +164,7 @@ function clashReason(join: BuddyJoin, a: BuddyTrack, b: BuddyTrack): string {
 }
 
 /** Unpinned tracks to swap out, with why, plus the pinned ones left in trouble. */
-function findProblems(tracks: BuddyTrack[], critique: Critique) {
+function findProblems(tracks: BuddyTrack[], critique: Critique, stuck: Set<string> = new Set()) {
     const byId = new Map(tracks.map((t) => [t.itemId, t]));
     const swap = new Map<string, string>();
     const pinned = new Map<string, string>();
@@ -183,9 +183,11 @@ function findProblems(tracks: BuddyTrack[], critique: Critique) {
             pinned.set(b.itemId, `clashes with another pinned track: ${reason}`);
             continue;
         }
-        // Blame the one that clashes with more of its neighbours.
-        free.sort((x, y) => count(y.itemId) - count(x.itemId));
-        swap.set(free[0].itemId, reason);
+        // Blame the one that clashes with more of its neighbours, unless nothing
+        // fitted in its place last time.
+        const open = free.filter((t) => !stuck.has(t.itemId));
+        open.sort((x, y) => count(y.itemId) - count(x.itemId));
+        if (open.length) swap.set(open[0].itemId, reason);
     }
     return { swap, pinned };
 }
@@ -210,10 +212,13 @@ export function fixMix(
     /** Keyed by the id now in the cart, so a swap of a swap still reads old -> new. */
     const swaps = new Map<string, Swap>();
 
+    /** Tracks nothing in the pool could replace where they sit. */
+    const stuck = new Set<string>();
     let problems = findProblems(tracks, critique);
     const refresh = !problems.swap.size && !problems.pinned.size;
     if (refresh) {
-        for (const t of tracks) if (!t.pinned) problems.swap.set(t.itemId, "fresh pick");
+        // An unanalysed track was never judged, so it is not churned either.
+        for (const t of tracks) if (!t.pinned && t.report) problems.swap.set(t.itemId, "fresh pick");
     }
 
     for (let round = 0; round < MAX_ROUNDS && problems.swap.size; round += 1) {
@@ -221,6 +226,7 @@ export function fixMix(
         const inOrder = critique.order.map((id) => tracks.find((t) => t.itemId === id)!);
         tracks = [...inOrder, ...tracks.filter((t) => !critique.order.includes(t.itemId))];
         let changed = false;
+        let newlyStuck = false;
 
         for (let i = 0; i < tracks.length; i += 1) {
             const out = tracks[i];
@@ -261,7 +267,11 @@ export function fixMix(
                 used.add(c.itemId);
                 loaded = load(c);
             }
-            if (!loaded) continue;
+            if (!loaded) {
+                newlyStuck = !stuck.has(out.itemId) || newlyStuck;
+                stuck.add(out.itemId);
+                continue;
+            }
 
             tracks[i] = loaded;
             const earlier = swaps.get(out.itemId);
@@ -274,9 +284,9 @@ export function fixMix(
             problems.swap.delete(out.itemId);
             changed = true;
         }
-        if (!changed) break;
-        critique = critiqueMix(tracks, { keepOrder });
-        problems = findProblems(tracks, critique);
+        if (!changed && !newlyStuck) break;
+        if (changed) critique = critiqueMix(tracks, { keepOrder });
+        problems = findProblems(tracks, critique, stuck);
     }
 
     const byOrder = critique.order.map((id) => tracks.find((t) => t.itemId === id)!);

@@ -1,0 +1,146 @@
+/**
+ * Feeds the mix buddy from the track index and the analysis store (#270).
+ */
+
+import { gridSummaries, readGrid, sourceStamp } from "./djGridStore";
+import { readSections } from "./djSections";
+import { camelotCode } from "./camelot";
+import { critiqueMix, fixMix, type BuddyTrack, type Candidate, type Critique, type Swap } from "./mixBuddy";
+import { trackFacts } from "./trackFacts";
+import { openTrackIndex } from "./trackIndex";
+
+/** A genre pool smaller than this is too thin to draw fresh tracks from. */
+const MIN_POOL = 50;
+
+type IndexRow = {
+    itemId: string;
+    libraryId: string;
+    name: string | null;
+    artist: string | null;
+    albumId: string | null;
+    runtimeTicks: number | null;
+    favorite: number;
+};
+
+export type BuddyRow = {
+    itemId: string;
+    name: string | null;
+    artist: string | null;
+    albumId: string | null;
+    runtimeTicks: number | null;
+    bpm: number | null;
+    camelot: string | null;
+    favorite: boolean;
+    pinned: boolean;
+};
+
+export type BuddyResult = {
+    /** Every track the response mentions, including swapped-out ones. */
+    rows: BuddyRow[];
+    critique: Critique;
+    /** Only after a fix: the cart as it should now stand. */
+    order?: string[];
+    swaps?: Swap[];
+    pinnedProblems?: Array<{ itemId: string; reason: string }>;
+};
+
+function indexRows(ids: string[]): Map<string, IndexRow> {
+    const rows = openTrackIndex()
+        .prepare("SELECT * FROM tracks WHERE itemId IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(ids)) as IndexRow[];
+    return new Map(rows.map((row) => [row.itemId, row]));
+}
+
+function load(itemId: string, row: IndexRow | undefined, pinned: boolean): BuddyTrack {
+    const stamp = sourceStamp({ runtimeTicks: row?.runtimeTicks });
+    const grid = row ? readGrid(itemId, stamp) : null;
+    return {
+        itemId,
+        name: row?.name ?? null,
+        artist: row?.artist ?? null,
+        report: grid ? { ...grid, sections: readSections(itemId, stamp) } : null,
+        // Favourites are kept as if pinned: flagged, never swapped away.
+        pinned: pinned || Number(row?.favorite) === 1,
+    };
+}
+
+/** Analysed tracks sharing a genre with the cart, or the whole library if few do. */
+function candidatePool(cartIds: string[], libraryIds: string[]): Candidate[] {
+    const handle = openTrackIndex();
+    const sql = (extra: string) =>
+        `SELECT t.itemId, t.name, t.artist FROM tracks t
+         WHERE t.libraryId IN (SELECT value FROM json_each(?)) ${extra}`;
+    const byGenre = handle
+        .prepare(
+            sql(`AND t.itemId IN (SELECT itemId FROM track_genres WHERE genre IN
+                   (SELECT genre FROM track_genres WHERE itemId IN (SELECT value FROM json_each(?))))`),
+        )
+        .all(JSON.stringify(libraryIds), JSON.stringify(cartIds));
+    const grids = new Map(gridSummaries().map((g) => [g.itemId, g]));
+    const analysed = (rows: unknown[]) =>
+        (rows as Array<{ itemId: string; name: string | null; artist: string | null }>).flatMap((row) => {
+            const g = grids.get(row.itemId);
+            return g?.medianBpm ? [{ ...row, medianBpm: g.medianBpm, key: g.musicalKey ?? "" }] : [];
+        });
+    const pool = analysed(byGenre);
+    if (pool.length >= MIN_POOL) return pool;
+    return analysed(handle.prepare(sql("")).all(JSON.stringify(libraryIds)));
+}
+
+export function runMixBuddy(request: {
+    trackIds: string[];
+    pinnedIds: string[];
+    seenIds: string[];
+    fix: boolean;
+}): BuddyResult {
+    const pinned = new Set(request.pinnedIds);
+    const rows = indexRows(request.trackIds);
+    const cart = request.trackIds.map((id) => load(id, rows.get(id), pinned.has(id)));
+
+    let critique: Critique;
+    let fixed: ReturnType<typeof fixMix> | null = null;
+    if (request.fix) {
+        const libraryIds = [...new Set([...rows.values()].map((row) => row.libraryId))];
+        fixed = fixMix(
+            cart,
+            candidatePool(request.trackIds, libraryIds),
+            (c) => {
+                const found = load(c.itemId, indexRows([c.itemId]).get(c.itemId), false);
+                return found.report ? found : null;
+            },
+            { seen: request.seenIds },
+        );
+        critique = fixed.critique;
+    } else {
+        critique = critiqueMix(cart);
+    }
+
+    const mentioned = [...new Set([...request.trackIds, ...(fixed?.tracks.map((t) => t.itemId) ?? [])])];
+    const all = indexRows(mentioned);
+    const facts = trackFacts();
+    return {
+        rows: mentioned.map((itemId) => {
+            const row = all.get(itemId);
+            const fact = facts.get(itemId);
+            return {
+                itemId,
+                name: row?.name ?? null,
+                artist: row?.artist ?? null,
+                albumId: row?.albumId ?? null,
+                runtimeTicks: row?.runtimeTicks ?? null,
+                bpm: fact?.bpm ?? null,
+                camelot: fact?.camelot ?? camelotCode(fact?.key),
+                favorite: Number(row?.favorite) === 1,
+                pinned: pinned.has(itemId),
+            };
+        }),
+        critique,
+        ...(fixed
+            ? {
+                  order: fixed.tracks.map((t) => t.itemId),
+                  swaps: fixed.swaps,
+                  pinnedProblems: fixed.pinnedProblems,
+              }
+            : {}),
+    };
+}

@@ -35,6 +35,7 @@ import {
 } from '../../src/audio/listenCue';
 import { useMixCart, type MixCartTrack } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
+import MixBuddyModal from './MixBuddyModal';
 
 type ReuseState = {
   reused: boolean;
@@ -62,6 +63,7 @@ function MixCartPanel() {
   const cart = useMixCart();
   const [editorOpen, setEditorOpen] = useState(false);
   const [bakeOpen, setBakeOpen] = useState(false);
+  const [buddyOpen, setBuddyOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   /** Touch path: tap a handle to pick up, tap a gap to drop. No sustained contact. */
   const [heldIndex, setHeldIndex] = useState<number | null>(null);
@@ -156,6 +158,9 @@ function MixCartPanel() {
               Undo
             </Button>
           )}
+          <Button size="sm" variant="flat" onPress={() => setBuddyOpen(true)}>
+            Mix buddy
+          </Button>
           <Button size="sm" color="primary" onPress={() => setEditorOpen(true)}>
             Review &amp; record
           </Button>
@@ -346,6 +351,8 @@ function MixCartPanel() {
           </ModalFooter>
         </ModalContent>
       </Modal>
+
+      <MixBuddyModal isOpen={buddyOpen} onClose={() => setBuddyOpen(false)} />
 
       <AlbumMintModal
         isOpen={bakeOpen}
