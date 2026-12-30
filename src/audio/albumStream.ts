@@ -37,7 +37,13 @@ import {
   TRANSITION_BEATS,
   type DjTrackReport,
 } from "./djAnalyze";
-import { describeDjSet, describeUnfitReason, planDjSet, selectUnfitRows } from "./djSetPlan";
+import {
+  describeDjSet,
+  describeExemptFit,
+  describeUnfitReason,
+  planDjSet,
+  planUntilFit,
+} from "./djSetPlan";
 import {
   chooseSetOrder,
   describeSetOrder,
@@ -595,55 +601,45 @@ export async function runAlbumBakeJob(
       }
     }
     await reorderForBestFit();
-    let set =
+    const planSet = () =>
       wantsAnalysis && reports.length === analysis.length && analysis.length > 1
         ? planDjSet(reports, {
             transitionBeats: TRANSITION_BEATS,
             cues: continuous.continuous,
           })
         : null;
-    if (set && continuous.continuous) {
-      const dropAt = selectUnfitRows(set);
-      if (dropAt.length) {
-        const dropSet = new Set(dropAt);
-        dropAt.forEach((i) => {
-          const reason = describeUnfitReason(set!.rows[i]);
-          console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
-          drop(kept[i], reason);
-          stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
+    const set = !continuous.continuous
+      ? planSet()
+      : await planUntilFit(planSet, async (dropAt, unfit) => {
+          const dropSet = new Set(dropAt);
+          dropAt.forEach((i) => {
+            const reason = describeUnfitReason(unfit.rows[i], i === unfit.rows.length - 1);
+            console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
+            drop(kept[i], reason);
+            stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
+          });
+          const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
+          const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
+          kept.splice(0, kept.length, ...take(kept));
+          keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
+          trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
+          durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
+          analysis.splice(0, analysis.length, ...take(analysis));
+          reports.splice(0, reports.length, ...take(reports));
+          if (imagePaths.length === surviveIndexes.length + dropAt.length) {
+            imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
+          }
+          await setAudioJobTracks(
+            job.jobId,
+            joinProgressTracks(source.tracks, keptSourceIndexes, {
+              trackIndex: 0,
+              trackPercent: 0,
+            }),
+          );
+          // The survivors may now sit next to a track they were never ordered
+          // against - the ones that used to separate them are gone.
+          await reorderForBestFit();
         });
-        const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
-        const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
-        kept.splice(0, kept.length, ...take(kept));
-        keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
-        trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
-        durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
-        analysis.splice(0, analysis.length, ...take(analysis));
-        reports.splice(0, reports.length, ...take(reports));
-        if (imagePaths.length === surviveIndexes.length + dropAt.length) {
-          imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
-        }
-        await setAudioJobTracks(
-          job.jobId,
-          joinProgressTracks(source.tracks, keptSourceIndexes, {
-            trackIndex: 0,
-            trackPercent: 0,
-          }),
-        );
-        // The survivors may now sit next to a track they were never ordered
-        // against - the ones that used to separate them are gone.
-        await reorderForBestFit();
-        // Dropping shifts every join after it - cue points and overlaps for a
-        // reduced lineup are not a subset of the ones already computed.
-        set =
-          reports.length === analysis.length && analysis.length > 1
-            ? planDjSet(reports, {
-                transitionBeats: TRANSITION_BEATS,
-                cues: continuous.continuous,
-              })
-            : null;
-      }
-    }
     if (set) {
       set.rows.forEach((row, i) => {
         if (!row.track) return;
@@ -653,6 +649,8 @@ export async function runAlbumBakeJob(
           analysis[i].playMs = row.track.playMs;
         }
       });
+      const exempt = continuous.continuous ? describeExemptFit(set) : null;
+      if (exempt) console.log(`DJ set job=${job.jobId} ${exempt}`);
       console.log(
         `DJ set job=${job.jobId} fit<=${set.worstFitResidualMs}ms ${describeDjSet(set)}`,
       );

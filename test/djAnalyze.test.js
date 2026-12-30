@@ -23,6 +23,8 @@ const {
     MIN_PLAYABLE_MS,
     describeDjSet,
     describeUnfitReason,
+    describeExemptFit,
+    planUntilFit,
     planDjSet,
     selectUnfitRows,
 } = require("../dist/audio/djSetPlan");
@@ -357,6 +359,60 @@ describe("selectUnfitRows", () => {
         assert.ok(plan.rows[1].grid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the fixture itself must be loose");
         assert.deepEqual(selectUnfitRows(plan), [1]);
         assert.match(describeUnfitReason(plan.rows[1]), /grid unreliable/);
+    });
+
+    /** Jitter a run of beats so only the fit around them goes bad. */
+    const looseBetween = (from, to, beats = 400) => {
+        const wobbly = report({ beats });
+        for (let i = from; i < to; i += 1) wobbly.beats[i] += i % 2 === 0 ? 0.06 : -0.06;
+        return wobbly;
+    };
+
+    it("flags a bad fit at cue-in even when cue-out is clean (#250)", () => {
+        const plan = planDjSet([report({ beats: 400 }), looseBetween(0, 140), report({ beats: 400 })]);
+        const row = plan.rows[1];
+        assert.ok(row.entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the entry must be loose");
+        assert.ok(row.grid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the exit must be clean");
+        assert.deepEqual(selectUnfitRows(plan), [1]);
+        assert.match(describeUnfitReason(row), /unreliable at cue-in/);
+    });
+
+    it("ignores the last track's exit fit, and says so (#250)", () => {
+        const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), looseBetween(260, 400)]);
+        const row = plan.rows[2];
+        assert.ok(row.grid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the exit must be loose");
+        assert.ok(row.entryGrid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the entry must be clean");
+        assert.deepEqual(selectUnfitRows(plan), []);
+        assert.ok(plan.worstFitResidualMs <= MAX_FIT_RESIDUAL_MS);
+        assert.match(describeExemptFit(plan), /last track exit fit/);
+        assert.equal(describeExemptFit(planDjSet([report({ beats: 400 })])), null);
+    });
+
+    it("checks a re-planned set again, and never drops everything (#250)", async () => {
+        const loose = () => looseBetween(0, 400);
+        // The second lineup introduces a row the first one did not fail.
+        const lineups = [
+            [report({ beats: 400 }), loose(), report({ beats: 400 })],
+            [report({ beats: 400 }), loose()],
+            [report({ beats: 400 })],
+        ];
+        let pass = 0;
+        const drops = [];
+        const set = await planUntilFit(
+            () => planDjSet(lineups[pass]),
+            async (indexes) => {
+                drops.push(indexes);
+                pass += 1;
+            },
+        );
+        assert.deepEqual(drops, [[1], [1]]);
+        assert.equal(set.rows.length, 1);
+
+        const hopeless = await planUntilFit(
+            () => planDjSet([loose(), loose()]),
+            async () => assert.fail("dropping every track would bake nothing"),
+        );
+        assert.equal(hopeless.rows.length, 2);
     });
 
     it("flags a track whose only solid cue window is too short to register (#242)", () => {
