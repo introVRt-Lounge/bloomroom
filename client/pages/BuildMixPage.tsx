@@ -20,11 +20,12 @@ import {
   SelectItem,
   Slider,
 } from '@heroui/react';
-import { ForwardIcon, MagnifyingGlassIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
+import { BackwardIcon, ForwardIcon, MagnifyingGlassIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { formatRuntime } from '../formatRuntime';
 import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
+import { isQuestBrowser } from '../questBrowser';
 import { useMixCart } from '../MixCartContext';
 import MixCartPanel from '../components/MixCartPanel';
 
@@ -66,6 +67,9 @@ function orderedGenres(genres: string[], filtered: string): string[] {
 }
 
 const PAGE_SIZE = 60;
+const WHEEL_STEP_SECONDS = 5;
+/** How long the wheel has to rest before the audio jumps. */
+const WHEEL_SETTLE_MS = 250;
 
 /** Each range includes its start and excludes its end, as the server reads it. */
 const BPM_RANGES = [
@@ -157,6 +161,11 @@ function BuildMixPage() {
   // Bumped on every new search, so a late page from the old one is dropped.
   const generation = useRef(0);
   const loadingRef = useRef(false);
+  const quest = useMemo(() => isQuestBrowser(navigator.userAgent, window.location.search), []);
+  const seekRef = useRef<HTMLDivElement | null>(null);
+  const wheelTimer = useRef(0);
+  const wheelTarget = useRef<number | null>(null);
+  const wheelTravel = useRef(0);
   // Which search the rows on screen answer; the next page may only extend that one.
   const [rowsFor, setRowsFor] = useState('');
 
@@ -300,6 +309,9 @@ function BuildMixPage() {
   }, []);
 
   const stop = useCallback(() => {
+    window.clearTimeout(wheelTimer.current);
+    wheelTarget.current = null;
+    wheelTravel.current = 0;
     const audio = audioRef.current;
     audioRef.current = null;
     if (audio) {
@@ -353,13 +365,46 @@ function BuildMixPage() {
     [playing, playFrom, stop],
   );
 
-  const skip = useCallback(() => {
-    if (!playing) return;
-    const length = (playing.runtimeTicks || 0) / 10_000_000;
-    const next = positionRef.current + SKIP_SECONDS;
-    if (length && next >= length - 1) stop();
-    else playFrom(playing, next);
-  }, [playing, playFrom, stop]);
+  const skip = useCallback(
+    (seconds: number) => {
+      if (!playing) return;
+      const length = (playing.runtimeTicks || 0) / 10_000_000;
+      const next = Math.max(0, positionRef.current + seconds);
+      if (length && next >= length - 1) stop();
+      else playFrom(playing, next);
+    },
+    [playing, playFrom, stop],
+  );
+
+  // Wheel over the seek bar scrubs; Shift+wheel scrubs from anywhere, leaving
+  // the plain wheel to scroll the list. Each seek is a new transcode, so the
+  // audio only jumps once the wheel rests. Native listener because React's is
+  // passive and cannot stop the page scrolling.
+  useEffect(() => {
+    if (!playing?.runtimeTicks) return;
+    const last = Math.floor(playing.runtimeTicks / 10_000_000) - 1;
+    const onWheel = (e: WheelEvent) => {
+      const overBar = seekRef.current?.contains(e.target as Node);
+      if (e.ctrlKey || (!e.shiftKey && !overBar)) return;
+      e.preventDefault();
+      // Some browsers turn Shift+wheel into horizontal scroll. Line-mode
+      // wheels report about 3 per notch, pixel-mode about 100.
+      const delta = e.deltaY || e.deltaX;
+      wheelTravel.current += delta / (e.deltaMode === 1 ? 3 : 100);
+      const notches = Math.trunc(wheelTravel.current);
+      if (!notches) return;
+      wheelTravel.current -= notches;
+      // Wheel up is forward, as in VLC.
+      const from = wheelTarget.current ?? positionRef.current;
+      const next = Math.min(last, Math.max(0, from - notches * WHEEL_STEP_SECONDS));
+      wheelTarget.current = next;
+      setDragged(Math.floor(next));
+      window.clearTimeout(wheelTimer.current);
+      wheelTimer.current = window.setTimeout(() => playFrom(playing, next), WHEEL_SETTLE_MS);
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [playing, playFrom]);
 
   useEffect(() => stop, [stop]);
 
@@ -414,6 +459,7 @@ function BuildMixPage() {
       <p className="text-sm text-gray-400 mb-4">
         Type to find tracks, not albums. Arrow keys move, Enter adds, Ctrl+Enter auditions from
         30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
+        {!quest && ' Scroll over the seek bar, or Shift + scroll anywhere, to scrub.'}
       </p>
 
       {index?.building && (
@@ -566,8 +612,26 @@ function BuildMixPage() {
           </p>
           {playing && (
             <div className="mt-2 flex items-center gap-3 text-sm" data-testid="now-playing">
-              <Button isIconOnly size="sm" variant="flat" aria-label="Stop" onPress={stop}>
-                <StopIcon className="w-4 h-4" />
+              <Button isIconOnly size={quest ? 'lg' : 'sm'} variant="flat" aria-label="Stop" onPress={stop}>
+                <StopIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
+              </Button>
+              <Button
+                isIconOnly
+                size={quest ? 'lg' : 'sm'}
+                variant="flat"
+                aria-label={`Back ${SKIP_SECONDS} seconds`}
+                onPress={() => skip(-SKIP_SECONDS)}
+              >
+                <BackwardIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
+              </Button>
+              <Button
+                isIconOnly
+                size={quest ? 'lg' : 'sm'}
+                variant="flat"
+                aria-label={`Forward ${SKIP_SECONDS} seconds`}
+                onPress={() => skip(SKIP_SECONDS)}
+              >
+                <ForwardIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
               </Button>
               <span className="w-1/3 min-w-0 truncate">
                 {[playing.name || 'Untitled', playing.artist].filter(Boolean).join(' · ')}
@@ -576,9 +640,10 @@ function BuildMixPage() {
                 {clock(dragged ?? position)}
               </span>
               {playing.runtimeTicks ? (
+                <div ref={seekRef} className={`flex flex-1 items-center ${quest ? 'h-14' : 'h-8'}`}>
                 <Slider
                   aria-label="Seek"
-                  size="sm"
+                  size={quest ? 'lg' : 'sm'}
                   className="flex-1"
                   minValue={0}
                   maxValue={Math.floor(playing.runtimeTicks / 10_000_000)}
@@ -587,6 +652,7 @@ function BuildMixPage() {
                   onChange={(v) => setDragged(Array.isArray(v) ? v[0] : v)}
                   onChangeEnd={(v) => playFrom(playing, Array.isArray(v) ? v[0] : v)}
                 />
+                </div>
               ) : (
                 <span className="flex-1" />
               )}
@@ -621,16 +687,20 @@ function BuildMixPage() {
                 >
                   <Button
                     isIconOnly
-                    size="sm"
+                    size={quest ? 'lg' : 'sm'}
                     variant={isPlaying ? 'flat' : 'light'}
                     aria-label={
                       isPlaying
                         ? `Skip ${SKIP_SECONDS} seconds`
                         : `Audition ${row.name || 'track'}`
                     }
-                    onPress={() => (isPlaying ? skip() : preview(row))}
+                    onPress={() => (isPlaying ? skip(SKIP_SECONDS) : preview(row))}
                   >
-                    {isPlaying ? <ForwardIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
+                    {isPlaying ? (
+                      <ForwardIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
+                    ) : (
+                      <PlayIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
+                    )}
                   </Button>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">
@@ -683,7 +753,7 @@ function BuildMixPage() {
                     {formatRuntime(row.runtimeTicks)}
                   </span>
                   <Button
-                    size="sm"
+                    size={quest ? 'lg' : 'sm'}
                     variant="light"
                     className="shrink-0"
                     isDisabled={cart.has(row.itemId) || cart.isFull}
