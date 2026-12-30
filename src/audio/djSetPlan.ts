@@ -76,15 +76,24 @@ export const MAX_FIT_RESIDUAL_MS = 30;
  */
 export const MIN_PLAYABLE_MS = 120_000;
 
+/**
+ * Above this, a cue search has reached past where its own grid can still be
+ * trusted for a fit this local - not a pacing preference, a search boundary
+ * (#242: Orbital's "Belfast" cued out at 483 s of 489 s, long past where its
+ * tracked tempo had already drifted).
+ */
+export const MAX_PLAYABLE_MS = 240_000;
+
 export function planDjSet(
     reports: Array<DjTrackReport | null>,
-    opts: { transitionBeats?: number; maxStretch?: number; cues?: boolean } = {},
+    opts: { transitionBeats?: number; maxStretch?: number; cues?: boolean; maxPlayableMs?: number } = {},
 ): DjSetPlan {
     const transitionBeats = opts.transitionBeats ?? TRANSITION_BEATS;
     // Beatmatch alone joins track edges, so there is no downbeat to cue to: it
     // takes the stretch and leaves the silence trim in place.
     const wantCues = opts.cues !== false;
     const maxStretch = opts.maxStretch ?? MAX_STRETCH;
+    const maxPlayableMs = opts.maxPlayableMs ?? MAX_PLAYABLE_MS;
     const last = reports.length - 1;
     const rows: DjSetRow[] = [];
     const joins: DjSetJoin[] = [];
@@ -101,7 +110,12 @@ export function planDjSet(
         }
 
         const cues = wantCues
-            ? cuePoints(report, { transitionBeats, keepIntro: i === 0, keepOutro: i === last })
+            ? cuePoints(report, {
+                transitionBeats,
+                keepIntro: i === 0,
+                keepOutro: i === last,
+                maxPlayableSec: maxPlayableMs / 1000,
+            })
             : null;
         const grid = cues
             ? fitBeatGrid(report.beats, { around: cues.cueOutBeat })
@@ -168,12 +182,18 @@ export function planDjSet(
  */
 export function selectUnfitRows(plan: DjSetPlan): number[] {
     const indexes: number[] = [];
+    const last = plan.rows.length - 1;
     plan.rows.forEach((row, i) => {
         if (!row.track) return;
         const residualMs = row.grid?.residualRmsMs ?? 0;
         const tooUnsteady = residualMs > MAX_FIT_RESIDUAL_MS;
         const tooShort = row.track.playMs > 0 && row.track.playMs < MIN_PLAYABLE_MS;
-        if (tooUnsteady || tooShort) indexes.push(i);
+        // The last track plays out to its natural end by design (there is
+        // nothing after it to hand off to) - only an interior track's window
+        // is capped, and the cap lives in the cue search itself. This only
+        // catches the rare case the search had nothing within the cap at all.
+        const tooLong = i !== last && row.track.playMs > MAX_PLAYABLE_MS;
+        if (tooUnsteady || tooShort || tooLong) indexes.push(i);
     });
     return indexes;
 }
@@ -186,6 +206,9 @@ export function describeUnfitReason(row: DjSetRow): string {
     }
     if (row.track && row.track.playMs < MIN_PLAYABLE_MS) {
         return `cue window too short (${Math.round(row.track.playMs / 1000)}s < ${Math.round(MIN_PLAYABLE_MS / 1000)}s)`;
+    }
+    if (row.track && row.track.playMs > MAX_PLAYABLE_MS) {
+        return `cue window too long with nothing shorter available (${Math.round(row.track.playMs / 1000)}s > ${Math.round(MAX_PLAYABLE_MS / 1000)}s)`;
     }
     return "unfit";
 }

@@ -19,6 +19,7 @@ const {
 } = require("../dist/audio/djAnalyze");
 const {
     MAX_FIT_RESIDUAL_MS,
+    MAX_PLAYABLE_MS,
     MIN_PLAYABLE_MS,
     describeDjSet,
     describeUnfitReason,
@@ -148,6 +149,15 @@ describe("cuePoints", () => {
         assert.ok(first.cueInBeat < 96, "a kept intro starts at the top");
         const last = cuePoints(report({ beats: 400, quietOutroBeats: 96 }), { keepOutro: true });
         assert.equal(last.found, true);
+    });
+
+    it("refuses a candidate past the cap rather than falling back to the far end (#242)", () => {
+        const long = report({ beats: 700 }); // ~304 s at the default tempo, steady and loud throughout
+        const uncapped = cuePoints(long);
+        assert.ok(long.beats[uncapped.cueOutBeat] > 150, "fixture must naturally cue out past the cap");
+        const capped = cuePoints(long, { maxPlayableSec: 150 });
+        const span = long.beats[capped.cueOutBeat] - long.beats[capped.cueInBeat];
+        assert.ok(span <= 151, `expected the capped span to stay near 150 s, got ${span}`);
     });
 });
 
@@ -363,6 +373,13 @@ describe("selectUnfitRows", () => {
     it("leaves a healthy set alone", () => {
         const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), report({ beats: 400 })]);
         assert.deepEqual(selectUnfitRows(plan), []);
+    });
+
+    it("caps an interior track's cue window by default, but lets the last track play out (#242)", () => {
+        const long = report({ beats: 700 });
+        const plan = planDjSet([report({ beats: 400 }), long, report({ beats: 400 }), long]);
+        assert.ok(plan.rows[1].track.playMs <= MAX_PLAYABLE_MS + 1000, "an interior track stays under the cap");
+        assert.deepEqual(selectUnfitRows(plan), [], "the last track's own long tail is not a drop reason");
     });
 });
 

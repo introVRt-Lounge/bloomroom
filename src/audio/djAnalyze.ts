@@ -159,7 +159,14 @@ export type DjCuePoints = {
  */
 export function cuePoints(
     report: DjTrackReport,
-    opts: { keepIntro?: boolean; keepOutro?: boolean; transitionBeats?: number; minLoud?: number } = {},
+    opts: {
+        keepIntro?: boolean;
+        keepOutro?: boolean;
+        transitionBeats?: number;
+        minLoud?: number;
+        /** Longest a cue-in to cue-out span may run, in seconds (#242). */
+        maxPlayableSec?: number;
+    } = {},
 ): DjCuePoints {
     const transitionBeats = opts.transitionBeats ?? TRANSITION_BEATS;
     const minLoud = opts.minLoud ?? 0.6;
@@ -190,10 +197,27 @@ export function cuePoints(
         if (earlier.length) cueInBeat = earlier[earlier.length - 1];
     }
 
-    let cueOutBeat = starts.length ? starts[starts.length - 1] : 0;
+    // A candidate past the cap is not a later option to fall back to - it is
+    // not an option at all, so it is filtered out before either the fallback
+    // or the search sees it. Without this a track whose only solid phrases
+    // sit far from its own intro (#242: Orbital's "Belfast", cued out at 483 s
+    // of a 489 s track) plays nearly whole, long after its grid has drifted.
+    //
+    // The actual exit time a caller computes runs transitionBeats past this
+    // cue point (the join itself), so the cap has to leave room for that tail
+    // or the real span still overshoots it.
+    const cappedStarts =
+        opts.maxPlayableSec != null
+            ? starts.filter((b) => {
+                if (b <= cueInBeat) return true;
+                const exitBeat = Math.min(b + transitionBeats, beats - 1);
+                return report.beats[exitBeat] - report.beats[cueInBeat] <= opts.maxPlayableSec!;
+            })
+            : starts;
+    let cueOutBeat = cappedStarts.length ? cappedStarts[cappedStarts.length - 1] : (starts.length ? starts[starts.length - 1] : 0);
     let foundOut = false;
-    for (let i = starts.length - 1; i >= 0; i -= 1) {
-        const candidate = starts[i];
+    for (let i = cappedStarts.length - 1; i >= 0; i -= 1) {
+        const candidate = cappedStarts[i];
         if (candidate <= cueInBeat) break;
         if (solid(candidate) && solid(candidate - transitionBeats)) {
             cueOutBeat = candidate;
