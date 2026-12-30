@@ -6,7 +6,7 @@
  *
  * The beat grid also travels as Serato BeatGrid markers. A file's grid is read
  * from start to end, unlike a mix join, so it is checked against every tracked
- * beat and a track that fails is not exported at all.
+ * beat. A track that fails still exports its tempo and key, without beats.
  */
 
 import { fitBeatGrid, GRID_TOLERANCE_MS, MAX_STRETCH } from "./djAnalyze";
@@ -14,6 +14,8 @@ import type { StoredGrid } from "./djGridStore";
 
 /** Beats per marker, on average, below which the tracker is just being chased. */
 const MIN_BEATS_PER_MARKER = 32;
+/** Under this share of agreeing beat intervals there is no one tempo to name. */
+const MIN_TEMPO_AGREEMENT = 0.5;
 
 /** The marker shapes of serato-tools' TrackBeatgrid; the last one is terminal. */
 export type SeratoMarker =
@@ -112,6 +114,27 @@ export function fitFileGrid(beats: number[], barPositions: number[]): FileGrid |
     };
 }
 
+/**
+ * Tempo without a grid: the mean of the intervals near the median. The median
+ * alone lands on madmom's 10 ms reporting steps, about 1 BPM off at dance
+ * tempos; the mean averages those out, and gaps fall outside the window.
+ */
+export function intervalTempo(beats: number[]): { bpm: number; agreement: number } | null {
+    const intervals = beats.slice(1).map((at, i) => at - beats[i]);
+    if (intervals.length < 8) return null;
+    const typical = median(intervals);
+    const near = intervals.filter((gap) => Math.abs(gap / typical - 1) <= MAX_STRETCH);
+    const agreement = near.length / intervals.length;
+    if (!(typical > 0) || agreement < MIN_TEMPO_AGREEMENT) return null;
+    return { bpm: (60 * near.length) / near.reduce((sum, gap) => sum + gap, 0), agreement };
+}
+
+export type JamsTrack = {
+    file_metadata: object;
+    annotations: Array<{ namespace: string }>;
+    sandbox: object;
+};
+
 /** "G# minor" as JAMS "G#:minor" and as an ID3 TKEY value "G#m". */
 export function keyNotations(key: string): { jams: string; tkey: string } | null {
     const match = /^([A-G][b#]?) (major|minor)$/.exec(key.trim());
@@ -120,10 +143,11 @@ export function keyNotations(key: string): { jams: string; tkey: string } | null
     return { jams: `${tonic}:${mode}`, tkey: mode === "minor" ? `${tonic}m` : tonic };
 }
 
-/** One track as a JAMS object, or null if its grid is not fit to be written. */
-export function toJams(grid: StoredGrid, filePath: string): object | null {
+/** One track as a JAMS object, or null if it has neither a tempo nor a key. */
+export function toJams(grid: StoredGrid, filePath: string): JamsTrack | null {
     const fitted = fitFileGrid(grid.beats, grid.barPositions);
-    if (!fitted || !(grid.durationSec > 0)) return null;
+    if (!(grid.durationSec > 0)) return null;
+    const tempo = fitted ? { bpm: fitted.bpm, agreement: 1 } : intervalTempo(grid.beats);
 
     const duration = grid.durationSec;
     const annotation = (namespace: string, data: object[], sandbox: object = {}) => ({
@@ -142,6 +166,7 @@ export function toJams(grid: StoredGrid, filePath: string): object | null {
         { time: 0, duration, value, confidence },
     ];
     const key = keyNotations(grid.key);
+    if (!tempo && !key) return null;
 
     return {
         file_metadata: {
@@ -149,19 +174,22 @@ export function toJams(grid: StoredGrid, filePath: string): object | null {
             identifiers: { path: filePath, jellyfin_item_id: grid.itemId },
         },
         annotations: [
-            // JAMS requires a number here; the grid it comes from passed the check.
-            annotation("tempo", whole(fitted.bpm, 1)),
+            ...(tempo ? [annotation("tempo", whole(tempo.bpm, tempo.agreement))] : []),
             ...(key ? [annotation("key_mode", whole(key.jams), { tkey: key.tkey })] : []),
-            annotation(
-                "beat",
-                grid.beats.map((time, i) => ({
-                    time,
-                    duration: 0,
-                    value: grid.barPositions[i],
-                    confidence: null,
-                })),
-                { serato_beatgrid: { markers: fitted.markers } },
-            ),
+            ...(fitted
+                ? [
+                      annotation(
+                          "beat",
+                          grid.beats.map((time, i) => ({
+                              time,
+                              duration: 0,
+                              value: grid.barPositions[i],
+                              confidence: null,
+                          })),
+                          { serato_beatgrid: { markers: fitted.markers } },
+                      ),
+                  ]
+                : []),
         ],
         sandbox: {},
     };

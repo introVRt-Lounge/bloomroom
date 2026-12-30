@@ -315,14 +315,16 @@ Each line is one [JAMS](https://jams.readthedocs.io) object:
 |---|---|
 | `file_metadata.identifiers.path` | Path as Jellyfin sees it |
 | `file_metadata.duration` | Seconds; a writer skips a file that differs by more than 1 s |
-| `tempo` annotation | BPM of the longest stretch (round it for `TBPM`) |
+| `tempo` annotation | BPM (round it for `TBPM`); `confidence` is the share of beat intervals that agree |
 | `key_mode` annotation | Key; `sandbox.tkey` is the `TKEY` value |
-| `beat` annotation | Every tracked beat; `sandbox.serato_beatgrid.markers` holds the Serato BeatGrid markers |
+| `beat` annotation, grid tracks only | Every tracked beat; `sandbox.serato_beatgrid.markers` holds the Serato BeatGrid markers |
 | `annotation_metadata.version`, `sandbox.analyzed_at` | Analyser version and time |
 
-A track is exported only when its marker grid lies within 25 ms of every tracked
-beat across the whole file. Tempo changes get one marker per stretch; gaps and
-loose tracking leave the track out. The command only reads, and logs in under its
+A track carries beats only when its marker grid lies within 25 ms of every
+tracked beat across the whole file; tempo changes get one marker per stretch.
+Every other track still exports key and tempo. Without a grid, tempo is the mean
+of the beat intervals near the median, left out when under half of them agree.
+The command only reads, and logs in under its
 own device id so the running server stays signed in.
 
 ## Bake time

@@ -1,8 +1,8 @@
 /**
  * `node dist/audio/analysisExportCli.js > analysis.jsonl`
  *
- * Every analysed track whose grid passes the whole-file check, one JAMS object
- * per line on stdout; counts on stderr. Reads only.
+ * Every analysed track, one JAMS object per line on stdout; counts on stderr.
+ * Only grids that pass the whole-file check carry beats. Reads only.
  */
 
 import "dotenv/config";
@@ -23,7 +23,8 @@ async function main(): Promise<void> {
 
     const ids = listGridIds();
     let exported = 0;
-    let gated = 0;
+    let markerless = 0;
+    let unreadable = 0;
     let gone = 0;
     for (let at = 0; at < ids.length; at += PAGE) {
         const page = ids.slice(at, at + PAGE);
@@ -38,16 +39,20 @@ async function main(): Promise<void> {
             }
             const record = toJams(grid, file.path);
             if (!record) {
-                gated += 1;
+                unreadable += 1;
                 continue;
             }
+            if (!record.annotations.some((a) => a.namespace === "beat")) markerless += 1;
             if (!process.stdout.write(`${JSON.stringify(record)}\n`)) {
                 await new Promise((resolve) => process.stdout.once("drain", resolve));
             }
             exported += 1;
         }
     }
-    console.error(`exported ${exported}, grid not reliable ${gated}, missing or changed ${gone}, of ${ids.length}`);
+    console.error(
+        `exported ${exported} (${exported - markerless} with beatgrid), no tempo or key ${unreadable}, ` +
+            `missing or changed ${gone}, of ${ids.length}`,
+    );
 }
 
 main().catch((err) => {
