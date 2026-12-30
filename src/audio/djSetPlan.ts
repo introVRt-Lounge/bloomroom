@@ -67,7 +67,14 @@ export type DjSetPlan = {
  * lock, so the track keeps its own tempo rather than being stretched onto a
  * guess.
  */
-const MAX_FIT_RESIDUAL_MS = 30;
+export const MAX_FIT_RESIDUAL_MS = 30;
+
+/**
+ * Below this, a track is a pacing cost rather than a set member - cut in
+ * before the listener has anywhere to settle. The operator's figure, from
+ * listening: a 52 s window out of an 8 minute track broke the set (#242).
+ */
+export const MIN_PLAYABLE_MS = 120_000;
 
 export function planDjSet(
     reports: Array<DjTrackReport | null>,
@@ -150,6 +157,37 @@ export function planDjSet(
     }
 
     return { rows, joins, worstFitResidualMs: Math.round(worstFitResidualMs * 10) / 10 };
+}
+
+/**
+ * Which rows don't belong in a beatmatched set (#242): a grid too loose to
+ * trust, or a cue window too short to register as more than a splice. Both
+ * numbers are already computed by `planDjSet` for every row; this only reads
+ * them. Indexes are into `plan.rows`, caller's responsibility to remove and
+ * re-plan - dropping shifts every join after it.
+ */
+export function selectUnfitRows(plan: DjSetPlan): number[] {
+    const indexes: number[] = [];
+    plan.rows.forEach((row, i) => {
+        if (!row.track) return;
+        const residualMs = row.grid?.residualRmsMs ?? 0;
+        const tooUnsteady = residualMs > MAX_FIT_RESIDUAL_MS;
+        const tooShort = row.track.playMs > 0 && row.track.playMs < MIN_PLAYABLE_MS;
+        if (tooUnsteady || tooShort) indexes.push(i);
+    });
+    return indexes;
+}
+
+/** Human-readable reason a row was dropped, for the bake log. */
+export function describeUnfitReason(row: DjSetRow): string {
+    const residualMs = row.grid?.residualRmsMs ?? 0;
+    if (residualMs > MAX_FIT_RESIDUAL_MS) {
+        return `grid unreliable (${residualMs.toFixed(1)}ms residual > ${MAX_FIT_RESIDUAL_MS}ms)`;
+    }
+    if (row.track && row.track.playMs < MIN_PLAYABLE_MS) {
+        return `cue window too short (${Math.round(row.track.playMs / 1000)}s < ${Math.round(MIN_PLAYABLE_MS / 1000)}s)`;
+    }
+    return "unfit";
 }
 
 /** One line per track for the bake log, so a bad join can be traced after the fact. */

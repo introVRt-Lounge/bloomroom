@@ -17,7 +17,14 @@ const {
     phraseStarts,
     stretchRate,
 } = require("../dist/audio/djAnalyze");
-const { planDjSet, describeDjSet } = require("../dist/audio/djSetPlan");
+const {
+    MAX_FIT_RESIDUAL_MS,
+    MIN_PLAYABLE_MS,
+    describeDjSet,
+    describeUnfitReason,
+    planDjSet,
+    selectUnfitRows,
+} = require("../dist/audio/djSetPlan");
 const { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } = require("../dist/audio/beatmatch");
 const {
     stripContinuousBakeKey,
@@ -327,6 +334,35 @@ describe("planDjSet", () => {
         }
         const plan = planDjSet([report({ bpm: 137.886, beats: 400 }), loose]);
         assert.equal(plan.rows[1].track.tempoRatio, 1, "a grid this loose is not stretched onto a guess");
+    });
+});
+
+describe("selectUnfitRows", () => {
+    it("flags a track whose grid is too loose to trust (#242)", () => {
+        const loose = report({ bpm: 135.778, beats: 400 });
+        for (let i = 0; i < loose.beats.length; i += 1) {
+            loose.beats[i] += i % 2 === 0 ? 0.06 : -0.06;
+        }
+        const plan = planDjSet([report({ bpm: 137.886, beats: 400 }), loose, report({ beats: 400 })]);
+        assert.ok(plan.rows[1].grid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the fixture itself must be loose");
+        assert.deepEqual(selectUnfitRows(plan), [1]);
+        assert.match(describeUnfitReason(plan.rows[1]), /grid unreliable/);
+    });
+
+    it("flags a track whose only solid cue window is too short to register (#242)", () => {
+        // Loud for the first quarter, then quiet for the rest: cuePoints has
+        // nowhere solid to cue out to but near the start, the same shape as the
+        // 52 s-out-of-8-minutes track that triggered this rule.
+        const short = report({ beats: 400, quietOutroBeats: 300 });
+        const plan = planDjSet([report({ beats: 400 }), short, report({ beats: 400 })]);
+        assert.ok(plan.rows[1].track.playMs < MIN_PLAYABLE_MS, "the fixture itself must cue out short");
+        assert.deepEqual(selectUnfitRows(plan), [1]);
+        assert.match(describeUnfitReason(plan.rows[1]), /cue window too short/);
+    });
+
+    it("leaves a healthy set alone", () => {
+        const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), report({ beats: 400 })]);
+        assert.deepEqual(selectUnfitRows(plan), []);
     });
 });
 
