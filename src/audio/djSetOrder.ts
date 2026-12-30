@@ -105,6 +105,33 @@ export function sameArtist(a: OrderableTrack, b: OrderableTrack): boolean {
     return Boolean(left) && left === right;
 }
 
+/**
+ * A track whose tempo cannot bridge to a single other candidate does not
+ * belong in this pool at all (#242) - `chooseSetOrder` can only arrange what
+ * it is given, so the best it can do with one is push it to an edge and
+ * absorb one bad join instead of two, which is working as designed for a
+ * design that has no reject option. Real case: a track at 142.857 BPM in a
+ * pool of six housemates at 120-130.435, every one of them scoring a flat
+ * 0 on `tempoScore` - not a bad pairing, no pairing.
+ *
+ * Checked against `tempoScore` specifically, not the combined transition
+ * score: a tempo gap past the stretch limit is a hardware fact (the classic
+ * turntable ±8% pitch range), not a judgement call the way a key clash is.
+ * `keyScore` has no equivalent universal floor - two tracks a tritone apart
+ * are a clash, not a tempo a standard deck literally cannot reach.
+ */
+export function selectIncompatibleTracks(tracks: Array<{ bpm: number | null }>): number[] {
+    const indexes: number[] = [];
+    tracks.forEach((track, i) => {
+        if (track.bpm == null) return; // an unreadable tempo is neutral, not a clash
+        const mixesWithAny = tracks.some(
+            (other, j) => j !== i && tempoScore(track.bpm, other.bpm) > 0,
+        );
+        if (!mixesWithAny) indexes.push(i);
+    });
+    return indexes;
+}
+
 /** Quality of playing `b` straight after `a`, out of 100. */
 export function transitionScore(a: OrderableTrack, b: OrderableTrack): number {
     let score =

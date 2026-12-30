@@ -41,6 +41,7 @@ import { describeDjSet, describeUnfitReason, planDjSet, selectUnfitRows } from "
 import {
   chooseSetOrder,
   describeSetOrder,
+  selectIncompatibleTracks,
   stripSetOrderBakeKey,
   type OrderableTrack,
 } from "./djSetOrder";
@@ -549,6 +550,44 @@ export async function runAlbumBakeJob(
         );
       }
     };
+    // A track whose tempo cannot bridge to a single other candidate is not
+    // something ordering can fix by placing it better (#242): the real case
+    // that found this was six housemates at 120-130.435 BPM and one at
+    // 142.857, scoring a flat 0 against every one of them. Checked before the
+    // first reorder, so chooseSetOrder never has to make the best of a track
+    // that was never going to fit anywhere in this pool.
+    if (continuous.continuous && reports.length === analysis.length && analysis.length > 2) {
+      const dropAt = selectIncompatibleTracks(
+        reports.map((report) => ({ bpm: report?.medianBpm ?? null })),
+      );
+      if (dropAt.length) {
+        const dropSet = new Set(dropAt);
+        dropAt.forEach((i) => {
+          console.log(
+            `DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" tempo (${reports[i]?.medianBpm ?? "?"} BPM) does not bridge to any other track in the pool`,
+          );
+          stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
+        });
+        const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
+        const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
+        kept.splice(0, kept.length, ...take(kept));
+        keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
+        trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
+        durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
+        analysis.splice(0, analysis.length, ...take(analysis));
+        reports.splice(0, reports.length, ...take(reports));
+        if (imagePaths.length === surviveIndexes.length + dropAt.length) {
+          imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
+        }
+        await setAudioJobTracks(
+          job.jobId,
+          joinProgressTracks(source.tracks, keptSourceIndexes, {
+            trackIndex: 0,
+            trackPercent: 0,
+          }),
+        );
+      }
+    }
     await reorderForBestFit();
     let set =
       wantsAnalysis && reports.length === analysis.length && analysis.length > 1
