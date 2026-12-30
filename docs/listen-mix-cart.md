@@ -206,6 +206,22 @@ instead of re-encoding.
 | `POST /listen/ledger/:id/name` | `{ "name": "afterparty" }` to name, `{ "name": "" }` to clear |
 | `GET /listen/ledger/recent?named=true` | Named sets only |
 
+### What actually went on tape, and auditioning the joins
+
+Continuous mode reorders, drops and cue-trims, and its overlaps are phrase-aligned rather
+than the requested crossfade seconds. Each finished bake therefore stores a `timeline` on
+its job and ledger entry: tracks in played order with `startMs`, `cueInMs`, `cueOutMs`
+(source time), `tempoRatio`, `gainDb`; one `joins[]` item (`startMs`, `overlapMs`) per
+transition on the baked file's clock; and `dropped[]` with a reason each. `recorded` lists
+the played order. Rows from before this have no `timeline`.
+
+| Route | Returns |
+|---|---|
+| `GET /listen/ledger/:id/cue` | CUE sheet. `INDEX 00` to `INDEX 01` is the overlap |
+| `GET /listen/ledger/:id/transitions/:n` | Join `n` (1-based) as FLAC, cut from the baked file. `?context=` seconds either side (default 5, max 30) |
+
+Transition audio needs the baked file: it answers `410` once the link has expired or been revoked.
+
 ## Where the code is
 
 | Concern | File |

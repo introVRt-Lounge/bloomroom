@@ -46,6 +46,7 @@ import {
   type OrderableTrack,
 } from "./djSetOrder";
 import {
+  setAudioJobTimeline,
   setAudioJobTracks,
   setAudioJobWarning,
   updateAudioJobProgress,
@@ -53,6 +54,7 @@ import {
   type AudioJobResult,
   type AudioJobTrack,
 } from "./audioJobs";
+import { buildMixTimeline, type TimelineDrop } from "./mixTimeline";
 import {
   joinProgressTracks,
   preparePercent,
@@ -265,6 +267,9 @@ export async function runAlbumBakeJob(
     }
 
     const kept: MixTrack[] = [];
+    const dropped: TimelineDrop[] = [];
+    const drop = (track: MixTrack, reason: string) =>
+      dropped.push({ itemId: track.itemId, name: track.name, artist: track.artist, reason });
     const keptSourceIndexes: number[] = [];
     const trackPaths: string[] = [];
     const imagePaths: string[] = [];
@@ -308,6 +313,7 @@ export async function runAlbumBakeJob(
       const silence = await probeTrackSilence(raw);
       if (isMostlySilent(silence)) {
         stages[i] = { stage: "skipped", percent: 100 };
+        drop(track, "mostly silent");
         await updateAudioJobProgress(
           job.jobId,
           {
@@ -563,9 +569,9 @@ export async function runAlbumBakeJob(
       if (dropAt.length) {
         const dropSet = new Set(dropAt);
         dropAt.forEach((i) => {
-          console.log(
-            `DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" tempo (${reports[i]?.medianBpm ?? "?"} BPM) does not bridge to any other track in the pool`,
-          );
+          const reason = `tempo (${reports[i]?.medianBpm ?? "?"} BPM) does not bridge to any other track in the pool`;
+          console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
+          drop(kept[i], reason);
           stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
         });
         const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
@@ -601,9 +607,9 @@ export async function runAlbumBakeJob(
       if (dropAt.length) {
         const dropSet = new Set(dropAt);
         dropAt.forEach((i) => {
-          console.log(
-            `DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${describeUnfitReason(set!.rows[i])}`,
-          );
+          const reason = describeUnfitReason(set!.rows[i]);
+          console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
+          drop(kept[i], reason);
           stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
         });
         const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
@@ -667,6 +673,10 @@ export async function runAlbumBakeJob(
         : null;
     /** Crossfaded sets compress the timeline, so screen time per track shrinks. */
     const timelineMs = plan ? plan.stillDurationsMs : durationsMs;
+    await setAudioJobTimeline(
+      job.jobId,
+      buildMixTimeline({ tracks: kept, plan, durationsMs, rows: set?.rows, dropped }),
+    );
 
     let lastJoinUpdate = 0;
     let joinWrite = Promise.resolve();

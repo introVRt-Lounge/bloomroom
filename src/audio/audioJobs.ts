@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
+import type { MixTimeline } from "./mixTimeline";
 
 export type AudioJobStatus = "queued" | "baking" | "ready" | "failed";
 
@@ -56,6 +57,8 @@ export interface AudioJobRecord {
      * get and must be told which.
      */
     warning?: string;
+    /** What actually went on tape; absent on jobs baked before #248. */
+    timeline?: MixTimeline;
 }
 
 type AudioRunner = (job: AudioJobRecord) => Promise<AudioJobResult>;
@@ -135,6 +138,10 @@ export function getAudioJob(jobId: string): AudioJobRecord | undefined {
 
 export async function setAudioJobTracks(jobId: string, tracks: AudioJobTrack[]): Promise<void> {
     await updateJob(jobId, { tracks });
+}
+
+export async function setAudioJobTimeline(jobId: string, timeline: MixTimeline): Promise<void> {
+    await updateJob(jobId, { timeline });
 }
 
 /** Record that the bake succeeded without something the operator asked for. */
@@ -276,6 +283,7 @@ export function audioJobPublicView(job: AudioJobRecord) {
         expiresAt: job.result?.expiresAt,
         statusUrl: `/albums/jobs/${job.jobId}`,
         tracks: job.tracks || [],
+        timeline: job.timeline,
         progress: job.progress || {
             phase: job.status === "ready" ? "ready" : job.status === "failed" ? "failed" : "queued",
             percent: job.status === "ready" ? 100 : 0,

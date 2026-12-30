@@ -19,6 +19,7 @@ import { parseCartBakeKey } from "./listenCart";
 import { parseGenreMixBakeKey, parseMixBakeKey } from "./listenMix";
 import { stripVisualBakeKey } from "./visualBake";
 import type { AudioJobRecord, AudioJobTrack } from "./audioJobs";
+import type { MixTimeline } from "./mixTimeline";
 
 export type LedgerStatus = "live" | "expired" | "revoked" | "failed";
 
@@ -47,6 +48,8 @@ export type LedgerEntry = {
     expiresAt: string | null;
     status: LedgerStatus;
     error?: string;
+    /** Cue points and join positions; absent on rows written before #248. */
+    timeline?: MixTimeline;
 };
 
 /** Enough history to answer "what did I play on Friday" without unbounded growth. */
@@ -132,7 +135,10 @@ export function ledgerEntryFromJob(job: AudioJobRecord): LedgerEntry {
     const requested = rows.map(trackRow);
     const skipped = rows.filter((track) => track.stage === "skipped").map(trackRow);
     const skippedIds = new Set(skipped.map((track) => track.itemId));
-    const recorded = requested.filter((track) => !skippedIds.has(track.itemId));
+    // The timeline knows the played order; job rows only know the asked one.
+    const recorded = job.timeline
+        ? job.timeline.tracks.map(({ itemId, name, artist }) => ({ itemId, name, artist }))
+        : requested.filter((track) => !skippedIds.has(track.itemId));
     const kind =
         rows.length === 1 && describeBakeKey(fade.bakeKey).kind === "album"
             ? "track"
@@ -152,6 +158,7 @@ export function ledgerEntryFromJob(job: AudioJobRecord): LedgerEntry {
         expiresAt: job.result?.expiresAt ?? null,
         status: job.status === "failed" ? "failed" : "live",
         error: job.status === "failed" ? job.error : undefined,
+        timeline: job.timeline,
     };
 }
 
@@ -284,6 +291,10 @@ export async function nameTape(id: string, name: unknown): Promise<LedgerEntry |
     entry.name = normalizeSetName(name);
     await persist().catch((err) => console.warn("Listen ledger write failed:", err));
     return entry;
+}
+
+export function findTapeById(id: string): LedgerEntry | null {
+    return entries.get(id) || null;
 }
 
 /** The live pressing for a bake key, if the ledger knows one. */
