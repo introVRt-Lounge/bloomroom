@@ -37,7 +37,7 @@ import {
   TRANSITION_BEATS,
   type DjTrackReport,
 } from "./djAnalyze";
-import { describeDjSet, planDjSet } from "./djSetPlan";
+import { describeDjSet, describeUnfitReason, planDjSet, selectUnfitRows } from "./djSetPlan";
 import {
   chooseSetOrder,
   describeSetOrder,
@@ -540,13 +540,52 @@ export async function runAlbumBakeJob(
         );
       }
     }
-    const set =
+    let set =
       wantsAnalysis && reports.length === analysis.length && analysis.length > 1
         ? planDjSet(reports, {
             transitionBeats: TRANSITION_BEATS,
             cues: continuous.continuous,
           })
         : null;
+    if (set && continuous.continuous) {
+      const dropAt = selectUnfitRows(set);
+      if (dropAt.length) {
+        const dropSet = new Set(dropAt);
+        dropAt.forEach((i) => {
+          console.log(
+            `DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${describeUnfitReason(set!.rows[i])}`,
+          );
+          stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
+        });
+        const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
+        const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
+        kept.splice(0, kept.length, ...take(kept));
+        keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
+        trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
+        durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
+        analysis.splice(0, analysis.length, ...take(analysis));
+        reports.splice(0, reports.length, ...take(reports));
+        if (imagePaths.length === surviveIndexes.length + dropAt.length) {
+          imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
+        }
+        await setAudioJobTracks(
+          job.jobId,
+          joinProgressTracks(source.tracks, keptSourceIndexes, {
+            trackIndex: 0,
+            trackPercent: 0,
+          }),
+        );
+        // Dropping shifts every join after it - cue points and overlaps for a
+        // reduced lineup are not a subset of the ones already computed.
+        set =
+          reports.length === analysis.length && analysis.length > 1
+            ? planDjSet(reports, {
+                transitionBeats: TRANSITION_BEATS,
+                cues: continuous.continuous,
+              })
+            : null;
+      }
+    }
     if (set) {
       set.rows.forEach((row, i) => {
         if (!row.track) return;
