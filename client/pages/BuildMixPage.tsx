@@ -585,11 +585,14 @@ function BuildMixPage() {
 
   return (
     <div className="w-full p-4 sm:p-8">
-      <Button variant="ghost" className="mb-4" onPress={() => navigate(`/listen/${libraryId}`)}>
-        ← Albums
-      </Button>
-      <h1 className="text-2xl sm:text-3xl font-bold mb-1">Build a mix</h1>
-      <p className="text-sm text-gray-400 mb-4">
+      <header className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button variant="ghost" onPress={() => navigate(`/listen/${libraryId}`)}>
+          ← Albums
+        </Button>
+        <h1 className="text-2xl sm:text-3xl font-bold">Build a mix</h1>
+        <VolumeControl className="ml-auto sm:w-80" />
+      </header>
+      <p className="text-sm text-gray-400 mb-3">
         Type to find tracks, not albums. Arrow keys move, Right and Left open and close a song's versions, Enter adds, Ctrl+Enter auditions from
         30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
         {!quest && ' Scroll over the seek bar, or Shift + scroll anywhere, to scrub.'}
@@ -726,8 +729,6 @@ function BuildMixPage() {
 
         <div className="min-w-0 flex-1">
           <div ref={headerRef} className="sticky top-0 z-30 bg-background py-2">
-          {/* Sticky, so it is in reach however far down the playing row is. */}
-          <VolumeControl className="mb-2" />
           <Input
             ref={searchRef}
             type="search"
