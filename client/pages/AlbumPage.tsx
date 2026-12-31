@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, CardBody } from '@heroui/react';
 import AlbumMintModal from '../components/AlbumMintModal';
 import MixCartPanel from '../components/MixCartPanel';
+import ListenTabs from '../components/ListenTabs';
 import { useMixCart } from '../MixCartContext';
 import { formatRuntime } from '../formatRuntime';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
@@ -98,6 +99,8 @@ function AlbumPage() {
   const discs = new Set(tracks.map((t) => t.disc || 1));
 
   return (
+    <>
+    <ListenTabs />
     <div className="p-4 sm:p-8 max-w-3xl mx-auto">
       <Button variant="ghost" className="mb-4" onPress={goBack}>
         ← Back
@@ -113,7 +116,6 @@ function AlbumPage() {
           )}
         </div>
         <div>
-          <p className="lounge-eyebrow mb-2">Listen</p>
           <h1 className="text-2xl sm:text-3xl font-bold mb-2">{album.name || 'Untitled album'}</h1>
           <p className="text-gray-300 mb-4">
             {[album.artist, album.year, formatRuntime(details.runtimeTicks), `${tracks.length} tracks`]
@@ -122,7 +124,7 @@ function AlbumPage() {
           </p>
           <div className="flex flex-wrap gap-3">
             <Button color="primary" onPress={() => setMintOpen(true)}>
-              Make one stream
+              Make link
             </Button>
             <Button variant="bordered" onPress={() => setMixOpen(true)}>
               Instant Mix radio
@@ -163,6 +165,7 @@ function AlbumPage() {
                   <span className="text-gray-400">{formatRuntime(track.runtimeTicks)}</span>
                   <Button
                     size="sm"
+                    className="min-h-12"
                     variant="light"
                     isDisabled={cart.has(track.itemId) || cart.isFull}
                     onPress={() =>
@@ -179,12 +182,13 @@ function AlbumPage() {
                   </Button>
                   <Button
                     size="sm"
+                    className="min-h-12"
                     variant="light"
                     onPress={() =>
                       setTrackMint({ itemId: track.itemId, name: track.name || 'Untitled' })
                     }
                   >
-                    Bake track
+                    Make link
                   </Button>
                 </span>
               </li>
@@ -217,10 +221,11 @@ function AlbumPage() {
         albumName={trackMint?.name || 'Track'}
         trackCount={1}
         streamPath={trackMint ? `/tracks/${trackMint.itemId}/stream` : undefined}
-        heading="Bake this track"
+        heading="Make link for this track"
       />
       <MixCartPanel />
     </div>
+    </>
   );
 }
 

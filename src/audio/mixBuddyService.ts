@@ -5,7 +5,7 @@
 import { gridSummaries, hasGrid, readGrid, sourceStamp } from "./djGridStore";
 import { readSections } from "./djSections";
 import { camelotCode } from "./camelot";
-import { critiqueMix, fixMix, type BuddyTrack, type Candidate, type Critique, type Swap } from "./mixBuddy";
+import { bridgeSong, critiqueMix, fixMix, type BuddyTrack, type Candidate, type Critique, type Swap } from "./mixBuddy";
 import { trackFacts } from "./trackFacts";
 import { favouriteBySong, openTrackIndex } from "./trackIndex";
 
@@ -53,6 +53,8 @@ export type BuddyResult = {
     pinnedProblems?: Array<{ itemId: string; reason: string }>;
     /** An asked-for swap was held back: the track is kept, and `force` was not sent. */
     kept?: "pinned" | "favourite";
+    /** The song found to sit between two tracks; null when none does. */
+    bridge?: Pick<BuddyRow, "itemId" | "name" | "artist" | "albumId" | "song" | "runtimeTicks"> | null;
 };
 
 function indexRows(ids: string[]): Map<string, IndexRow> {
@@ -132,6 +134,8 @@ export async function runMixBuddy(
         /** With `fix`: swap only this track, for a different song (#359). */
         replace?: string;
         force?: boolean;
+        /** Find a song to play between this track and the next (#368). */
+        bridgeAfter?: string;
     },
     lookup: LibraryLookup,
 ): Promise<BuddyResult> {
@@ -144,6 +148,35 @@ export async function runMixBuddy(
         if (pinned.has(request.replace) || favourite) {
             return { rows: [], critique: critiqueMix(cart, { keepOrder: true }), kept: favourite ? "favourite" : "pinned" };
         }
+    }
+
+    if (request.bridgeAfter) {
+        const libraryIds = [...new Set([...rows.values()].map((row) => row.libraryId).filter(Boolean))];
+        const found = bridgeSong(
+            cart,
+            request.bridgeAfter,
+            candidatePool(request.trackIds, libraryIds),
+            (c) => {
+                const loaded = load(c.itemId, indexRows([c.itemId]).get(c.itemId), false);
+                return loaded.report ? loaded : null;
+            },
+            { seen: request.seenIds },
+        );
+        const row = found ? indexRows([found.itemId]).get(found.itemId) : undefined;
+        return {
+            rows: [],
+            critique: critiqueMix(cart, { keepOrder: true }),
+            bridge: found && row
+                ? {
+                      itemId: found.itemId,
+                      name: row.name,
+                      artist: row.artist,
+                      albumId: row.albumId,
+                      song: row.songKey,
+                      runtimeTicks: row.runtimeTicks,
+                  }
+                : null,
+        };
     }
 
     let critique: Critique;

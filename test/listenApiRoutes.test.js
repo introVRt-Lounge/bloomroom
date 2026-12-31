@@ -64,6 +64,9 @@ describe("API routes versus the SPA deep-link route", () => {
         assert.equal(isSpaClientPath("/listen"), true);
         assert.equal(isSpaClientPath("/listen/7e64e319657a9516ec78490da03edccb"), true);
         assert.equal(isSpaClientPath("/album/abc123"), true);
+        assert.equal(isSpaClientPath("/listen/abc123/mix"), true);
+        assert.equal(isSpaClientPath("/listen/abc123/tapes"), true);
+        assert.equal(isSpaClientPath("/requests"), true);
     });
 
     it("no longer claims the ledger path", () => {

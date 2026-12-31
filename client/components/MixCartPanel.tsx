@@ -46,10 +46,12 @@ import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import SetArc from './setReview/SetArc';
 import VolumeControl from './VolumeControl';
+import { useLibraries } from '../LibrariesContext';
+import { isListenLibrary } from '../../src/jellyfin/libraryModes';
 import { linerNotes, setStory } from '../../src/audio/setStory';
 import TrackCover from './setReview/TrackCover';
 import { moveEffect, orderStory, tallyWords, type MoveEffect } from '../../src/audio/moveEffect';
-import type { SetPreview } from '../../src/audio/setPreview';
+import type { PreviewJoin, SetPreview } from '../../src/audio/setPreview';
 import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
 
 type ReuseState = {
@@ -101,6 +103,8 @@ function MixCartPanel() {
   } | null>(null);
   const { libraryId } = useParams();
   const navigate = useNavigate();
+  const { libraries } = useLibraries();
+  const tapesId = libraryId ?? libraries.find((lib) => isListenLibrary(lib.type))?.itemId;
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   /** Touch path: tap a handle to pick up, tap a gap to drop. No sustained contact. */
@@ -114,10 +118,12 @@ function MixCartPanel() {
   const [listening, setListening] = useState('');
   const [keyShift, setKeyShift] = useState(false);
   /** Orders as they were on screen before each change, newest last (#360). */
-  const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean }>>([]);
+  const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean; added?: string }>>([]);
+  /** Bridge songs already offered, so "Try another song" brings a new one. */
+  const offered = useRef(new Set<string>());
   /** A move held back until the listener has seen what it does to the joins. */
   const [proposal, setProposal] = useState<
-    { next: MixCartTrack[]; name: string; effect?: MoveEffect; failed?: boolean; position?: number } | null
+    { next: MixCartTrack[]; name: string; effect?: MoveEffect; failed?: boolean; position?: number; bridge?: { id: string; join: PreviewJoin } } | null
   >(null);
   const [moveNote, setMoveNote] = useState('');
   /** The newest move asked for; an older answer is ignored. */
@@ -201,7 +207,8 @@ function MixCartPanel() {
   const showPastMixes = () => {
     const shelf = document.getElementById('recent-tapes');
     if (shelf) shelf.scrollIntoView({ behavior: 'smooth' });
-    else navigate(`/listen/${libraryId}#recent-tapes`);
+    // An album page names no library, so its past mixes are in the first one.
+    else navigate(tapesId ? `/listen/${tapesId}/tapes` : '/listen');
   };
 
   const copyText = async (text: string) => {
@@ -240,12 +247,15 @@ function MixCartPanel() {
     }
   };
 
-  const remember = () =>
-    setHistory((past) => [...past.slice(-19), { tracks: [...shown, ...leftOff.map((row) => row.track)], reorder }]);
+  const remember = (added?: string) =>
+    setHistory((past) => [
+      ...past.slice(-19),
+      { tracks: [...shown, ...leftOff.map((row) => row.track)], reorder, added },
+    ]);
 
   /** Moving a track by hand means this order, so the mix stops choosing one. */
-  const applyOrder = (next: MixCartTrack[], note: string) => {
-    remember();
+  const applyOrder = (next: MixCartTrack[], note: string, added?: string) => {
+    remember(added);
     cart.replace([...next, ...leftOff.map((row) => row.track)], 'Moved a track');
     setReorder(false);
     setProposal(null);
@@ -315,6 +325,56 @@ function MixCartPanel() {
     }
   };
 
+  /** Offer a library song to sit between the two tracks of a weak join. */
+  const findBridge = async (join: PreviewJoin) => {
+    const asked = ++moveAsked.current;
+    setProposal(null);
+    setMoveNote('Looking for a bridge song…');
+    const post = async (path: string, body: object) =>
+      (
+        await apiFetch(
+          path,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+          { repeatable: true },
+        )
+      ).json();
+    try {
+      const { bridge } = (await post('/listen/cart/mixbuddy', {
+        trackIds: bakeIds,
+        pinnedIds: [],
+        seenIds: [...offered.current],
+        bridgeAfter: join.fromId,
+      })) as { bridge: MixCartTrack | null };
+      if (asked !== moveAsked.current || !plan) return;
+      if (!bridge) {
+        setMoveNote(
+          offered.current.size
+            ? 'No more songs in the library fit between these two.'
+            : 'No song in the library mixes with both of these.',
+        );
+        offered.current.clear();
+        return;
+      }
+      offered.current.add(bridge.itemId);
+      const next = shown.slice();
+      next.splice(next.findIndex((t) => t.itemId === join.fromId) + 1, 0, bridge);
+      const after = (await post('/listen/cart/plan', {
+        trackIds: next.map((t) => t.itemId),
+        ...mixOptions(style, false, keyShift),
+      })) as SetPreview;
+      if (asked !== moveAsked.current) return;
+      setMoveNote('');
+      setProposal({
+        next,
+        name: [bridge.artist, bridge.name || 'Untitled'].filter(Boolean).join(' - '),
+        effect: moveEffect(plan, after),
+        bridge: { id: bridge.itemId, join },
+      });
+    } catch (err) {
+      if (asked === moveAsked.current) setMoveNote(`Could not look for a bridge song. ${failureReason(err)}`);
+    }
+  };
+
   const bestOrder = () => {
     remember();
     setReorder(true);
@@ -328,18 +388,21 @@ function MixCartPanel() {
     // Only the order is restored: tracks removed or swapped since stay as they are.
     const now = new Map(cart.tracks.map((track) => [track.itemId, track]));
     const back = last.tracks.flatMap((track) => now.get(track.itemId) ?? []);
-    const added = cart.tracks.filter((track) => !last.tracks.some((t) => t.itemId === track.itemId));
+    const added = cart.tracks.filter(
+      (track) => track.itemId !== last.added && !last.tracks.some((t) => t.itemId === track.itemId),
+    );
     cart.replace([...back, ...added], 'Undid a move');
     setReorder(last.reorder);
     setHistory(history.slice(0, -1));
-    setMoveNote('Move undone.');
+    setMoveNote(last.added ? 'Bridge song removed.' : 'Move undone.');
   };
 
   // After a move, "undo" means the order that was on screen, not the order tracks were added in.
   const undo =
     history.length && ['Moved a track', 'Undid a move'].includes(cart.lastAction ?? '') ? undoOrder : cart.undo;
 
-  const nameOf = (itemId: string) => inCart.get(itemId)?.name || 'Untitled';
+  const nameOf = (itemId: string) =>
+    (inCart.get(itemId) ?? proposal?.next.find((t) => t.itemId === itemId))?.name || 'Untitled';
 
   const dropOn = (index: number) => {
     const from = dragIndex ?? heldIndex;
@@ -459,7 +522,7 @@ function MixCartPanel() {
       {cart.count === 0 ? (
         <aside
           aria-label="Mix cart"
-          className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+          className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
         >
           <div className="flex w-full flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -478,7 +541,7 @@ function MixCartPanel() {
                 Bring those tracks back
               </Button>
             )}
-            {libraryId && (
+            {tapesId && (
               <Button size="sm" variant="flat" onPress={showPastMixes}>
                 Past mixes
               </Button>
@@ -488,7 +551,7 @@ function MixCartPanel() {
       ) : (
       <aside
         aria-label="Mix cart"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+        className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
         <div className="flex w-full items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -514,7 +577,7 @@ function MixCartPanel() {
             Mix buddy
           </Button>
           <Button size="sm" color="primary" onPress={() => setEditorOpen(true)}>
-            Review &amp; record
+            Review &amp; make link
           </Button>
         </div>
       </aside>
@@ -528,7 +591,7 @@ function MixCartPanel() {
           <ModalHeader className="flex-col items-start gap-1">
             {/* Volume sits top right, as on the page; the padding clears the close button. */}
             <div className="flex w-full flex-wrap items-center justify-between gap-2 pr-8">
-              <span className="lounge-title">Review &amp; record</span>
+              <span className="lounge-title">Review &amp; make link</span>
               <VolumeControl className="ml-auto sm:w-80" />
             </div>
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
@@ -683,7 +746,7 @@ function MixCartPanel() {
                       startContent={<ArrowUturnLeftIcon className="h-4 w-4" />}
                       onPress={undoOrder}
                     >
-                      Undo move
+                      {history[history.length - 1].added ? 'Remove the bridge song' : 'Undo move'}
                     </Button>
                   )}
                 </div>
@@ -724,6 +787,10 @@ function MixCartPanel() {
                         }
                         onRemove={cart.remove}
                         onBetterSpot={shown.length > 2 ? () => void findSpot(index - 1) : undefined}
+                        onBridge={cart.isFull ? undefined : () => {
+                          offered.current.clear();
+                          void findBridge(before);
+                        }}
                       >
                         <JoinAudition
                           join={before}
@@ -858,9 +925,11 @@ function MixCartPanel() {
                 {proposal.effect ? (
                   <>
                     <p className="font-semibold">
-                      {proposal.position
-                        ? `Better spot found: move ${proposal.name} to number ${proposal.position}.`
-                        : `Moving ${proposal.name} makes the mix worse.`}{' '}
+                      {proposal.bridge
+                        ? `Add “${proposal.name}” between ${nameOf(proposal.bridge.join.fromId)} and ${nameOf(proposal.bridge.join.toId)}.`
+                        : proposal.position
+                          ? `Better spot found: move ${proposal.name} to number ${proposal.position}.`
+                          : `Moving ${proposal.name} makes the mix worse.`}{' '}
                       Now: {tallyWords(proposal.effect.before)}. After:{' '}
                       {tallyWords(proposal.effect.after)}.
                     </p>
@@ -883,9 +952,19 @@ function MixCartPanel() {
                   </p>
                 )}
                 <div className="mt-2 flex gap-2">
+                  {proposal.bridge && (
+                    <Button size="sm" variant="flat" onPress={() => void findBridge(proposal.bridge!.join)}>
+                      Try another song
+                    </Button>
+                  )}
                   {(proposal.effect || proposal.failed) && (
-                    <Button size="sm" color="warning" variant="flat" onPress={() => applyOrder(proposal.next, '')}>
-                      {proposal.position ? 'Move it' : 'Move it anyway'}
+                    <Button
+                      size="sm"
+                      color="warning"
+                      variant="flat"
+                      onPress={() => applyOrder(proposal.next, '', proposal.bridge?.id)}
+                    >
+                      {proposal.bridge ? 'Add it' : proposal.position ? 'Move it' : 'Move it anyway'}
                     </Button>
                   )}
                   <Button
@@ -896,7 +975,7 @@ function MixCartPanel() {
                       setProposal(null);
                     }}
                   >
-                    Cancel move
+                    {proposal.bridge ? 'Cancel' : 'Cancel move'}
                   </Button>
                 </div>
               </div>
@@ -938,7 +1017,7 @@ function MixCartPanel() {
                 setBakeOpen(true);
               }}
             >
-              Record this tape
+              Make link
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -953,7 +1032,7 @@ function MixCartPanel() {
         albumName="Mix cart"
         trackCount={taping?.tracks.length ?? shown.length}
         streamPath="/listen/cart/stream"
-        heading="Record this tape"
+        heading="Make link"
         bakeBody={{ trackIds: taping?.trackIds ?? bakeIds }}
         fixedOptions={taping?.options ?? options}
         story={taping?.story}

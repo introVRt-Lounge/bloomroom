@@ -351,3 +351,14 @@ html.theme-lounge .aspect-\[2\/3\] {
     animation: none !important;
   }
 }
+
+/* Room for the phone bar of places (AppHeader); the mix cart sits on top of it. */
+.has-bottom-nav {
+  --nav-bottom: 3.5rem;
+}
+
+@media (min-width: 640px) {
+  .has-bottom-nav {
+    --nav-bottom: 0px;
+  }
+}

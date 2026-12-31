@@ -22,7 +22,7 @@ test("extends a live link from the past tapes", async ({ page }) => {
         hours = 24;
         return route.fulfill({ json: { expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString() } });
     });
-    await page.goto(`/listen/${LIBRARY_ID}`);
+    await page.goto(`/listen/${LIBRARY_ID}/tapes`);
     const shelf = page.getByRole("region", { name: "Recent tapes" });
     await expect(shelf).toContainText("Expires in 3 hours");
     await shelf.getByRole("button", { name: "Extend" }).click();

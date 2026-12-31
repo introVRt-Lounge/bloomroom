@@ -1,6 +1,6 @@
 # Movie requests
 
-On **Movies** libraries, after a library search finishes, a quiet **Request** control appears at the **bottom of the results** (after Load more) - never under the search box.
+The **Requests** page has a movie request box and the list of wanted movies. On **Movies** libraries, after a library search finishes, a quiet **Request** control appears at the **bottom of the results** (after Load more) - never under the search box.
 
 ## Flow
 

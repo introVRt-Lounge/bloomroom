@@ -21,10 +21,10 @@ for (const width of [1024, 1280, 2560]) {
         const toggle = page.getByRole("button", { name: "4 versions of Emerald t1" });
         await expect(toggle).toBeVisible();
 
-        // Volume shares the header band with the back link, at the right edge (#321).
+        // Volume shares the header band with the page title, at the right edge (#321).
         const volume = (await page.getByTestId("volume-control").boundingBox())!;
-        const back = (await page.getByRole("button", { name: /Albums/ }).boundingBox())!;
-        expect(Math.abs(volume.y + volume.height / 2 - (back.y + back.height / 2))).toBeLessThan(10);
+        const title = (await page.getByRole("heading", { name: "Build a mix" }).boundingBox())!;
+        expect(Math.abs(volume.y + volume.height / 2 - (title.y + title.height / 2))).toBeLessThan(10);
         expect(width - (volume.x + volume.width)).toBeLessThanOrEqual(48);
 
         const measured = await page.evaluate(() => {

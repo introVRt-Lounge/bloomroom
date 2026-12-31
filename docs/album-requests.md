@@ -1,6 +1,6 @@
 # Album requests
 
-On a Listen library, after a search finishes, a quiet **Request** control appears under the results. Empty search is the usual path: the library has nothing, so the desk can still queue the album.
+The **Requests** page has an album request box and the list of wanted albums. On a Listen library, after a search finishes, a quiet **Request** control appears under the results. Empty search is the usual path: the library has nothing, so the desk can still queue the album.
 
 ## Flow
 

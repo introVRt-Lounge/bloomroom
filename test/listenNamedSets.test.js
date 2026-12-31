@@ -111,7 +111,7 @@ describe("named set wiring", () => {
     });
 
     it("recalls a set by pressing the same order through the bake path", () => {
-        assert.match(shelf, /Record this set/);
+        assert.match(shelf, /Make link for this set/);
         assert.match(shelf, /streamPath="\/listen\/cart\/stream"/);
         assert.match(shelf, /trackIds: \(recall\?\.requested \|\| \[\]\)\.map\(\(track\) => track\.itemId\)/);
         assert.match(shelf, /Show named sets/);

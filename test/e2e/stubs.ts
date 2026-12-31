@@ -113,6 +113,15 @@ export async function installStubs(page: Page, options: StubOptions = {}): Promi
             return json(route, state);
         }
 
+        if (path === "/libraries") {
+            return json(route, [
+                { itemId: "movies", name: "Movies", type: "movies", thumbnailUrl: null },
+                { itemId: LIBRARY_ID, name: "Music", type: "music", thumbnailUrl: null },
+            ]);
+        }
+
+        if (path.startsWith("/libraries/")) return json(route, []);
+
         // Albums, shelves, carts, ledgers: valid but empty.
         if (path.startsWith("/music/") || path.startsWith("/albums") || path.startsWith("/listen/cart")) {
             return json(route, path.includes("albums") ? [] : {});
@@ -128,7 +137,8 @@ export async function installStubs(page: Page, options: StubOptions = {}): Promi
 
 /** Open the genre mix dialog the way a person does: pick a genre, press the button. */
 export async function openGenreMix(page: Page): Promise<void> {
-    await page.goto(`/listen/${LIBRARY_ID}`);
+    await page.goto(`/listen/${LIBRARY_ID}/mix`);
+    await page.getByRole("button", { name: "Genre radio" }).click();
     const start = page.getByRole("button", { name: /start genre mix/i });
     await start.waitFor();
     // The button stays disabled until a genre is chosen: type, then take it.

@@ -38,9 +38,14 @@ own still, the same as radio mixes — a cart usually spans albums.
 |-------|------|
 | Album page | **Add to cart** per track, **Add album to mix cart** for the whole record |
 | Listen library page | Track search results with **Add to cart**, plus **Paste or import a tracklist** (written list or an `.m3u` drop) |
-| Summary bar (all Listen pages) | Track count, total runtime, **Review & record**. Holds no rows — editing happens in the editor |
+| Summary bar (all Listen pages) | Track count, total runtime, **Review & make link**. Holds no rows — editing happens in the editor |
 | Build a mix (`/listen/<library>/mix`) | Track search with genre, BPM and key filters, auditions and song versions |
-| Review & record | Cue sheet, cover contact sheet, reuse banner, reorder, **Record this tape** |
+| Tapes (`/listen/<library>/tapes`) | Recent bakes |
+| Review & make link | Cue sheet, cover contact sheet, reuse banner, reorder, **Make link** |
+
+A join that is risky or only workable offers fixes on the review screen: **Find a
+better spot** moves a track, a swap puts in a different song that mixes with its
+neighbours, and **Add a bridge song** puts a library song between the two.
 
 ### Review as proof
 

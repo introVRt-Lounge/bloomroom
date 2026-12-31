@@ -15,11 +15,13 @@ Bloomroom began as a fork of [orcachillin/vrchat-jellyfin](https://github.com/or
 
 ## What you can do
 
-- **Watch.** Browse Jellyfin films and shows, pick subtitles, and get a stream link (`/v/<id>`) to paste into VRChat, ChilloutVR or Resonite.
+The header has three places, **Watch**, **Listen** and **Requests** (a bottom bar on phones). A host profile shows only what it offers.
+
+- **Watch.** Browse Jellyfin films and shows by library, pick subtitles, and use **Make link** to get a stream link (`/v/<id>`) to paste into VRChat, ChilloutVR or Resonite.
 - **Watch Together.** A browser room where one host controls playback for everyone. Needs object storage; see [docs/watch-together.md](docs/watch-together.md).
-- **Listen.** Bake an album, a track, a radio or your own running order into one MP4 with a single link, with optional MilkDrop visuals. See [docs/listen-mix-cart.md](docs/listen-mix-cart.md).
+- **Listen.** Bake an album, a track, a radio or your own running order into one MP4 with a single link, with optional MilkDrop visuals. Listen has **Albums**, **Mix** (build a mix, genre radio, paste a tracklist) and **Tapes** (recent bakes). See [docs/listen-mix-cart.md](docs/listen-mix-cart.md).
 - **Mix.** Crossfaded, beat matched or continuous DJ sets, with a review screen before anything is recorded. See [docs/dj-sets.md](docs/dj-sets.md).
-- **Ask for more.** Optional [movie](docs/movie-requests.md) and [album](docs/album-requests.md) requests, and [YouTube](docs/youtube-listen.md) lookups.
+- **Requests.** Optionally ask for a [movie](docs/movie-requests.md) or [album](docs/album-requests.md) and see what is still wanted. Also [YouTube](docs/youtube-listen.md) lookups from Listen search.
 
 Artwork is proxied through the app (`/img/...`), so browsers never see Jellyfin hostnames or API keys.
 
@@ -198,7 +200,7 @@ media.example.com {
 
 Open the web UI (port 4000), pick something, and copy the link into the video player.
 
-For albums: **Listen** → music library → latest 20 or search → album → **Make one stream**. Wait until the sheet shows the URL: the bake has to finish. Unity players need the MP4; they do not play a bare MP3 link.
+For albums: **Listen** → music library → latest 20 or search → album → **Make link**. Wait until the sheet shows the URL: the bake has to finish. Unity players need the MP4; they do not play a bare MP3 link.
 
 ## Licence
 

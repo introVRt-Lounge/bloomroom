@@ -30,6 +30,9 @@ import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePi
 import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
 import MixCartPanel from '../components/MixCartPanel';
 import VolumeControl from '../components/VolumeControl';
+import ListenTabs from '../components/ListenTabs';
+import GenreRadio from '../components/GenreRadio';
+import MixCartPastePanel from '../components/MixCartPastePanel';
 import { followPlayback } from '../playbackVolume';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
@@ -152,6 +155,7 @@ function BuildMixPage() {
   // Bumped on every new search, so a late page from the old one is dropped.
   const generation = useRef(0);
   const loadingRef = useRef(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const quest = useMemo(() => isQuestBrowser(navigator.userAgent, window.location.search), []);
   const seekRef = useRef<HTMLDivElement | null>(null);
   const wheelTimer = useRef(0);
@@ -603,19 +607,34 @@ function BuildMixPage() {
   );
 
   return (
+    <>
+    <ListenTabs libraryId={libraryId} />
     <div className="w-full p-4 sm:p-8">
       <header className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button variant="ghost" onPress={() => navigate(`/listen/${libraryId}`)}>
-          ← Albums
-        </Button>
         <h1 className="text-2xl sm:text-3xl font-bold">Build a mix</h1>
         <VolumeControl className="ml-auto sm:w-80" />
       </header>
-      <p className="text-sm text-gray-400 mb-3">
+      <p className="hidden sm:block text-sm text-gray-400 mb-3">
         Type to find tracks, not albums. Arrow keys move, Right and Left open and close a song's versions, Enter adds, Ctrl+Enter auditions from
         30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
         {!quest && ' Scroll over the seek bar, or Shift + scroll anywhere, to scrub.'}
       </p>
+
+      {libraryId && (
+        <div className="mb-4 flex flex-wrap items-start gap-2">
+          <GenreRadio libraryId={libraryId} />
+          <MixCartPastePanel libraryId={libraryId} />
+          <Button
+            variant="bordered"
+            className="sm:hidden"
+            aria-expanded={filtersOpen}
+            aria-controls="mix-filters"
+            onPress={() => setFiltersOpen((open) => !open)}
+          >
+            Filters
+          </Button>
+        </div>
+      )}
 
       {index?.building && (
         <div className="mb-4 rounded border border-blue-900 bg-blue-950/40 p-3">
@@ -629,7 +648,10 @@ function BuildMixPage() {
 
       <div className="flex flex-col gap-4 lg:flex-row">
         {/* Facet column: 828 genres needs typing, not a dropdown. */}
-        <aside className="w-full shrink-0 lg:w-64">
+        <aside
+          id="mix-filters"
+          className={`w-full shrink-0 lg:w-64 ${filtersOpen ? '' : 'max-sm:hidden'}`}
+        >
           <GenrePicker
             label="Genre"
             placeholder="Any genre"
@@ -975,6 +997,7 @@ function BuildMixPage() {
         onClose={() => setVersionsOf(null)}
       />
     </div>
+    </>
   );
 }
 

@@ -93,7 +93,7 @@ Bloomroom reads your music files and never writes to them. The export is the han
 
 ## Planning a mix
 
-The review screen and the bake call the same planner (`src/audio/djArrange.ts`), so what you see is what goes on tape. Planning reads stored analysis only; it opens no audio.
+The review screen and the bake call the same planner (`src/audio/djArrange.ts`), so what you see is what gets recorded. Planning reads stored analysis only; it opens no audio.
 
 ```mermaid
 flowchart TD
@@ -104,8 +104,8 @@ flowchart TD
     drop --> order["Order by tempo, key and energy<br/>unless you keep your order"]
     order --> joins["Place each join on a downbeat<br/>and describe it"]
     joins --> review["Review screen"]
-    review -- "listen to a join, move a track,<br/>ask Mix Buddy" --> cart
-    review --> record["POST /listen/cart/stream<br/>record the tape"]
+    review -- "listen to a join, move or swap a track,<br/>add a bridge song, ask Mix Buddy" --> cart
+    review --> record["POST /listen/cart/stream<br/>make the link"]
 ```
 
 Join styles and their limits are in [DJ sets](dj-sets.md).
