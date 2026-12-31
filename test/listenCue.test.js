@@ -118,7 +118,9 @@ describe("bake key composition", () => {
         const profile = /bakeKey = composeBakeKey\(bakeKey, \{([^}]*)\}\)/.exec(server)[1];
         for (const field of profile.split(",").map((f) => f.trim()).filter(Boolean)) {
             assert.ok(
-                new RegExp(`${field}: want|${field}: crossfadeSecondsFromRequest`).test(server),
+                new RegExp(
+                    `${field}: want|${field}: crossfadeSecondsFromRequest|${field}: \\{ trackIds, shifts: parseJoinShifts`,
+                ).test(server),
                 `reuse check is missing ${field}`,
             );
         }

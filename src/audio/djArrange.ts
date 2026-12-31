@@ -16,6 +16,9 @@ import type { TrackSections } from "./djSections";
 export type ArrangeReport = DjTrackReport & { sections?: TrackSections | null };
 
 export type ArrangeItem = {
+    id?: string;
+    /** Shift this track's key if it follows one of these ids, even with key shift off (#369). */
+    shiftAfter?: string[];
     /** Null when the track has not been analysed. */
     report: ArrangeReport | null;
     /** R128 integrated loudness; null when nobody has measured it. */
@@ -117,8 +120,11 @@ export function arrangeSet(items: ArrangeItem[], opts: ArrangeOptions): ArrangeR
           });
     // A shift only ever answers the neighbour a track ends up with.
     let shifts = order.map(() => 0);
-    if (set && opts.keyShift) {
-        shifts = planKeyShifts(order.map((at) => items[at].report?.key));
+    if (set && (opts.keyShift || order.some((at) => items[at].shiftAfter?.length))) {
+        shifts = planKeyShifts(
+            order.map((at) => items[at].report?.key),
+            (i) => Boolean(opts.keyShift) || Boolean(items[order[i]].shiftAfter?.includes(items[order[i - 1]].id!)),
+        );
         if (shifts.some(Boolean)) {
             // Joins judge keys, so plan again on the keys as they will sound.
             set = planDjSet(

@@ -7,6 +7,7 @@
  */
 
 import { camelotCode, transposeKey } from "./camelot";
+import { shiftAfter, type JoinShift } from "./joinShifts";
 import { planDjMix, targetLufs, type DjMixPlan, type DjTrackAnalysis } from "./crossfade";
 import { arrangeSet, type ArrangeReport, type ArrangeResult } from "./djArrange";
 import { judgeJoin, type BuddyJoin, type BuddyTrack } from "./mixBuddy";
@@ -31,6 +32,8 @@ export type PreviewOptions = {
     continuous: boolean;
     keepOrder: boolean;
     keyShift?: boolean;
+    /** Joins to key shift on their own. */
+    joinShifts?: JoinShift[];
 };
 
 /** A labelled stretch of a track, on the set's clock. */
@@ -165,13 +168,15 @@ function summarise(
  */
 function settle(inputs: PreviewInput[], opts: PreviewOptions): ArrangeResult {
     const analysed = opts.continuous || opts.beatmatch;
-    const run = (indexes: number[], keepOrder: boolean, keyShift = false) =>
+    const run = (indexes: number[], keepOrder: boolean, keyShift = false, final = false) =>
         arrangeSet(
             indexes.map((at) => ({
                 report: analysed ? inputs[at].report : null,
                 loudnessLufs: inputs[at].loudnessLufs,
                 artist: inputs[at].artist,
                 name: inputs[at].name,
+                id: inputs[at].itemId,
+                shiftAfter: final ? shiftAfter(opts.joinShifts ?? [], inputs[at].itemId) : undefined,
             })),
             { ...opts, keepOrder, keyShift },
         );
@@ -191,7 +196,7 @@ function settle(inputs: PreviewInput[], opts: PreviewOptions): ArrangeResult {
         };
     }
     // Planned as it will be recorded: in this order, shifting if asked.
-    const final = run(result.order, true, opts.keyShift);
+    const final = run(result.order, true, opts.keyShift, true);
     return { ...result, set: final.set, shifts: final.shifts };
 }
 
