@@ -39,6 +39,8 @@ import { moveCartTrack, useMixCart, type MixCartTrack } from '../MixCartContext'
 import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
 import { unlockChime } from '../mixBuddyChime';
+import { apiFetch, failureReason } from '../../src/httpRetry';
+import JoinAudition from './setReview/JoinAudition';
 import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import TrackCover from './setReview/TrackCover';
@@ -94,6 +96,8 @@ function MixCartPanel() {
   const [listening, setListening] = useState('');
   const [keyShift, setKeyShift] = useState(false);
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  /** Tracks already offered by "try another", so each press brings a new one. */
+  const tried = useRef(new Set<string>());
 
   const ids = cart.tracks.map((track) => track.itemId);
   const idKey = ids.join(',');
@@ -224,6 +228,55 @@ function MixCartPanel() {
     } finally {
       setListening('');
       refresh();
+    }
+  };
+
+  /** Swap one track for another the library has that mixes out of the one before. */
+  const tryAnother = async (fromId: string, outId: string): Promise<string> => {
+    try {
+      const response = await apiFetch(
+        '/listen/cart/mixbuddy',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trackIds: [fromId, outId],
+            pinnedIds: [fromId, ...(inCart.get(outId)?.pinned ? [outId] : [])],
+            seenIds: [...ids, ...tried.current],
+            fix: true,
+          }),
+        },
+        { repeatable: true },
+      );
+      const data = await response.json();
+      const swap = (data.swaps as Array<{ outId: string; inId: string }> | undefined)?.find(
+        (s) => s.outId === outId,
+      );
+      const row = (data.rows as MixCartTrack[] | undefined)?.find((r) => r.itemId === swap?.inId);
+      if (!swap || !row) return 'No other track fits there. Pinned and favourite tracks are never swapped.';
+      tried.current.add(outId);
+      cart.replace(
+        [
+          ...shown.map((track) =>
+            track.itemId === outId
+              ? {
+                  itemId: row.itemId,
+                  name: row.name,
+                  artist: row.artist,
+                  albumId: row.albumId,
+                  song: row.song,
+                  runtimeTicks: row.runtimeTicks,
+                }
+              : track,
+          ),
+          ...leftOff.map((left) => left.track),
+        ],
+        'Tried another track',
+      );
+      setReorder(false);
+      return '';
+    } catch (err) {
+      return `Could not look for another track. ${failureReason(err)}`;
     }
   };
 
@@ -413,7 +466,14 @@ function MixCartPanel() {
                           keyShift || style === 'crossfade' || style === 'cut' ? undefined : () => setKeyShift(true)
                         }
                         onRemove={cart.remove}
-                      />
+                      >
+                        <JoinAudition
+                          join={before}
+                          index={index - 1}
+                          request={{ trackIds: bakeIds, ...options }}
+                          onTryAnother={() => tryAnother(before.fromId, before.toId)}
+                        />
+                      </JoinCard>
                     )}
                     <div
                       draggable

@@ -115,7 +115,9 @@ import {
 } from "../audio/crossfade";
 import { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
 import { stripContinuousBakeKey, wantContinuousMix } from "../audio/djStructure";
-import { previewSet } from "../audio/setPreview";
+import { buildSet } from "../audio/setPreview";
+import { joinWindow, renderAudition } from "../audio/joinAudition";
+import { joinVote, saveJoinVote } from "../audio/songStore";
 import { previewInput } from "../audio/setPreviewStore";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { gridStoreStats, readPrewarmState, writePrewarmState } from "../audio/djGridStore";
@@ -854,40 +856,88 @@ app.post("/listen/cart/mixbuddy/listen", requireJellyfin, async (req, res) => {
  * The set this cart would bake into with these options (#305): the bake's own
  * planner over stored analysis. Reads no audio.
  */
+/** The posted cart and options, planned as the bake would run them. */
+async function plannedSet(body: Record<string, unknown>) {
+    const trackIds = oneVersionEach(normalizeCartTrackIds(body?.trackIds));
+    if (!trackIds.length) return null;
+    // The same key the bake is filed under, so the implied options match.
+    const bakeKey = composeBakeKey(cartBakeKey(trackIds), {
+        crossfadeSeconds: crossfadeSecondsFromRequest(body.crossfade),
+        beatmatch: wantBeatmatch(body.beatmatch),
+        continuous: wantContinuousMix(body.continuous),
+        keepOrder: wantKeepOrder(body.reorder),
+        keyShift: wantKeyShift(body.keyShift),
+    });
+    const shifting = stripKeyShiftBakeKey(bakeKey);
+    const order = stripSetOrderBakeKey(shifting.bakeKey);
+    const continuous = stripContinuousBakeKey(order.bakeKey);
+    const beat = stripBeatmatchBakeKey(continuous.bakeKey);
+    const fade = stripCrossfadeBakeKey(beat.bakeKey);
+    const tracks = await client.getAudioTracksByIds(trackIds);
+    const built = buildSet(tracks.map(previewInput), {
+        crossfadeMs: fade.crossfadeMs,
+        beatmatch: beat.beatmatch,
+        continuous: continuous.continuous,
+        keepOrder: order.keepOrder,
+        keyShift: shifting.keyShift,
+    });
+    return { ...built, continuous: continuous.continuous };
+}
+
 app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
-    const trackIds = oneVersionEach(normalizeCartTrackIds(req.body?.trackIds));
-    if (!trackIds.length) {
-        res.status(400).json({ error: "Add tracks to the mix cart first" });
-        return;
-    }
     try {
-        // The same key the bake is filed under, so the implied options match.
-        const bakeKey = composeBakeKey(cartBakeKey(trackIds), {
-            crossfadeSeconds: crossfadeSecondsFromRequest(req.body?.crossfade),
-            beatmatch: wantBeatmatch(req.body?.beatmatch),
-            continuous: wantContinuousMix(req.body?.continuous),
-            keepOrder: wantKeepOrder(req.body?.reorder),
-            keyShift: wantKeyShift(req.body?.keyShift),
-        });
-        const shifting = stripKeyShiftBakeKey(bakeKey);
-        const order = stripSetOrderBakeKey(shifting.bakeKey);
-        const continuous = stripContinuousBakeKey(order.bakeKey);
-        const beat = stripBeatmatchBakeKey(continuous.bakeKey);
-        const fade = stripCrossfadeBakeKey(beat.bakeKey);
-        const tracks = await client.getAudioTracksByIds(trackIds);
-        res.json(
-            previewSet(tracks.map(previewInput), {
-                crossfadeMs: fade.crossfadeMs,
-                beatmatch: beat.beatmatch,
-                continuous: continuous.continuous,
-                keepOrder: order.keepOrder,
-                keyShift: shifting.keyShift,
-            }),
-        );
+        const set = await plannedSet(req.body);
+        if (!set) {
+            res.status(400).json({ error: "Add tracks to the mix cart first" });
+            return;
+        }
+        const joins = set.preview.joins.map((join) => ({ ...join, vote: joinVote(join.fromId, join.toId) }));
+        res.json({ ...set.preview, joins });
     } catch (error) {
         logJellyfinError("Error planning a mix cart:", error);
         res.status(500).json({ error: "Could not plan this set" });
     }
+});
+
+/** One join of that plan, mixed: `join` 0 leads into the second track. */
+app.post("/listen/cart/join-preview", requireJellyfin, async (req, res) => {
+    try {
+        const set = await plannedSet(req.body);
+        const index = Number(req.body?.join);
+        const window = set?.mix && Number.isInteger(index) ? joinWindow(set.mix, index) : null;
+        if (!set || !window) {
+            res.status(404).json({ error: "There is no join there to hear" });
+            return;
+        }
+        const file = await renderAudition({
+            itemIds: [set.preview.joins[index].fromId, set.preview.joins[index].toId],
+            window,
+            bassSwap: set.continuous,
+            sourceUrl: (itemId) => client.buildStaticAudioUrl(itemId),
+        });
+        res.type("audio/wav");
+        // Without measured loudness the recording will level these; this has not.
+        const unmatched = set.preview.unmeasured.some(
+            (id) => id === set.preview.joins[index].fromId || id === set.preview.joins[index].toId,
+        );
+        res.setHeader("X-Levels", unmatched ? "unmatched" : "matched");
+        res.sendFile(file);
+    } catch (error) {
+        // ffmpeg quotes its input, and that URL carries the media server's key.
+        const detail = String(error instanceof Error ? error.message : error).replace(/api_key=[^&\s:]+/g, "api_key=***");
+        console.error("Join audition failed:", detail);
+        res.status(500).json({ error: "Could not mix that join just now" });
+    }
+});
+
+app.post("/listen/cart/join-vote", requireJellyfin, (req, res) => {
+    const { fromId, toId, vote, heard } = req.body ?? {};
+    if (typeof fromId !== "string" || typeof toId !== "string" || ![1, -1, 0].includes(vote)) {
+        res.status(400).json({ error: "A vote needs both tracks and 1, -1 or 0" });
+        return;
+    }
+    saveJoinVote(fromId, toId, vote, heard);
+    res.json({ saved: true });
 });
 
 /**

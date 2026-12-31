@@ -318,6 +318,31 @@ def keys(args):
             handle.write("".join(f"{item}\n" for item in new))
 
 
+def loudness(args):
+    """R128 loudness from extras/, so a set can be planned without reading audio (#305)."""
+    seen_path = Path(args.seen)
+    seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
+    new = []
+    for path in sorted(Path(args.data).glob("extras/*.json")):
+        if path.stem in seen:
+            continue
+        record = json.loads(path.read_text())
+        found = record.get("loudness") or {}
+        if found.get("integratedLufs") is None:
+            continue
+        line = {
+            "itemId": path.stem,
+            "runtimeTicks": record["runtimeTicks"],
+            "integratedLufs": found["integratedLufs"],
+            "truePeakDb": found.get("truePeakDbfs"),
+        }
+        sys.stdout.write(json.dumps(line) + "\n")
+        new.append(path.stem)
+    if new:
+        with open(seen_path, "a") as handle:
+            handle.write("".join(f"{item}\n" for item in new))
+
+
 def export(args):
     seen_path = Path(args.seen)
     seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
@@ -350,12 +375,12 @@ def main():
     p = commands.add_parser("pending")
     p.add_argument("--manifest", required=True)
     p.add_argument("--data", required=True)
-    for name in ("export", "keys"):
+    for name in ("export", "keys", "loudness"):
         p = commands.add_parser(name)
         p.add_argument("--data", required=True)
         p.add_argument("--seen", required=True)
     args = parser.parse_args()
-    {"manifest": manifest, "fetch": fetch, "grids": grids, "pending": pending, "export": export, "keys": keys}[args.command](args)
+    {"manifest": manifest, "fetch": fetch, "grids": grids, "pending": pending, "export": export, "keys": keys, "loudness": loudness}[args.command](args)
 
 
 if __name__ == "__main__":

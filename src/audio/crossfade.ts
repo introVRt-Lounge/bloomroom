@@ -416,9 +416,9 @@ export function buildCrossfadeAudioArgs(opts: {
 
 type CrossfadeProgressFn = (info: { outTimeMs: number }) => void;
 
-function runCrossfade(args: string[], onProgress?: CrossfadeProgressFn): Promise<void> {
+function runCrossfade(args: string[], onProgress?: CrossfadeProgressFn, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
-        const child = spawn(ffmpegBinary(), args, { stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(ffmpegBinary(), args, { stdio: ["ignore", "pipe", "pipe"], signal });
         let stderr = "";
         let buf = "";
         child.stdout?.on("data", (chunk: Buffer) => {
@@ -456,6 +456,7 @@ export async function crossfadeTrackWavs(opts: {
     outputPath: string;
     bassSwap?: boolean;
     onProgress?: CrossfadeProgressFn;
+    signal?: AbortSignal;
 }): Promise<void> {
     if (opts.trackPaths.length < 2) throw new Error("Crossfade needs at least two tracks");
     await runCrossfade(
@@ -466,5 +467,6 @@ export async function crossfadeTrackWavs(opts: {
             bassSwap: opts.bassSwap,
         }),
         opts.onProgress,
+        opts.signal,
     );
 }
