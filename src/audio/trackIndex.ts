@@ -37,6 +37,10 @@ export type IndexedTrack = {
     recordingId?: string | null;
     releaseId?: string | null;
     artistMbid?: string | null;
+    /** Who the release is by, which for a compilation is not who plays. */
+    albumArtist?: string | null;
+    trackNo?: number | null;
+    discNo?: number | null;
 };
 
 export type TrackSearchRow = IndexedTrack & {
@@ -73,7 +77,10 @@ CREATE TABLE IF NOT EXISTS tracks (
     recordingId   TEXT,
     releaseId     TEXT,
     artistMbid    TEXT,
-    songKey       TEXT
+    songKey       TEXT,
+    albumArtist   TEXT,
+    trackNo       INTEGER,
+    discNo        INTEGER
 );
 CREATE INDEX IF NOT EXISTS tracks_library ON tracks(libraryId);
 CREATE INDEX IF NOT EXISTS tracks_play ON tracks(libraryId, playCount DESC);
@@ -130,8 +137,9 @@ export function openTrackIndex(filePath = trackIndexPath()): DatabaseSync {
  * when that mapping changes, so existing indexes get rebuilt once.
  * 1: the track's own artist, not the album artist (#279).
  * 2: MusicBrainz ids, for grouping versions of a song (#280).
+ * 3: album artist, track and disc numbers, for browsing by album (#439).
  */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 export function trackIndexOutdated(): boolean {
     const row = openTrackIndex().prepare("PRAGMA user_version").get() as { user_version: number };
@@ -156,11 +164,15 @@ function addSongColumns(handle: DatabaseSync): void {
     for (const column of ["recordingId", "releaseId", "artistMbid", "songKey"]) {
         if (!present.has(column)) handle.exec(`ALTER TABLE tracks ADD COLUMN ${column} TEXT`);
     }
+    for (const [column, type] of [["albumArtist", "TEXT"], ["trackNo", "INTEGER"], ["discNo", "INTEGER"]]) {
+        if (!present.has(column)) handle.exec(`ALTER TABLE tracks ADD COLUMN ${column} ${type}`);
+    }
     handle.exec("CREATE INDEX IF NOT EXISTS tracks_song ON tracks(songKey)");
 }
 
 export function closeTrackIndex(): void {
     recentSearches.clear();
+    revision += 1;
     db?.close();
     db = null;
 }
@@ -382,6 +394,38 @@ export function indexedGenres(libraryId: string, limit = 1000): Array<{ genre: s
     return rows.map((row) => ({ genre: String(row.genre), tracks: Number(row.tracks) }));
 }
 
+/** Moves whenever the indexed tracks do, so views built from them know to start over. */
+let revision = 0;
+export function trackIndexRevision(): number {
+    return revision;
+}
+
+export type BrowseRow = Pick<
+    IndexedTrack,
+    "itemId" | "name" | "artist" | "albumArtist" | "album" | "albumId" | "year" | "runtimeTicks" |
+    "trackNo" | "discNo" | "releaseId" | "genres"
+>;
+
+export function browseRows(libraryId: string): BrowseRow[] {
+    const handle = openTrackIndex();
+    const genres = new Map<string, string[]>();
+    for (const row of handle
+        .prepare("SELECT g.itemId, g.genre FROM track_genres g JOIN tracks t ON t.itemId = g.itemId WHERE t.libraryId = ?")
+        .all(libraryId) as Array<{ itemId: string; genre: string }>) {
+        const list = genres.get(row.itemId);
+        if (list) list.push(row.genre);
+        else genres.set(row.itemId, [row.genre]);
+    }
+    const rows = handle
+        .prepare(
+            `SELECT itemId, name, artist, albumArtist, album, albumId, year, runtimeTicks,
+                    trackNo, discNo, releaseId
+             FROM tracks WHERE libraryId = ?`,
+        )
+        .all(libraryId) as unknown as Array<Omit<BrowseRow, "genres">>;
+    return rows.map((row) => ({ ...row, genres: genres.get(row.itemId) ?? [] }));
+}
+
 export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]): void {
     const handle = openTrackIndex();
     handle.exec("BEGIN");
@@ -400,8 +444,9 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
         const insertTrack = handle.prepare(
             `INSERT INTO tracks (itemId, libraryId, name, artist, album, albumId, year,
                                  runtimeTicks, playCount, favorite, createdAt,
-                                 recordingId, releaseId, artistMbid)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 recordingId, releaseId, artistMbid,
+                                 albumArtist, trackNo, discNo)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
         const insertFts = handle.prepare(
             "INSERT INTO tracks_fts (itemId, name, artist, album) VALUES (?, ?, ?, ?)",
@@ -425,6 +470,9 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
                 track.recordingId ?? null,
                 track.releaseId ?? null,
                 track.artistMbid ?? null,
+                track.albumArtist ?? null,
+                track.trackNo ?? null,
+                track.discNo ?? null,
             );
             insertFts.run(track.itemId, track.name || "", track.artist || "", track.album || "");
             for (const genre of track.genres) {
@@ -444,6 +492,7 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
             .run(libraryId, new Date().toISOString(), tracks.length);
         handle.exec("COMMIT");
         recentSearches.clear();
+        revision += 1;
     } catch (err) {
         handle.exec("ROLLBACK");
         throw err;

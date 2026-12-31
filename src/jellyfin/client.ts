@@ -30,22 +30,14 @@ import {
     mapAlbumItem,
     mapAlbumTrack,
     trackArtistName,
+    albumArtistName,
     sortAlbumTracks,
     totalRuntimeTicks,
     type AlbumListItem,
     type AlbumTrack,
 } from "./albumCatalog";
 import { ITEM_PAGE_SIZE, nextItemPageStart } from "./itemPages";
-import { RECENT_ALBUM_LIMIT, SEARCH_ALBUM_LIMIT } from "./albumListQuery";
 import { artistNameMatches, type MixTrack } from "../audio/listenMix";
-import {
-    albumSearchQueries,
-    albumSearchTokens,
-    groupTrackNamesByAlbum,
-    mergeAlbumSearchResults,
-    publicAlbumSearchCard,
-} from "./albumSearch";
-import { collapseAlbumRows } from "./albumCollapse";
 
 const encodingSettings: Record<string, string> = require(resolve("./encodingSettings.js")).encodingSettings;
 
@@ -413,130 +405,6 @@ export default class JellyfinClient {
         return mapItemToListItem(item, this.getImageUrl.bind(this), { includeSubtitles: true });
     }
 
-    public async getMusicAlbums(
-        libraryId: string,
-        opts: { searchTerm?: string; limit?: number } = {},
-    ) {
-        const searchTerm = (opts.searchTerm || "").trim();
-        const limit = searchTerm
-            ? Math.min(opts.limit || SEARCH_ALBUM_LIMIT, SEARCH_ALBUM_LIMIT)
-            : Math.min(opts.limit || RECENT_ALBUM_LIMIT, RECENT_ALBUM_LIMIT);
-        const imageUrl = this.getImageUrl.bind(this);
-        const mapAlbums = (items: Array<Parameters<typeof mapAlbumItem>[0]> | null | undefined) =>
-            (items || [])
-                .map((item) => mapAlbumItem(item, imageUrl))
-                .filter((row): row is AlbumListItem => row != null);
-
-        if (!searchTerm) {
-            const fetchLimit = Math.min(Math.max(limit * 4, limit), 80);
-            const itemsResponse = await getItemsApi(this._api).getItems({
-                userId: this.userId!,
-                parentId: libraryId,
-                recursive: true,
-                includeItemTypes: [BaseItemKind.MusicAlbum],
-                sortBy: [ItemSortBy.DateCreated],
-                sortOrder: [SortOrder.Descending],
-                limit: fetchLimit,
-                startIndex: 0,
-                fields: [ItemFields.PrimaryImageAspectRatio],
-                enableTotalRecordCount: false,
-            });
-            return collapseAlbumRows(mapAlbums(itemsResponse.data.Items)).slice(0, limit);
-        }
-
-        const tokens = albumSearchTokens(searchTerm);
-        const albumQueries = albumSearchQueries(searchTerm);
-        const albumGroups = await Promise.all(
-            albumQueries.map(async (term) => {
-                const itemsResponse = await getItemsApi(this._api).getItems({
-                    userId: this.userId!,
-                    parentId: libraryId,
-                    recursive: true,
-                    includeItemTypes: [BaseItemKind.MusicAlbum],
-                    searchTerm: term,
-                    limit: SEARCH_ALBUM_LIMIT,
-                    startIndex: 0,
-                    fields: [ItemFields.PrimaryImageAspectRatio],
-                    enableTotalRecordCount: false,
-                });
-                return mapAlbums(itemsResponse.data.Items);
-            }),
-        );
-
-        const [artistResponse, audioGroups] = await Promise.all([
-            getItemsApi(this._api).getItems({
-                userId: this.userId!,
-                parentId: libraryId,
-                recursive: true,
-                includeItemTypes: [BaseItemKind.MusicArtist],
-                searchTerm: tokens[0] || searchTerm,
-                limit: 8,
-                startIndex: 0,
-            }),
-            Promise.all(
-                albumQueries.map(async (term) => {
-                    const audioResponse = await getItemsApi(this._api).getItems({
-                        userId: this.userId!,
-                        parentId: libraryId,
-                        recursive: true,
-                        includeItemTypes: [BaseItemKind.Audio],
-                        searchTerm: term,
-                        limit: SEARCH_ALBUM_LIMIT,
-                        startIndex: 0,
-                        fields: [ItemFields.ParentId],
-                        enableTotalRecordCount: false,
-                    });
-                    return audioResponse.data.Items || [];
-                }),
-            ),
-        ]);
-        const artistIds = (artistResponse.data.Items || [])
-            .map((item) => item.Id)
-            .filter((id): id is string => Boolean(id));
-        let artistAlbums: AlbumListItem[] = [];
-        if (artistIds.length) {
-            const artistAlbumResponse = await getItemsApi(this._api).getItems({
-                userId: this.userId!,
-                parentId: libraryId,
-                recursive: true,
-                includeItemTypes: [BaseItemKind.MusicAlbum],
-                albumArtistIds: artistIds,
-                sortBy: [ItemSortBy.SortName],
-                sortOrder: [SortOrder.Ascending],
-                limit: SEARCH_ALBUM_LIMIT,
-                startIndex: 0,
-                fields: [ItemFields.PrimaryImageAspectRatio],
-            });
-            artistAlbums = mapAlbums(artistAlbumResponse.data.Items);
-        }
-
-        const tracksByAlbum = groupTrackNamesByAlbum(audioGroups.flat());
-        let trackAlbums: Array<AlbumListItem & { matchedTrack?: string }> = [];
-        const trackAlbumIds = [...tracksByAlbum.keys()];
-        if (trackAlbumIds.length) {
-            const trackAlbumResponse = await getItemsApi(this._api).getItems({
-                userId: this.userId!,
-                ids: trackAlbumIds,
-                fields: [ItemFields.PrimaryImageAspectRatio],
-            });
-            trackAlbums = mapAlbums(
-                (trackAlbumResponse.data.Items || []).filter((item) => item.Type === "MusicAlbum"),
-            ).map((album) => ({
-                ...album,
-                matchedTrack: (tracksByAlbum.get(album.itemId) || []).join(" "),
-            }));
-        }
-
-        const merged = mergeAlbumSearchResults(
-            [artistAlbums, ...albumGroups, trackAlbums],
-            searchTerm,
-            SEARCH_ALBUM_LIMIT,
-        );
-        return collapseAlbumRows(merged)
-            .slice(0, limit)
-            .map((row) => publicAlbumSearchCard(row as AlbumListItem & { matchedTrack?: string }));
-    }
-
     public async getInstantMixTracks(itemId: string, limit = 20): Promise<AlbumTrack[]> {
         const mix = await getInstantMixApi(this._api).getInstantMixFromItem({
             id: itemId,
@@ -795,6 +663,9 @@ export default class JellyfinClient {
                 recordingId: string | null;
                 releaseId: string | null;
                 artistMbid: string | null;
+                albumArtist: string | null;
+                trackNo: number | null;
+                discNo: number | null;
             }>,
             scanned: number,
         ) => void,
@@ -837,6 +708,9 @@ export default class JellyfinClient {
                         recordingId: item.ProviderIds?.MusicBrainzRecording || null,
                         releaseId: item.ProviderIds?.MusicBrainzAlbum || null,
                         artistMbid: item.ProviderIds?.MusicBrainzArtist || null,
+                        albumArtist: albumArtistName(item),
+                        trackNo: item.IndexNumber ?? null,
+                        discNo: item.ParentIndexNumber ?? null,
                     })),
                 scanned,
             );

@@ -7,6 +7,7 @@ const read = (relative) => fs.readFileSync(path.join(__dirname, "..", relative),
 
 const libraryPage = read("client/pages/ListenLibraryPage.tsx");
 const albumPage = read("client/pages/AlbumPage.tsx");
+const browser = read("client/components/LibraryBrowser.tsx");
 
 describe("Listen back navigation", () => {
     /**
@@ -60,6 +61,6 @@ describe("Listen back navigation", () => {
 
     it("still pushes a history entry when opening an album", () => {
         // Album clicks must push, or Back has nothing to return to.
-        assert.match(libraryPage, /navigate\(`\/album\/\$\{album\.itemId\}`\)/);
+        assert.match(browser, /to\(\{ artist: album\.artistKey, album: album\.albumKey \}\)/);
     });
 });
