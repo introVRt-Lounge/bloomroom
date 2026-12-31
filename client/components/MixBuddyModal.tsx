@@ -256,7 +256,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
             </p>
           )}
           {!critique && !error && (
-            <Progress
+            <Progress color="secondary"
               size="sm"
               label={
                 settled < trackIds.length

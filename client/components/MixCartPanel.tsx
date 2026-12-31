@@ -425,7 +425,7 @@ function MixCartPanel() {
               Undo
             </Button>
           )}
-          <Button size="sm" variant="flat" onPress={() => {
+          <Button size="sm" variant="flat" color="secondary" onPress={() => {
               unlockChime();
               setBuddyOpen(true);
             }}>
@@ -443,8 +443,11 @@ function MixCartPanel() {
       >
         <ModalContent>
           <ModalHeader className="flex-col items-start gap-1">
-            <span className="lounge-title">Review &amp; record</span>
-            <VolumeControl />
+            {/* Volume sits top right, as on the page; the padding clears the close button. */}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 pr-8">
+              <span className="lounge-title">Review &amp; record</span>
+              <VolumeControl className="ml-auto sm:w-80" />
+            </div>
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
               {summary}
               {' · '}
@@ -471,12 +474,12 @@ function MixCartPanel() {
               </div>
               <p className="mt-1 text-sm text-gray-400">{STYLES.find((s) => s.id === style)?.blurb}</p>
               {style === 'continuous' && cart.count > 2 && (
-                <Checkbox className="mt-1" size="sm" isSelected={reorder} onValueChange={setReorder}>
+                <Checkbox color="secondary" className="mt-1" size="sm" isSelected={reorder} onValueChange={setReorder}>
                   Let the mix choose the running order from key and tempo
                 </Checkbox>
               )}
               {(style === 'continuous' || style === 'beatmatch') && cart.count > 1 && (
-                <Checkbox className="mt-1 block" size="sm" isSelected={keyShift} onValueChange={setKeyShift}>
+                <Checkbox color="secondary" className="mt-1 block" size="sm" isSelected={keyShift} onValueChange={setKeyShift}>
                   Key shift: move a track one semitone when that fixes a key clash (keys are detected, so
                   check by ear)
                 </Checkbox>
@@ -505,7 +508,7 @@ function MixCartPanel() {
                 one bake. Trim it before recording.
               </p>
             )}
-            {loading && <Progress size="sm" isIndeterminate label="Working out the mix" />}
+            {loading && <Progress color="secondary" size="sm" isIndeterminate label="Working out the mix" />}
             {error && (
               <p className="text-sm text-amber-300" role="alert">
                 {error}

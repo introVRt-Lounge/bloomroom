@@ -623,7 +623,7 @@ function BuildMixPage() {
             Indexing this library — {index.scanned ?? 0} tracks scanned. Search gets fast once this
             finishes, and it only happens again when you ask.
           </p>
-          <Progress aria-label="Indexing" isIndeterminate className="mt-2" size="sm" />
+          <Progress color="secondary" aria-label="Indexing" isIndeterminate className="mt-2" size="sm" />
         </div>
       )}
 
@@ -789,7 +789,7 @@ function BuildMixPage() {
               </span>
               {playing.runtimeTicks ? (
                 <div ref={seekRef} className={`flex flex-1 items-center ${quest ? 'h-14' : 'h-8'}`}>
-                <Slider
+                <Slider color="secondary"
                   aria-label="Seek"
                   size={quest ? 'lg' : 'sm'}
                   className="flex-1"
