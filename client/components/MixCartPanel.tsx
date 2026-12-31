@@ -464,7 +464,7 @@ function MixCartPanel() {
       {cart.count === 0 ? (
         <aside
           aria-label="Mix cart"
-          className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+          className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
         >
           <div className="flex w-full flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -483,7 +483,7 @@ function MixCartPanel() {
                 Bring those tracks back
               </Button>
             )}
-            {libraryId && (
+            {tapesId && (
               <Button size="sm" variant="flat" onPress={showPastMixes}>
                 Past mixes
               </Button>
