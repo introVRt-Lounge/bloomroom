@@ -118,6 +118,18 @@ function RecentTapesShelf() {
     load();
   };
 
+  const extend = async (tape: Tape) => {
+    if (!tape.proxyId) return;
+    try {
+      const response = await apiFetch(`/streams/${tape.proxyId}/extend`, { method: 'POST' }, { repeatable: true });
+      const { expiresAt } = (await response.json()) as { expiresAt: string };
+      addToast({ title: `Link now works until ${when(expiresAt)}`, color: 'success' });
+    } catch (err) {
+      addToast({ title: `Not extended. ${failureReason(err)}`, color: 'danger' });
+    }
+    load();
+  };
+
   // The entry holds the order, so editing it is just refilling the cart.
   const editOrder = (tape: Tape) => {
     cart.addMany(
@@ -183,6 +195,9 @@ function RecentTapesShelf() {
                         <>
                           <Button size="sm" variant="light" onPress={() => copyLink(tape)}>
                             {copied === tape.id ? 'Copied' : 'Copy link'}
+                          </Button>
+                          <Button size="sm" variant="light" onPress={() => extend(tape)}>
+                            Extend
                           </Button>
                           <Button
                             size="sm"

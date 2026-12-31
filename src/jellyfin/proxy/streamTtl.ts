@@ -95,6 +95,22 @@ export function resolveTtlMs(
     return { ttlMs, extended };
 }
 
+/**
+ * The lifetime that keeps a link alive for one default period from now (#361),
+ * within the same ceiling as a new link. Null when that would add nothing.
+ */
+export function renewedTtlMs(
+    ageMs: number,
+    currentTtlMs: number,
+    env: NodeJS.ProcessEnv = process.env,
+): { ttlMs: number; extended: boolean } | null {
+    const def = defaultTtlMs(env);
+    const ttlMs = Math.min(Math.max(0, ageMs) + def, maxTtlMs(env));
+    // Less than a minute's gain is a second press, not an extension.
+    if (ttlMs - currentTtlMs < 60_000) return null;
+    return { ttlMs, extended: ttlMs > def + 1000 };
+}
+
 /** Role snowflakes allowed to mint beyond default TTL. Empty = any Access user. */
 export function extendedRoleIds(env: NodeJS.ProcessEnv = process.env): string[] {
     const raw = (env.STREAM_URL_EXTENDED_ROLE_IDS || "").trim();

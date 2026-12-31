@@ -80,6 +80,15 @@ export default class ProxyManager {
         return deleted;
     }
 
+    /** Change a live link's lifetime, measured from when it was made. */
+    public static setTtl(id: string, ttlMs: number): Proxy | undefined {
+        const proxy = ProxyManager.getProxy(id);
+        if (!proxy) return undefined;
+        proxy.ttlMs = ttlMs;
+        ProxyManager.persist();
+        return proxy;
+    }
+
     public static getProxies() {
         return Array.from(ProxyManager.proxies.values());
     }
