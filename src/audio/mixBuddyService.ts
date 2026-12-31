@@ -51,6 +51,8 @@ export type BuddyResult = {
     order?: string[];
     swaps?: Swap[];
     pinnedProblems?: Array<{ itemId: string; reason: string }>;
+    /** An asked-for swap was held back: the track is kept, and `force` was not sent. */
+    kept?: "pinned" | "favourite";
 };
 
 function indexRows(ids: string[]): Map<string, IndexRow> {
@@ -122,12 +124,27 @@ function candidatePool(cartIds: string[], libraryIds: string[]): Candidate[] {
 }
 
 export async function runMixBuddy(
-    request: { trackIds: string[]; pinnedIds: string[]; seenIds: string[]; fix: boolean },
+    request: {
+        trackIds: string[];
+        pinnedIds: string[];
+        seenIds: string[];
+        fix: boolean;
+        /** With `fix`: swap only this track, for a different song (#359). */
+        replace?: string;
+        force?: boolean;
+    },
     lookup: LibraryLookup,
 ): Promise<BuddyResult> {
     const pinned = new Set(request.pinnedIds);
     const rows = await cartRows(request.trackIds, lookup);
     const cart = request.trackIds.map((id) => load(id, rows.get(id), pinned.has(id)));
+
+    if (request.replace && !request.force) {
+        const favourite = Number(rows.get(request.replace)?.favorite) === 1;
+        if (pinned.has(request.replace) || favourite) {
+            return { rows: [], critique: critiqueMix(cart, { keepOrder: true }), kept: favourite ? "favourite" : "pinned" };
+        }
+    }
 
     let critique: Critique;
     let fixed: ReturnType<typeof fixMix> | null = null;
@@ -140,7 +157,7 @@ export async function runMixBuddy(
                 const found = load(c.itemId, indexRows([c.itemId]).get(c.itemId), false);
                 return found.report ? found : null;
             },
-            { seen: request.seenIds },
+            { seen: request.seenIds, replace: request.replace },
         );
         critique = fixed.critique;
     } else {

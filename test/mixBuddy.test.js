@@ -133,3 +133,15 @@ test("a clash one semitone would fix says so, and is still judged a clash", () =
     assert.equal(joins[0].verdict, "clash");
     assert.match(joins[0].advice, /Key shift when you bake: song b plays one semitone down/);
 });
+
+test("an asked-for swap changes only that track, and never to another version of its song", () => {
+    const { pool, load } = library([
+        ["version", 126, "A minor"],
+        ["other", 126, "A minor"],
+    ]);
+    pool[0].name = "song b";
+    const cart = [track("a", 126, "A minor"), track("b", 126, "A minor", { pinned: true }), track("c", 126, "D# minor")];
+    const fix = fixMix(cart, pool, load, { replace: "b", random: () => 0 });
+    assert.deepEqual(fix.swaps.map((s) => [s.outId, s.inId]), [["b", "other"]]);
+    assert.deepEqual(fix.tracks.map((t) => t.itemId), ["a", "other", "c"]);
+});

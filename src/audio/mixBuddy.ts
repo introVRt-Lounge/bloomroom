@@ -286,10 +286,17 @@ export function fixMix(
     cart: BuddyTrack[],
     pool: Candidate[],
     load: (candidate: Candidate) => BuddyTrack | null,
-    opts: { seen?: Iterable<string>; keepOrder?: boolean; random?: () => number } = {},
+    opts: {
+        seen?: Iterable<string>;
+        keepOrder?: boolean;
+        random?: () => number;
+        /** Swap just this track, for a different song, even if nothing is wrong with it (#359). */
+        replace?: string;
+    } = {},
 ): Fix {
     const random = opts.random ?? Math.random;
-    const keepOrder = Boolean(opts.keepOrder);
+    const only = opts.replace;
+    const keepOrder = Boolean(opts.keepOrder) || Boolean(only);
     const used = new Set<string>([...(opts.seen ?? []), ...cart.map((t) => t.itemId)]);
     let tracks = cart.slice();
     let critique = critiqueMix(tracks, { keepOrder });
@@ -298,7 +305,9 @@ export function fixMix(
 
     /** Tracks nothing in the pool could replace where they sit. */
     const stuck = new Set<string>();
-    let problems = findProblems(tracks, critique);
+    let problems = only
+        ? { swap: new Map([[only, "you asked for a different song"]]), pinned: new Map<string, string>() }
+        : findProblems(tracks, critique);
     const refresh = !problems.swap.size && !problems.pinned.size;
     if (refresh) {
         // An unanalysed track was never judged, so it is not churned either.
@@ -319,16 +328,26 @@ export function fixMix(
             // A neighbour that is also leaving says nothing about what should fit here.
             const neighbour = (at: number) => {
                 const t = tracks[at];
-                return t && !problems.swap.has(t.itemId) ? orderable(t) : null;
+                // For an asked-for swap an unread neighbour cannot rule anything out.
+                return t && !problems.swap.has(t.itemId) && (!only || t.report) ? orderable(t) : null;
             };
             const before = neighbour(i - 1);
-            const after = neighbour(i + 1);
+            // A join that already clashes is no reason to refuse every replacement.
+            const clashesAfter = critique.joins.some(
+                (j) => j.fromId === out.itemId && j.verdict === "clash",
+            );
+            const after = only && clashesAfter ? null : neighbour(i + 1);
             const anchors = before || after ? [] : tracks.filter((t) => !problems.swap.has(t.itemId)).map(orderable);
             // What the rest of the cart already holds, gathered once per slot: asking
             // track by track across the whole library stalled the server (#302).
             const others = tracks.filter((t) => t !== out);
             const songs = new Set(others.map((t) => t.song).filter(Boolean));
             const titles = new Set(others.map((t) => normalizeTitle(t.name)).filter(Boolean));
+            // "Another track" means another song, not another version of this one.
+            if (only) {
+                if (out.song) songs.add(out.song);
+                if (normalizeTitle(out.name)) titles.add(normalizeTitle(out.name));
+            }
             const artists = new Set(others.flatMap((t) => artistParts(t.artist)));
 
             const ranked = pool
@@ -376,6 +395,8 @@ export function fixMix(
         }
         if (!changed && !newlyStuck) break;
         if (changed) critique = critiqueMix(tracks, { keepOrder });
+        // One asked-for swap never spreads to other tracks.
+        if (only) break;
         problems = findProblems(tracks, critique, stuck);
     }
 
@@ -384,7 +405,7 @@ export function fixMix(
     return {
         tracks: [...byOrder, ...rest],
         swaps: [...swaps.values()],
-        pinnedProblems: [...findProblems(tracks, critique).pinned].map(([itemId, reason]) => ({ itemId, reason })),
+        pinnedProblems: [...(only ? [] : findProblems(tracks, critique).pinned)].map(([itemId, reason]) => ({ itemId, reason })),
         critique,
     };
 }
