@@ -157,8 +157,8 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect(page.getByAltText("Frame 2 of 2, large")).toBeVisible();
     await page.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(page.getByTestId("frame-strip")).toBeHidden();
-    await page.getByRole("button", { name: /Review & record/ }).click();
-    await page.getByRole("button", { name: "Record this tape" }).click();
+    // The cart emptied itself on success; the finished window is still one press away (#362).
+    await page.getByRole("button", { name: "Show that recording" }).click();
     await expect(page.getByTestId("frame-strip")).toBeVisible();
     await expect(page.getByLabel("Album stream URL")).toBeVisible();
     expect(posted[0]).toMatchObject({ trackIds: ["t2", "t1"], continuous: true, reorder: false });

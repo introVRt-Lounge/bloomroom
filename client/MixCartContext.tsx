@@ -25,6 +25,8 @@ export type MixCartTrack = {
 export const MIX_CART_MAX = 100;
 
 const STORAGE_KEY = 'listen.mixCart.v1';
+/** The cart as it was when it was last recorded, so it can be brought back (#362). */
+const RECORDED_KEY = 'listen.mixCart.recorded.v1';
 
 export type MixCart = {
   tracks: MixCartTrack[];
@@ -49,6 +51,11 @@ export type MixCart = {
   /** Swap in a whole new running order as one undoable step. */
   replace: (tracks: MixCartTrack[], action: string) => void;
   clear: () => void;
+  /** Empty the cart because it was recorded, unless it has been edited since. */
+  finishRecording: (ids: string[]) => void;
+  /** The cart that was last recorded and emptied. */
+  recorded: MixCartTrack[] | null;
+  bringBack: () => void;
   /** Single-level undo, so a half-present user can be brave with reorder and remove. */
   undo: () => void;
   canUndo: boolean;
@@ -57,9 +64,9 @@ export type MixCart = {
 
 const MixCartContext = createContext<MixCart | null>(null);
 
-function readStored(): MixCartTrack[] {
+function readStored(storageKey = STORAGE_KEY): MixCartTrack[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -123,6 +130,30 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
   const [undoState, setUndoState] = useState<{ tracks: MixCartTrack[]; action: string } | null>(
     null,
   );
+
+  const [recorded, setRecorded] = useState<MixCartTrack[] | null>(() => {
+    const stored = readStored(RECORDED_KEY);
+    return stored.length ? stored : null;
+  });
+
+  useEffect(() => {
+    try {
+      if (recorded) window.localStorage.setItem(RECORDED_KEY, JSON.stringify(recorded));
+      else window.localStorage.removeItem(RECORDED_KEY);
+    } catch {
+      // Only the way back is lost.
+    }
+  }, [recorded]);
+
+  const finishRecording = useCallback((ids: string[]) => {
+    setTracks((current) => {
+      const same = current.length === ids.length && current.every((track) => ids.includes(track.itemId));
+      if (!same || !current.length) return current;
+      setRecorded(current);
+      setUndoState(null);
+      return [];
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -282,6 +313,13 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       refreshArtists,
       replace: (next: MixCartTrack[], action: string) => mutate(action, () => next),
       clear: () => mutate('Cleared the cart', () => []),
+      finishRecording,
+      recorded,
+      bringBack: () => {
+        if (!recorded) return;
+        addMany(recorded);
+        setRecorded(null);
+      },
       undo: () => {
         if (!undoState) return;
         setTracks(undoState.tracks);
@@ -290,7 +328,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       canUndo: undoState != null,
       lastAction: undoState?.action ?? null,
     };
-  }, [tracks, addMany, mutate, refreshArtists, undoState]);
+  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded]);
 
   return <MixCartContext.Provider value={value}>{children}</MixCartContext.Provider>;
 }

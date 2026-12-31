@@ -33,6 +33,8 @@ interface AlbumMintModalProps {
   initialTracks?: BakeTrack[];
   /** What this set does, as the review screen told it; repeated while recording. */
   story?: string[];
+  /** Called once the recording has its link; never on failure. */
+  onBaked?: () => void;
 }
 
 type BakeTrack = {
@@ -99,6 +101,7 @@ function AlbumMintModal({
   initialTracks,
   story,
   fixedOptions,
+  onBaked,
 }: AlbumMintModalProps) {
   const [generatedUrl, setGeneratedUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -334,6 +337,7 @@ function AlbumMintModal({
       const url = `${window.location.origin}/v/${data.proxyId}`;
       setGeneratedUrl(url);
       setProxyId(data.proxyId);
+      onBaked?.();
       setExpiresAt(typeof data.expiresAt === 'string' ? data.expiresAt : null);
       setProgress({ phase: 'ready', label: 'Ready' });
       if (Array.isArray(data.tracks)) {

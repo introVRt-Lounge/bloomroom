@@ -80,7 +80,15 @@ function RecentTapesShelf() {
       });
   }, [namedOnly]);
 
-  useEffect(load, [load]);
+  // A recording that just finished empties the cart: show it here too.
+  useEffect(load, [load, cart.recorded]);
+
+  const listed = tapes.length > 0;
+  useEffect(() => {
+    if (listed && window.location.hash === '#recent-tapes') {
+      document.getElementById('recent-tapes')?.scrollIntoView();
+    }
+  }, [listed]);
 
   if (tapes.length === 0 && !namedOnly) return null;
 
@@ -142,7 +150,7 @@ function RecentTapesShelf() {
   };
 
   return (
-    <section className="mt-10 pt-8 border-t border-gray-800" aria-label="Recent tapes">
+    <section id="recent-tapes" className="mt-10 pt-8 border-t border-gray-800" aria-label="Recent tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{namedOnly ? 'Named sets' : 'Recent tapes'}</h2>
         <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
