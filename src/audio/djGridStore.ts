@@ -217,6 +217,24 @@ export function writeGrid(itemId: string, stamp: string, report: DjTrackReport):
         );
 }
 
+/**
+ * Replace the key of a librosa-keyed grid with the CNN's (#277), leaving the
+ * beats alone. The label follows the key so provenance stays true (#265).
+ * False when there is no such grid for this version of the track.
+ */
+export function setGridKey(itemId: string, stamp: string, key: string): boolean {
+    const result = openDjGridStore()
+        .prepare(
+            `UPDATE grids
+             SET musicalKey = ?, analyzedAt = ?,
+                 analyzerVersion = replace(analyzerVersion, '+librosa/', '+madmom-cnnkey/')
+             WHERE itemId = ? AND sourceStamp = ? AND ${ACCEPTED_SQL}
+               AND analyzerVersion LIKE '%+librosa/%'`,
+        )
+        .run(key, new Date().toISOString(), itemId, stamp, ...ACCEPTED_ANALYZERS);
+    return Number(result.changes) > 0;
+}
+
 /** Every track holding a grid from the current analyser. */
 export function listGridIds(): string[] {
     const rows = openDjGridStore()

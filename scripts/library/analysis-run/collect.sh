@@ -29,6 +29,15 @@ while true; do
         fi
         mv "$pending" "$pending.imported"
     done
+    # CNN keys, onto grids that are already in (#277). Seen ids are recorded as
+    # they are read, so a failed import is retried from the saved batch.
+    if [ -d "$keep/extras" ]; then
+        python3 "$here/run.py" keys --data "$keep" --seen "$state/keyed.txt" >>"$state/keys.pending" || true
+    fi
+    if [ -s "$state/keys.pending" ]; then
+        docker exec -i vrchat-jellyfin node -e "$(cat "$here/import-keys.js")" <"$state/keys.pending" \
+            | tee -a "$state/import.log" && : >"$state/keys.pending" || true
+    fi
 
     read -r ok bad gone sections extras < <(remote 'cd /data; echo "$(ls grids | grep -c "json$") $(ls grids | grep -c "err$") $(ls fetch-errors | wc -l) $(ls sections/songformer 2>/dev/null | grep -c "jams$") $(ls extras 2>/dev/null | grep -c "json$")"') || {
         hapi job update "$session" "$job" --detail "analysis VM off: 5090 released, or the host is down" >/dev/null || true

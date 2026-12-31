@@ -70,7 +70,7 @@ baker. The analysis is not ours:
 | Job | Library |
 |---|---|
 | Beats and downbeats | [madmom](https://github.com/CPJKU/madmom) `DBNDownBeatTrackingProcessor` (RNN + DBN) |
-| Key | librosa chroma against Krumhansl-Schmuckler profiles, mapped to the Camelot wheel |
+| Key | [madmom](https://github.com/CPJKU/madmom) `CNNKeyRecognitionProcessor`, mapped to the Camelot wheel |
 | Per-beat loudness | librosa `feature.rms` |
 | Time stretch | the `rubberband` filter, already in the bundled ffmpeg |
 
@@ -78,6 +78,21 @@ This replaced an in-house FFT, onset envelope, autocorrelation tempo search,
 Ellis beat tracker and Foote novelty curve (#201). The reason is concrete: that
 code read two tracks **2.1 BPM apart** as both "136 BPM", and a 1.5% tempo error
 puts the two kicks over 200 ms apart by the end of a 32-beat transition.
+
+### How often the key is right
+
+Measured on [GiantSteps Key](https://github.com/GiantSteps/giantsteps-key-dataset),
+604 electronic previews with human-corrected keys, scored with `mir_eval`
+([#277](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/277)):
+
+| Estimator | Exact key | Same, relative or neighbouring |
+|---|---|---|
+| madmom CNN (used) | 68% | 83% |
+| Essentia `bgate` | 61% | 78% |
+| Essentia `edma` | 58% | 72% |
+| librosa chroma, Krumhansl profiles (replaced) | 43% | 64% |
+
+About one key in three is still wrong. Trust your ears over the label.
 
 ### Why the grid is fitted, not measured
 
@@ -416,7 +431,7 @@ tracks wants a throwaway machine with a GPU instead, and
 | `queue.sh 1` | the VM | on one GPU after SongFormer: SCALE (`scale_run.py`), then vocal mapping for electronic genres (`vocals.py`) |
 
 Every step skips finished work, so anything can be stopped and started again.
-Grids are labelled `beat-this-dbn+librosa/1` and pass the same checks as ones
+Grids are labelled `beat-this-dbn+madmom-cnnkey/1` and pass the same checks as ones
 the app makes itself. `provision-sections.sh` builds the section models.
 
 The GPU can be taken back at any point. On the hypervisor:

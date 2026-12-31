@@ -3,7 +3,7 @@
 LAN analyser for DJ joins. Bind on a host with madmom installed, not the public proxy.
 
 Beats and downbeats come from madmom's DBNDownBeatTrackingProcessor (RNN + DBN),
-key and per-beat loudness from librosa. The bake needs a beat grid accurate to a
+key from madmom's CNNKeyRecognitionProcessor, per-beat loudness from librosa. The bake needs a beat grid accurate to a
 few milliseconds; an in-house autocorrelation search read two tracks 2.1 BPM
 apart as identical, which flams the whole transition.
 
@@ -55,17 +55,16 @@ BEATS_PER_BAR = 4
 # "madmom" (CPU) or "beat-this" (GPU). Each reports its own name, which is what
 # the grid is labelled with (#265).
 TRACKER = env("DJ_ANALYZE_TRACKER", "madmom")
-ANALYZER = {"madmom": "madmom-dbn-downbeat+librosa", "beat-this": "beat-this-dbn+librosa"}[TRACKER]
+ANALYZER = {"madmom": "madmom-dbn-downbeat+madmom-cnnkey", "beat-this": "beat-this-dbn+madmom-cnnkey"}[TRACKER]
 
 # Seconds of a file's audio that may fail to decode before beat times are wrong.
 MAX_LOST_SEC = 5
 
-# Krumhansl-Schmuckler profiles, the standard key templates.
-MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
-PITCHES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+# The key model names flats; stored keys use sharps.
+SHARPS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
 
 _processors = None
+_key_processor = None
 
 
 def processors():
@@ -107,14 +106,19 @@ def track_beats(path: Path, y: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndar
     return beats, np.asarray(positions)
 
 
-def estimate_key(y: np.ndarray, sr: int) -> str:
-    chroma = librosa.feature.chroma_stft(y=y, sr=sr).mean(axis=1)
-    best = max(
-        (float(np.corrcoef(np.roll(chroma, -shift), profile)[0, 1]), f"{PITCHES[shift]} {name}")
-        for shift in range(12)
-        for profile, name in ((MAJOR, "major"), (MINOR, "minor"))
-    )
-    return best[1]
+def estimate_key(path: Path) -> str:
+    """madmom's CNN key classifier (Korzeniowski & Widmer 2018), e.g. "F# minor".
+
+    Right on 68% of GiantSteps Key against 43% for the chroma template it
+    replaced (#277).
+    """
+    global _key_processor
+    from madmom.features.key import CNNKeyRecognitionProcessor, key_prediction_to_label
+
+    if _key_processor is None:
+        _key_processor = CNNKeyRecognitionProcessor()
+    tonic, mode = key_prediction_to_label(_key_processor(str(path))).split()
+    return f"{SHARPS.get(tonic, tonic)} {mode}"
 
 
 def decode(path: Path, sr: int) -> np.ndarray:
@@ -177,7 +181,7 @@ def analyse(path: Path) -> dict:
         # Reported for reference only; a 10 ms grid makes the median too coarse
         # to tell two close tempos apart, so callers fit the beat times instead.
         "medianBpm": round(60.0 / float(np.median(np.diff(beats))), 3) if len(beats) > 1 else None,
-        "key": estimate_key(y, sr),
+        "key": estimate_key(path),
         "beatLoudness": [round(float(v / reference), 4) for v in per_beat],
         "durationSec": round(len(y) / sr, 3),
         "analyzer": ANALYZER,
@@ -187,8 +191,8 @@ def analyse(path: Path) -> dict:
 def cached_analyse(data: bytes, suffix: str) -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()[:32]
-    # The suffix retires results cached before damaged audio was refused.
-    cache_file = CACHE / f"{digest}-checked-{TRACKER}.json"
+    # Named for the analyser, so a result from an older one is not served again.
+    cache_file = CACHE / f"{digest}-{ANALYZER}.json"
     if cache_file.exists():
         payload = json.loads(cache_file.read_text())
         payload["cached"] = True

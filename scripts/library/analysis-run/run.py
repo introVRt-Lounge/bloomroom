@@ -40,7 +40,11 @@ ELECTRONIC = re.compile(
     r"|disco|^garage$|uk garage|2-step|downtempo|trip hop|synth|idm|leftfield|dubstep|gabber|happy hardcore"
     r"|hardstyle|uk hardcore|rave$|acid(?! rock| jazz)|hi.?nrg|eurobeat|chill.?(out|wave)|ebm|ambient"
 )
-ACCEPTED = ("madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1")
+ACCEPTED = tuple(
+    f"{tracker}+{key}/1"
+    for tracker in ("madmom-dbn-downbeat", "beat-this-dbn")
+    for key in ("madmom-cnnkey", "librosa")
+)
 FETCHERS = 2
 # How old the go-ahead from thermal-gate.sh may be.
 GATE_FRESH_SEC = 90
@@ -276,6 +280,30 @@ def pending(args):
     ))
 
 
+def keys(args):
+    """CNN keys from extras/, for tracks whose grid can already be in the app."""
+    data = Path(args.data)
+    seen_path = Path(args.seen)
+    seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
+    rows = {r["itemId"]: r for r in read_manifest(data / "manifest.jsonl")}
+    new = []
+    for path in sorted(data.glob("extras/*.json")):
+        item = path.stem
+        row = rows.get(item)
+        if item in seen or not row or (row["needsGrid"] and not (data / "grids" / path.name).exists()):
+            continue
+        record = json.loads(path.read_text())
+        found = record.get("madmomKey")
+        if not found:
+            continue
+        line = {"itemId": item, "runtimeTicks": record["runtimeTicks"], "key": found["key"]}
+        sys.stdout.write(json.dumps(line) + "\n")
+        new.append(item)
+    if new:
+        with open(seen_path, "a") as handle:
+            handle.write("".join(f"{item}\n" for item in new))
+
+
 def export(args):
     seen_path = Path(args.seen)
     seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
@@ -308,11 +336,12 @@ def main():
     p = commands.add_parser("pending")
     p.add_argument("--manifest", required=True)
     p.add_argument("--data", required=True)
-    p = commands.add_parser("export")
-    p.add_argument("--data", required=True)
-    p.add_argument("--seen", required=True)
+    for name in ("export", "keys"):
+        p = commands.add_parser(name)
+        p.add_argument("--data", required=True)
+        p.add_argument("--seen", required=True)
     args = parser.parse_args()
-    {"manifest": manifest, "fetch": fetch, "grids": grids, "pending": pending, "export": export}[args.command](args)
+    {"manifest": manifest, "fetch": fetch, "grids": grids, "pending": pending, "export": export, "keys": keys}[args.command](args)
 
 
 if __name__ == "__main__":

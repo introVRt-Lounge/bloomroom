@@ -34,7 +34,14 @@ export const FIT_SPAN_BEATS = 96;
  * labelled with the one that made it, and the label is written into files as
  * provenance, so it has to be the analyser's own word and not ours (#265).
  */
-export const ACCEPTED_ANALYZERS = ["madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1"];
+export const ACCEPTED_ANALYZERS = [
+    "madmom-dbn-downbeat+madmom-cnnkey/1",
+    "beat-this-dbn+madmom-cnnkey/1",
+    // Same beat grids with the weaker librosa key (#277): still served, and
+    // replaced key by key.
+    "madmom-dbn-downbeat+librosa/1",
+    "beat-this-dbn+librosa/1",
+];
 
 export type DjTrackReport = {
     /** Which analyser made this, as one of ACCEPTED_ANALYZERS. */
@@ -310,7 +317,7 @@ export function parseDjReport(payload: unknown): DjTrackReport | null {
     if (beats.some((value) => !Number.isFinite(value))) return null;
     // An analyser nobody has vetted is refused rather than stored under a
     // name it did not give.
-    const analyzerVersion = typeof row.analyzer === "string" ? `${row.analyzer}/1` : ACCEPTED_ANALYZERS[0];
+    const analyzerVersion = typeof row.analyzer === "string" ? `${row.analyzer}/1` : "madmom-dbn-downbeat+librosa/1";
     if (!ACCEPTED_ANALYZERS.includes(analyzerVersion)) return null;
     return {
         analyzerVersion,
