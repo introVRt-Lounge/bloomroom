@@ -4,7 +4,10 @@ SCALE sections for every fetched track (#263), kept beside SongFormer's records
 for comparison; bakes do not read them. SCALE's own pipeline runs over batches
 of audio. One process; skips what is done, down to the track's features.
 
-    scale_run.py manifest.jsonl --data /data [--batch 100] [--limit N]
+    scale_run.py manifest.jsonl --data /data [--batch 100] [--limit N] [--reverse]
+
+A second card can run --reverse: it works from the end of the manifest, with its
+own work directory, and the two meet in the middle.
 
 Non-commercial use only: MuQ's weights are CC BY-NC 4.0.
 """
@@ -25,6 +28,11 @@ from sections import fetching, load_songformer_script
 SCALE = Path("/data/scale")
 MUQ = "/data/hf/hub/models--OpenMuQ--MuQ-large-msd-iter/snapshots/0562a57814f6f8bbd9fdea0a25921a2fce1a841a"
 
+CAPPED = (
+    "import runpy, sys, torch; torch.cuda.set_per_process_memory_fraction(float(sys.argv[1])); "
+    "sys.argv = sys.argv[2:]; runpy.run_module(sys.argv[0], run_name='__main__', alter_sys=True)"
+)
+
 
 def infer(data, items, work):
     """Run SCALE over these ids; returns {id: predicted rows}.
@@ -43,6 +51,9 @@ def infer(data, items, work):
     env = dict(os.environ, PATH=f"/usr/local/cuda-12.8/bin:{os.environ['PATH']}",
                PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
     python = "/data/venv-scale/bin/python"
+    # A share of the card, when another model is using the rest of it.
+    share = os.environ.get("SCALE_GPU_SHARE")
+    run = ["-c", CAPPED, share] if share else ["-m"]
     manifest, features = str(work / "manifest.jsonl"), work / "features"
     steps = [
         ["scale.manifest", "scp", "--input", str(work / "audio.scp"), "--dataset", "inference", "--output", manifest],
@@ -55,7 +66,7 @@ def infer(data, items, work):
          "--txt-output-dir", str(work / "out" / "est_txt"), "--save-logits"],
     ]
     for step in steps:
-        if subprocess.run([python, "-m", *step], cwd=SCALE, env=env).returncode:
+        if subprocess.run([python, *run, *step], cwd=SCALE, env=env).returncode:
             break
     found = {}
     for path in (work / "out" / "predictions").glob("*.json"):
@@ -80,13 +91,17 @@ def main():
     parser.add_argument("--data", required=True)
     parser.add_argument("--batch", type=int, default=100)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
 
     data = Path(args.data)
-    out, work = data / "sections" / "scale", data / "scale-work"
+    out, work = data / "sections" / "scale", data / ("scale-work-reverse" if args.reverse else "scale-work")
     out.mkdir(parents=True, exist_ok=True)
     with open(args.manifest, encoding="utf-8") as handle:
         rows = {row["itemId"]: row for row in map(json.loads, handle)}
+
+    if args.reverse:
+        rows = dict(reversed(rows.items()))
 
     import jams
 
