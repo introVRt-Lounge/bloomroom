@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""
+Where the vocals are, for electronic-leaning tracks (#263): Demucs separates the
+vocal stem, and only its level is kept, so joins can avoid vocal over vocal.
+
+    vocals.py manifest.jsonl --data /data
+
+One NumPy float16 array per track, rows of (vocal RMS, mix RMS), 10 per second.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+
+from sections import fetching
+
+RATE = 44100
+HOP = RATE // 10
+
+
+def levels(stereo):
+    frames = stereo.shape[1] // HOP
+    cut = stereo[:, : frames * HOP].reshape(stereo.shape[0], frames, HOP)
+    return cut.pow(2).mean(dim=(0, 2)).sqrt()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("manifest")
+    parser.add_argument("--data", required=True)
+    args = parser.parse_args()
+
+    import torch
+    from demucs.apply import apply_model
+    from demucs.pretrained import get_model
+
+    data = Path(args.data)
+    out = data / "vocals" / "htdemucs"
+    out.mkdir(parents=True, exist_ok=True)
+    with open(args.manifest, encoding="utf-8") as handle:
+        rows = [row for row in map(json.loads, handle) if row["rank"] == 0]
+    model = get_model("htdemucs").cuda().eval()
+    vocal = model.sources.index("vocals")
+
+    while True:
+        waiting, worked = False, False
+        for row in rows:
+            item = row["itemId"]
+            result, error = out / f"{item}.npy", out / f"{item}.err"
+            if result.exists() or error.exists() or (data / "fetch-errors" / item).exists():
+                continue
+            if (data / "grids" / f"{item}.err").exists():
+                continue
+            if not (data / "audio" / item).exists():
+                waiting = True
+                continue
+            try:
+                raw = subprocess.run(
+                    ["ffmpeg", "-v", "quiet", "-i", str(data / "audio" / item), "-map", "0:a:0",
+                     "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
+                    capture_output=True,
+                ).stdout
+                mix = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).copy()).reshape(-1, 2).T
+                mean, std = mix.mean(), mix.std() + 1e-8
+                with torch.no_grad():
+                    stems = apply_model(model, ((mix - mean) / std)[None].cuda(), split=True, overlap=0.1)[0]
+                stem = stems[vocal].cpu() * std + mean
+                part = out / f"{item}.part.npy"
+                np.save(part, torch.stack([levels(stem), levels(mix)], dim=1).numpy().astype(np.float16))
+                os.replace(part, result)
+            except torch.cuda.OutOfMemoryError:
+                torch.cuda.empty_cache()
+                time.sleep(30)  # another job's spike: this track comes round again
+            except Exception as exc:  # one bad file must not end a long run
+                error.write_text(f"{type(exc).__name__}: {exc}")
+            worked = True
+        if not worked:
+            if not waiting or not fetching():
+                return
+            time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()

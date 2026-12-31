@@ -26,9 +26,12 @@ fi
 ./start-fetch.sh
 # Two cards: beat grids on the first, SongFormer on the second. One: both share it.
 if [ "$(nvidia-smi -L | wc -l)" -ge 2 ]; then
+    gpu=1
     ./start-grids.sh 8
-    ./start-sections.sh 1 6
 else
+    gpu=0
     ./start-grids.sh 3
-    ./start-sections.sh 0 6
 fi
+./start-sections.sh $gpu 6
+pkill -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|[s]cale[.]' || true
+nohup ./queue.sh $gpu >>/data/logs/queue.log 2>&1 &
