@@ -2,11 +2,12 @@
 import "./style.css";
 import { signIn } from "./discord";
 import { mixView, type MixView } from "./mix";
+import { mountShelf, type ShelfTape, type ShelfView } from "./shelf";
 import { visuals } from "./visuals";
 import { projectPositionSec, type WatchPlayState } from "../../src/watchTogether/playState";
 
 type Track = { name: string | null; artist: string | null; startMs: number; by?: string };
-type Tape = { id: string; title: string; tracks: Track[]; totalMs: number | null };
+type Tape = Omit<ShelfTape, "tracks"> & { tracks: Track[]; totalMs: number | null };
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = el("status");
@@ -30,13 +31,19 @@ let serverOffsetMs = 0;
 let dragging = false;
 let joined = false;
 
-const tabs = el("tabs");
-const tapeTab = el<HTMLButtonElement>("tab-tape");
-const mixTab = el<HTMLButtonElement>("tab-mix");
+const shelfViewEl = el("shelf-view");
 const tapeViewEl = el("tape-view");
 const mixViewEl = el("mix-view");
-const sourceButton = el<HTMLButtonElement>("source");
-let source: MixView["source"] = "named";
+type View = "shelf" | "player" | "new";
+let view: View = "shelf";
+let tapes: ShelfTape[] | null = null;
+let shelfRev = -1;
+let serverAllows = true;
+let room: MixView | null = null;
+let listeners = 0;
+let notice = "";
+/** The tape this person asked for, until the room has it. */
+let wanted = "";
 
 const time = (sec: number) => {
     const s = Math.max(0, Math.floor(sec));
@@ -68,24 +75,59 @@ const pictures = visuals({
     },
 });
 
-function showTab(which: "tape" | "mix") {
-    tapeViewEl.hidden = which !== "tape";
-    mixViewEl.hidden = which !== "mix";
-    tapeTab.setAttribute("aria-pressed", String(which === "tape"));
-    mixTab.setAttribute("aria-pressed", String(which === "mix"));
-}
-tapeTab.onclick = () => showTab("tape");
-mixTab.onclick = () => showTab("mix");
-sourceButton.onclick = () => command({ type: "listen", source: source === "mix" ? "named" : "mix" });
+/** Sound is coming out: picked, running, and not at its end. */
+const playing = () => Boolean(tape && state && !state.paused && (tape.totalMs === null || target() * 1000 < tape.totalMs));
 
-function showMix(next: MixView) {
-    tabs.hidden = false;
-    // The room has just been handed a new tape: show it.
-    if (next.source === "mix" && source !== "mix") showTab("tape");
-    source = next.source;
-    sourceButton.hidden = !next.recorded;
-    sourceButton.textContent = source === "mix" ? "Play the shared tape instead" : "Play the tape from your mix";
-    mix.show(next);
+const renderShelf = mountShelf(shelfViewEl, {
+    play: (id) => {
+        // This tap is what lets the browser start the sound.
+        joined = true;
+        wanted = id;
+        notice = "";
+        command({ type: "tape", tapeId: id });
+        void pictures.begin();
+    },
+    make: () => show("new"),
+    open: () => show("player"),
+});
+
+let drawnPlaying = false;
+function drawShelf() {
+    drawnPlaying = playing();
+    const shelf: ShelfView = {
+        tapes,
+        picked: tape && { id: tape.id, title: tape.title, playing: drawnPlaying },
+        canChange: serverAllows || !drawnPlaying,
+        host: room?.host ?? null,
+        building: room ? room.tracks.length : null,
+        notice,
+    };
+    renderShelf(shelf);
+    const here = `${listeners} here${room?.host ? ` · ${room.host} is host` : ""}`;
+    status.textContent =
+        view === "player" && tape
+            ? `${tape.title} · ${listeners === 1 ? "1 listener" : `${listeners} listeners`}`
+            : `${here}${drawnPlaying ? "" : " · nothing playing"}`;
+}
+
+function show(next: View) {
+    view = next;
+    shelfViewEl.hidden = view !== "shelf";
+    tapeViewEl.hidden = view !== "player";
+    mixViewEl.hidden = view !== "new";
+    if (view === "shelf") void readShelf();
+    drawShelf();
+}
+el("back-tape").onclick = el("back-mix").onclick = () => {
+    notice = "";
+    show("shelf");
+};
+
+async function readShelf() {
+    const res = await fetch(`/api/tapes/${session}`).catch(() => null);
+    if (!res?.ok) return;
+    tapes = (await res.json()).tapes;
+    drawShelf();
 }
 
 function follow() {
@@ -104,6 +146,7 @@ function follow() {
         if (video.paused) video.play().catch(() => (joinButton.hidden = false));
     }
     draw();
+    if (playing() !== drawnPlaying) drawShelf();
 }
 
 function draw() {
@@ -161,17 +204,33 @@ function connect() {
             const half = (Date.now() - message.t0) / 2;
             serverOffsetMs = message.serverNowMs + half - Date.now();
         } else if (message.type === "room") {
+            const before = tape?.id;
+            const recording = Boolean(room?.recording);
+            const first = state === null;
             state = message.state;
             showTape(message.tape);
-            if (message.mix) showMix(message.mix);
-            const count = message.listeners === 1 ? "1 listener" : `${message.listeners} listeners`;
-            status.textContent = tape
-                ? `${tape.title} · ${count}`
-                : message.mix
-                  ? `No tape yet. Build one under Your mix · ${count}`
-                  : "No tape is up right now. Ask your host to record one.";
+            serverAllows = message.canChange;
+            listeners = message.listeners;
+            if (message.mix) {
+                room = message.mix;
+                mix.show(message.mix);
+            }
+            if (message.shelfRev !== shelfRev) {
+                shelfRev = message.shelfRev;
+                void readShelf();
+            }
+            if (wanted && tape?.id === wanted) {
+                wanted = "";
+                show("player");
+            } else if (recording && !message.mix?.recording) show("shelf");
+            else if (!first && tape && tape.id !== before && view !== "new") show("player");
+            else if (!tape && view === "player") show("shelf");
+            else drawShelf();
         } else if (message.type === "notice") {
+            wanted = "";
+            notice = message.text;
             mix.notice(message.text);
+            drawShelf();
         }
         follow();
     };
@@ -185,7 +244,9 @@ function connect() {
 async function start() {
     try {
         session = await signIn();
+        shelfRev = -1;
         tape = null;
+        state = null;
         connect();
     } catch (error) {
         status.textContent = error instanceof Error ? error.message : "Could not sign in.";

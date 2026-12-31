@@ -28,6 +28,8 @@ export default defineConfig({
     root: "client/activity",
     base: "./",
     plugins: [visualPresets()],
+    esbuild: { jsx: "automatic" },
+    resolve: { alias: { "@heroui/react": fileURLToPath(new URL("./client/activity/popover.tsx", import.meta.url)) } },
     build: {
         target: "es2022",
         outDir: "../../dist/activity",

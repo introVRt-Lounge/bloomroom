@@ -83,6 +83,10 @@ export type ActivityTape = {
     /** `by` is who added it, on a tape recorded from the shared mix. */
     tracks: Array<{ name: string | null; artist: string | null; startMs: number; by?: string }>;
     totalMs: number | null;
+    /** What the cassette's label is written from. */
+    name?: string | null;
+    label?: string;
+    crossfaded?: boolean;
     recordedAt?: string;
     expiresAt?: string | null;
 };
@@ -415,6 +419,9 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         tape && {
             id: tape.id,
             title: tape.title,
+            name: tape.name,
+            label: tape.label,
+            crossfaded: tape.crossfaded,
             tracks: tape.tracks,
             totalMs: tape.totalMs,
             recordedAt: tape.recordedAt,

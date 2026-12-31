@@ -1,19 +1,19 @@
 # Discord Activity (prototype)
 
-Play one recorded tape together inside Discord: everyone in the Activity hears
-the same moment, and anyone can play, pause, seek or jump to a track.
+Play recorded tapes together inside Discord: everyone in the Activity hears the
+same moment, and anyone can play, pause, seek or jump to a track.
 
 Built on the [Embedded App SDK](https://docs.discord.com/developers/activities/overview),
 following Discord's starter sample for sign-in.
 
-## Your mix
+## Making a new tape
 
-Under **Your mix**, everyone in the Activity builds one mix together: search the
+Under **Make a new tape**, everyone in the Activity builds one together: search the
 library, preview, add and reorder tracks, hear any join and vote on it. Each
 track shows who added it. You can remove your own tracks and the host can remove
 any. A song appears once, whichever version.
 
-The host records it, and it plays in the Activity for everyone. Set
+The host records it, and it goes on the shelf for everyone. Set
 `DISCORD_ACTIVITY_HOST_ROLE` to the server roles that may host, as names or ids
 separated by commas. Without it nobody can record. The host is whoever with such
 a role has been there longest; a host who drops out keeps the seat for a minute.
@@ -48,11 +48,22 @@ MilkDrop visuals play over a tape, drawn on each listener's own device by
 - They draw at 640x360, 30 frames a second. Nothing is downloaded while they are off.
 - No `eval` is needed: preset equations compile to WebAssembly.
 
-## Choosing the tape
+## The shelf
 
-In the tape history, name a tape `discord` (or whatever `DISCORD_ACTIVITY_TAPE`
-says). The newest live tape with that name is the one on offer. It stays up as
-long as its link does; after that, record it again.
+The Activity opens on a shelf of tapes. It holds the tapes recorded in the
+Activity and those shared with **Share in Discord** in the web app's tape
+history, and nothing else from that history. Each shows its name, tracks, date
+and time left; no links or file paths are sent.
+
+While nothing is playing, anyone can put a tape on. While one plays, only the
+host can change it, or anyone if there is no host.
+
+A tape leaves the shelf when its link expires, and returns if it is extended or
+recorded again with the same tracks and settings. **Stop sharing**, or turning
+its link off, takes it away.
+
+On first start after upgrading, the newest live tape named `discord` (or
+`DISCORD_ACTIVITY_TAPE`) is put on the shelf.
 
 ## What is reachable
 
@@ -66,10 +77,11 @@ routes.
 | `GET /presets/*` | anyone | visual presets |
 | `GET /api/config` | anyone | the Discord client id |
 | `POST /api/session` | anyone, answers members only | sign in with a Discord OAuth code |
+| `GET /api/tapes/<session>` | signed in | the tapes on the shelf |
 | `GET /api/mix/<session>/search?q=` | signed in | music tracks: title, artist, tempo, length, item id |
 | `GET /media/<session>/preview/<item>` | signed in | 30 seconds of a track, passed through the server |
 | `GET /media/<session>/join/<number>?rev=` | signed in | one join of the current mix |
-| `GET /media/<session>/<tape>` | signed in | the tape |
+| `GET /media/<session>/<tape>` | signed in | a tape on the shelf |
 | `WS /ws/<session>` | signed in | the shared play position and the shared mix |
 
 A sign-in also reads the name the server shows for you, held in memory to label

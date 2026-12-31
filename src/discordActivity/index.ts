@@ -32,6 +32,9 @@ export function shelfTapes(tapeName: string): ActivityTape[] {
         shelf.push({
             id: entry.id,
             title: entry.name || entry.label,
+            name: entry.name ?? null,
+            label: entry.label,
+            crossfaded: entry.crossfadeMs > 0,
             filePath,
             tracks: rows.map(({ itemId, name, artist, startMs }) => ({
                 name,

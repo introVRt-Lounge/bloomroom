@@ -16,10 +16,8 @@ export type MixView = {
     }>;
     joins: Array<{ label: string; weak: boolean; up: number; down: number; mine: number }>;
     recording: { percent: number; label: string } | null;
-    recorded: boolean;
     /** Track ids whose file the server found to be gone. */
     missing: string[];
-    source: "named" | "mix";
 };
 
 type Found = { itemId: string; name: string | null; artist: string | null; bpm: number | null };
@@ -167,7 +165,7 @@ export function mixView(options: Options) {
 
         const minutes = Math.round(current.totalMs / 60_000);
         const count = current.tracks.length === 1 ? "1 track" : `${current.tracks.length} tracks`;
-        heading.textContent = `Your mix · ${count}${minutes ? ` · ${minutes} min` : ""}`;
+        heading.textContent = `New tape · ${count}${minutes ? ` · ${minutes} min` : ""}`;
 
         order.replaceChildren();
         if (!current.tracks.length) {
@@ -233,7 +231,7 @@ export function mixView(options: Options) {
         } else if (current.youHost) {
             const record = button("Record the tape", "Record the tape", () => options.send({ type: "record" }), "");
             record.disabled = current.tracks.length < 2 || current.tracks.some((t) => current.missing.includes(t.itemId));
-            foot.append(record, make("p", "muted", "Everyone here can play it when it is ready."));
+            foot.append(record, make("p", "muted", "It goes on the shelf for everyone here."));
         } else {
             foot.append(
                 make(
