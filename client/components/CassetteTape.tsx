@@ -4,7 +4,9 @@
  * It only draws; every action lives outside it, on ordinary buttons.
  */
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Popover, PopoverContent, PopoverTrigger } from '@heroui/react';
+import fitty from 'fitty';
 import '@fontsource/caveat/500.css';
 import '@fontsource/caveat/700.css';
 
@@ -50,6 +52,51 @@ function Mark() {
   );
 }
 
+/**
+ * A label is one line: a long name is written smaller, as on a real tape, down
+ * to a readable floor. Past that it is cut, and a button shows the whole of it.
+ */
+function LabelName({ text, blank }: { text: string; blank: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    const check = () => setCut(element.scrollWidth > element.clientWidth + 1);
+    element.addEventListener('fit', check);
+    const fitted = fitty(element, { minSize: 17, maxSize: 30, multiLine: false });
+    // The hand-written face is wider or narrower than its stand-in.
+    void document.fonts.load('700 24px Caveat', text).then(() => fitted.fit());
+    return () => {
+      element.removeEventListener('fit', check);
+      fitted.unsubscribe();
+    };
+  }, [text]);
+
+  return (
+    <>
+      <span className="cassette-name-box">
+        <span ref={ref} className={blank ? 'cassette-name cassette-name-blank' : 'cassette-name'}>
+          {text}
+        </span>
+      </span>
+      {cut && (
+        <Popover placement="bottom">
+          <PopoverTrigger>
+            <button type="button" className="cassette-more" aria-label="Show full name">
+              more
+            </button>
+          </PopoverTrigger>
+          <PopoverContent>
+            <p className="max-w-xs break-words py-1 text-sm">{text}</p>
+          </PopoverContent>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 function Reel({ x, wound }: { x: number; wound: number }) {
   return (
     <g transform={`translate(${x} 20)`}>
@@ -73,7 +120,7 @@ function CassetteTape({ id, name, label, trackCount, date, life, state, visuals,
       <div className="cassette-paper">
         <div className="cassette-title">
           <Mark />
-          <span className={name ? 'cassette-name' : 'cassette-name cassette-name-blank'}>{name || label}</span>
+          <LabelName text={name || label} blank={!name} />
         </div>
         <p className="cassette-sub">{name ? label : 'Unnamed tape'}</p>
 

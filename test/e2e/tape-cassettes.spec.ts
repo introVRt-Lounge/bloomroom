@@ -27,8 +27,9 @@ const TAPES = [
     tape("bad", { status: "failed", error: "the baker fell over", proxyId: null, expiresAt: null }),
 ];
 
-async function open(page: Page, tapes = TAPES) {
+async function open(page: Page, tapes = TAPES, showDead = true) {
     await installStubs(page);
+    if (showDead) await page.addInitScript(() => window.localStorage.setItem("listen.showDeadTapes.v1", "yes"));
     await page.route("**/listen/ledger/recent**", (route) => route.fulfill({ json: { tapes } }));
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
     return page.getByRole("region", { name: "Recent tapes" });
@@ -56,6 +57,7 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     await expect(items.nth(1).getByRole("button", { name: "Name this set" })).toBeVisible();
     await expect(items.nth(2)).toContainText("Link killed");
     await expect(items.nth(3)).toContainText("Expired");
+    await items.nth(4).locator("summary").press("Enter");
     await expect(items.nth(4)).toContainText("the baker fell over");
     await items.nth(2).locator("summary").press("Enter");
     await expect(items.nth(2)).toContainText("the file is missing");
@@ -63,15 +65,50 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     await expect(items.nth(1).getByLabel("Set name")).toBeFocused();
 });
 
-for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
-    test(`fits a ${device} with many tapes`, async ({ page }) => {
+test("hides dead tapes until asked, in both views, and remembers", async ({ page }) => {
+    const shelf = await open(page, TAPES, false);
+    await expect(shelf.locator(".cassette")).toHaveCount(2);
+    await shelf.getByRole("button", { name: "List", exact: true }).click();
+    await expect(shelf).not.toContainText("sleep");
+    await shelf.getByRole("button", { name: "Show dead tapes (3)" }).press("Enter");
+    await expect(shelf).toContainText("sleep");
+    await page.reload();
+    await expect(shelf).toContainText("sleep");
+    await shelf.getByRole("button", { name: "Hide dead tapes (3)" }).click();
+    await expect(shelf).not.toContainText("sleep");
+    await shelf.getByRole("button", { name: "Show named sets" }).click();
+    await expect(shelf).toContainText("sleep");
+});
+
+for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }], ["narrow", { width: 320, height: 640 }]] as const) {
+    test(`every cassette is the same size on a ${device} screen`, async ({ page }) => {
         await page.setViewportSize(size);
         const many = Array.from({ length: 20 }, (_, i) => ({ ...TAPES[i % TAPES.length], id: `${i}-${TAPES[i % TAPES.length].id}` }));
         const shelf = await open(page, many);
         await expect(shelf.locator(".cassette")).toHaveCount(20);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
         await expect.poll(() => page.evaluate(() => document.fonts.check("700 24px Caveat", "afterparty"))).toBe(true);
+        const sizes = await shelf.locator(".cassette").evaluateAll((all) =>
+            all.map((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`),
+        );
+        expect([...new Set(sizes)]).toHaveLength(1);
+        // Nothing on a label is clipped out of the meta line.
+        expect(await shelf.locator(".cassette-meta").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+        await shelf.locator("li", { hasText: "Link killed" }).first().getByRole("button", { name: "Show full name" }).press("Enter");
+        await expect(page.getByRole("dialog")).toContainText("the second half");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await page.screenshot({ path: `test-results/shots/${device}-all.png` });
+    });
+
+    test(`default view on a ${device} screen`, async ({ page }) => {
+        await page.setViewportSize(size);
+        const live = [TAPES[0], TAPES[1], tape("long", { name: "Friday pool party warm-up, second half" }), tape("longer", { name: "a very long name for last Friday at the pool, the second half" })];
+        const shelf = await open(page, [...live, ...TAPES.slice(2)], false);
+        await expect(shelf.locator(".cassette")).toHaveCount(4);
+        await expect.poll(() => page.evaluate(() => document.fonts.check("700 24px Caveat", "afterparty"))).toBe(true);
         await page.screenshot({ path: `test-results/shots/${device}.png` });
-        await page.screenshot({ path: `test-results/shots/${device}-full.png`, fullPage: true });
+        await shelf.getByRole("button", { name: /Show dead tapes/ }).click();
+        await page.screenshot({ path: `test-results/shots/${device}-dead-shown-full.png`, fullPage: true });
     });
 }

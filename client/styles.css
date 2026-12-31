@@ -392,22 +392,21 @@ html.theme-lounge .aspect-\[2\/3\] {
     linear-gradient(#6eb8ff, #6eb8ff) 100% 0 / 50% 0.3rem no-repeat,
     #f4f1e4;
 }
-.cassette-title { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.cassette-title { display: flex; align-items: center; gap: 0.5rem; min-width: 0; height: 2.5rem; }
 .cassette-mark { width: 1.75rem; flex: none; }
+.cassette-name-box { min-width: 0; flex: 1; border-bottom: 1px solid #9db8ad; }
 .cassette-name {
-  min-width: 0;
-  flex: 1;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  max-width: 100%;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  padding: 0 0.15em;
   font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
-  font-size: clamp(1.25rem, 8cqi, 1.9rem);
   font-weight: 700;
-  line-height: 1.1;
-  border-bottom: 1px solid #9db8ad;
+  line-height: 1.25;
 }
+.cassette-more { flex: none; font-size: 0.7rem; text-decoration: underline; cursor: pointer; }
 .cassette-name-blank { color: #4d665e; font-weight: 500; }
 .cassette-sub {
   overflow: hidden;
@@ -422,14 +421,16 @@ html.theme-lounge .aspect-\[2\/3\] {
 .cassette-hub { transform-box: fill-box; transform-origin: center; }
 .cassette-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  column-gap: 0.75rem;
-  font-size: 0.8rem;
+  column-gap: min(0.75rem, 2.5cqi);
+  height: 1.25rem;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: min(0.8rem, 3.8cqi);
   font-weight: 600;
 }
-.cassette-chip { border: 1px solid #1f7a5c; border-radius: 999px; padding: 0 0.45rem; font-size: 0.7rem; }
+.cassette-chip { border: 1px solid #1f7a5c; border-radius: 999px; padding: 0 0.45rem; font-size: 0.9em; }
 
 .cassette-foot {
   display: flex;
@@ -451,7 +452,9 @@ html.theme-lounge .aspect-\[2\/3\] {
 }
 .cassette-life {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: center;
   font-size: 0.8rem;
   font-weight: 600;
@@ -464,7 +467,6 @@ html.theme-lounge .aspect-\[2\/3\] {
   margin-right: 0.4rem;
   border-radius: 999px;
   background: #5eeab0;
-  box-shadow: 0 0 6px #5eeab0;
 }
 .cassette-stamp {
   position: absolute;
