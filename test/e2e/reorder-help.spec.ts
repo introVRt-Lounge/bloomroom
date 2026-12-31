@@ -11,7 +11,7 @@ async function open(page: Page) {
     await page.route("**/listen/cart/plan", (route) => {
         const { trackIds, reorder } = route.request().postDataJSON() as { trackIds: string[]; reorder: boolean };
         const ids = reorder ? BEST : trackIds;
-        const good = (x: string, y: string) => BEST.indexOf(y) - BEST.indexOf(x) === 1;
+        const good = (x: string, y: string) => x === "d" || y === "d" || BEST.indexOf(y) - BEST.indexOf(x) === 1;
         route.fulfill({
             json: {
                 totalMs: 500_000,
@@ -110,11 +110,16 @@ test("adds a bridge song only on confirm, and takes it out again", async ({ page
     );
     await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
     await page.getByRole("button", { name: "Move it anyway" }).click();
-    await page.getByRole("button", { name: "Add a bridge song" }).click();
+    await page.setViewportSize({ width: 1280, height: 960 });
+    const find = page.getByRole("button", { name: "Add a bridge song" });
+    await find.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: "test-results/bridge-before.png" });
+    await find.click();
     const ask = page.getByRole("alertdialog", { name: "Check this move" });
     await expect(ask).toContainText("Add “Harbour - Night Ferry” between Sunrise and Emerald.");
     expect(await order(page)).toHaveLength(3);
-    await page.screenshot({ path: "test-results/bridge.png" });
+    await expect(ask).toContainText("After: 3 smooth, 0 risky.");
+    await page.screenshot({ path: "test-results/bridge-after.png" });
     await ask.getByRole("button", { name: "Add it" }).click();
     await expect.poll(async () => (await order(page)).length).toBe(4);
     await page.getByRole("button", { name: "Remove the bridge song" }).click();
