@@ -4,7 +4,8 @@
   "description": "",
   "main": "dist/index.js",
   "scripts": {
-    "test": "npx tsc && npm run typecheck:client && npx vite build && node --test test/*.test.js",
+    "lint": "eslint client",
+    "test": "npm run lint && npx tsc && npm run typecheck:client && npx vite build && node --test test/*.test.js",
     "build": "npx tsc && npm run typecheck:client && npx vite build",
     "start": "node dist/index.js",
     "start:docker": "nodemon dist/index.js",
@@ -51,10 +52,13 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^5.0.4",
     "autoprefixer": "^10.4.21",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "nodemon": "^3.1.3",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.14",
     "typescript": "^5.6.3",
+    "typescript-eslint": "^8.79.0",
     "vite": "^5.3.1"
   }
 }
