@@ -30,10 +30,13 @@ export function joinWindow(mix: DjMixPlan, index: number, contextMs = AUDITION_C
     // Output time back to source time, then never more than the track plays.
     const slice = (input: DjInput) =>
         Math.min(input.durationMs, Math.round((overlapMs + contextMs) * (input.tempoRatio || 1)));
+    // The other join's repeats are not part of this one.
+    const { head: _head, hardIn: _hardIn, ...outgoing } = out;
+    const { tail: _tail, hardOut: _hardOut, ...incoming } = into;
     const tail = slice(out);
     const inputs: DjInput[] = [
-        { ...out, startMs: out.startMs + out.durationMs - tail, durationMs: tail },
-        { ...into, durationMs: slice(into) },
+        { ...outgoing, startMs: out.startMs + out.durationMs - tail, durationMs: tail },
+        { ...incoming, durationMs: slice(into) },
     ];
     const played = inputs.map(stretchedMs);
     return {

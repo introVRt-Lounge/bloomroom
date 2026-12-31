@@ -25,6 +25,7 @@ import {
     type DjTrackReport,
 } from "./djAnalyze";
 import { keyScore } from "./djSetOrder";
+import type { JoinMove } from "./djTransitions";
 import { sectionCuePoints, type TrackSections } from "./djSections";
 
 export type DjSetTrack = {
@@ -47,6 +48,8 @@ export type DjSetJoin = {
      * genuine clash is worth flagging in the log.
      */
     keysClash: boolean;
+    /** How the join is made, on a mix that keeps every track (#377). */
+    move?: JoinMove;
 };
 
 export type DjSetRow = {

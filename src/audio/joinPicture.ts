@@ -10,7 +10,16 @@
  * Types and arithmetic only: the browser imports the types.
  */
 
-import { bassGainAt, bassWindowSec, fadeInGain, stretchedMs, TAP_RATE, type DjMixPlan } from "./crossfade";
+import {
+    ECHO_DECAY,
+    bassGainAt,
+    bassWindowSec,
+    fadeInGain,
+    stretchedMs,
+    TAP_RATE,
+    type DjInput,
+    type DjMixPlan,
+} from "./crossfade";
 import type { PreviewSection, SetPreview } from "./setPreview";
 
 /** 50 points a second. */
@@ -94,6 +103,27 @@ export type JoinPicture = {
 
 type Beats = { beats: number[]; barPositions: number[] } | null;
 
+/**
+ * Where a source time is heard, in milliseconds from the track's start: once,
+ * or again in a looped bar or an echo.
+ */
+function heardAt(input: DjInput, sec: number): number[] {
+    const ratio = input.tempoRatio || 1;
+    const own = sec * 1000 - input.startMs;
+    if (own < 0 || own > input.durationMs) return [];
+    const head = input.head;
+    const lead = head ? head.sec * head.times * 1000 : 0;
+    const times = [lead + own];
+    if (head && own < head.sec * 1000) {
+        for (let n = 0; n < head.times; n += 1) times.push(n * head.sec * 1000 + own);
+    }
+    const tail = input.tail;
+    if (tail && own >= input.durationMs - tail.sec * 1000) {
+        for (let n = 1; n <= tail.times; n += 1) times.push(lead + own + n * tail.sec * 1000);
+    }
+    return times.sort((a, b) => a - b).map((ms) => ms / ratio);
+}
+
 export function joinPicture(opts: {
     /** The plan `joinWindow` made and the render played. */
     window: DjMixPlan;
@@ -122,8 +152,15 @@ export function joinPicture(opts: {
         const bass: number[] = [];
         for (let point = 0; point < waveform.length; point += 1) {
             const own = (point + 0.5) * stepMs;
-            const faded =
-                i === 0 ? fadeInGain((lengthMs - own) / overlapMs) : fadeInGain(own / overlapMs);
+            // An echo or a cut has no fader move: the echoes decay, the next track is just in.
+            const echoAt = i === 0 && input.tail?.kind === "echo" ? own - (lengthMs - overlapMs) : -1;
+            const faded = (i === 0 ? input.hardOut : input.hardIn)
+                ? echoAt < 0
+                    ? 1
+                    : ECHO_DECAY ** Math.floor(echoAt / (overlapMs / input.tail!.times))
+                : i === 0
+                  ? fadeInGain((lengthMs - own) / overlapMs)
+                  : fadeInGain(own / overlapMs);
             level.push(Math.round(faded * 1000) / 1000);
             bass.push(opts.bassSwap ? Math.round(bassGainAt(lows, own / 1000) * 1000) / 1000 : level[point]);
         }
@@ -132,11 +169,11 @@ export function joinPicture(opts: {
         const downbeatsMs: number[] = [];
         const grid = opts.reports[index + i];
         grid?.beats.forEach((sec, beat) => {
-            const own = (sec * 1000 - input.startMs) / (input.tempoRatio || 1);
-            if (own < 0 || own > lengthMs) return;
-            const at = Math.round(offsetMs + own);
-            beatsMs.push(at);
-            if (grid.barPositions[beat] === 1) downbeatsMs.push(at);
+            for (const own of heardAt(input, sec)) {
+                const at = Math.round(offsetMs + own);
+                beatsMs.push(at);
+                if (grid.barPositions[beat] === 1) downbeatsMs.push(at);
+            }
         });
 
         const sections = track.sections
@@ -169,7 +206,7 @@ export function joinPicture(opts: {
     return {
         durationMs: window.totalMs,
         overlap: { startMs: overlapStartMs, endMs: overlapStartMs + overlapMs },
-        bassSwapMs: opts.bassSwap ? overlapStartMs + Math.round(overlapMs / 2) : null,
+        bassSwapMs: opts.bassSwap && !window.inputs[1].hardIn ? overlapStartMs + Math.round(overlapMs / 2) : null,
         decks,
     };
 }

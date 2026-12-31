@@ -44,18 +44,26 @@ describe("set preview", () => {
     ];
     const preview = previewSet(inputs, dj);
 
-    it("says what is left off, and why, before recording", () => {
-        assert.deepEqual(preview.dropped.map((d) => d.itemId), ["odd"]);
-        assert.match(preview.dropped[0].reason, /tempo \(171 BPM\) is too far/);
+    it("keeps every picked track, and says how an unmatched one is joined (#377)", () => {
+        assert.deepEqual(preview.dropped, []);
+        const apart = preview.joins.filter((j) => j.technique === "echo" || j.technique === "cut");
+        assert.ok(apart.length >= 1);
+        for (const join of apart) {
+            assert.match(join.techniqueWhy, /tempos are too far apart here/);
+            assert.equal(join.bassSwap, false);
+            assert.deepEqual(join.warnings.filter((w) => /drift/.test(w)), []);
+        }
     });
 
     it("draws each track where the mix puts it, overlapping its neighbour", () => {
-        assert.equal(preview.tracks.length, 3);
+        assert.equal(preview.tracks.length, 4);
         preview.joins.forEach((join, i) => {
             assert.equal(join.startMs, preview.tracks[i + 1].startMs);
             assert.ok(join.overlapMs > 0);
-            assert.equal(join.overlapBeats, 32);
-            assert.equal(join.bassSwap, true);
+            if (join.technique === "blend") {
+                assert.equal(join.overlapBeats, 32);
+                assert.equal(join.bassSwap, true);
+            }
             assert.ok(Math.abs(preview.tracks[i].endMs - (join.startMs + join.overlapMs)) <= 5);
         });
         const played = preview.tracks.reduce((sum, t) => sum + t.runtimeMs, 0);
@@ -71,6 +79,11 @@ describe("set preview", () => {
         assert.deepEqual(again.dropped, []);
         assert.equal(again.totalMs, preview.totalMs);
         assert.deepEqual(again.joins, preview.joins);
+    });
+
+    it("does not warn of drift on a half-time pair that is locked (#377)", () => {
+        const half = previewSet([track("a", 126, "A minor"), track("b", 63, "A minor")], { ...dj, keepOrder: true });
+        assert.deepEqual(half.joins[0].warnings, []);
     });
 
     it("plays the whole tracks in cart order for straight cuts", () => {

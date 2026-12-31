@@ -8,9 +8,10 @@
 
 import { camelotCode, transposeKey } from "./camelot";
 import { shiftAfter, type JoinShift } from "./joinShifts";
-import { planDjMix, targetLufs, type DjMixPlan, type DjTrackAnalysis } from "./crossfade";
+import { planDjMix, stretchedMs, targetLufs, type DjMixPlan, type DjTrackAnalysis } from "./crossfade";
 import { arrangeSet, type ArrangeReport, type ArrangeResult } from "./djArrange";
 import { judgeJoin, type BuddyJoin, type BuddyTrack } from "./mixBuddy";
+import type { Technique } from "./djTransitions";
 import { buildMixTimeline, type MixTimeline, type TimelineDrop } from "./mixTimeline";
 
 export type PreviewInput = {
@@ -89,6 +90,9 @@ export type PreviewJoin = {
     verdict: BuddyJoin["verdict"] | "cut";
     summary: string;
     warnings: string[];
+    /** How the join is made (#377), and why; absent on a plain crossfade or cut bake. */
+    technique?: Technique;
+    techniqueWhy?: string;
     /** The listener's last word on this pair, when they gave one. */
     vote?: 1 | -1;
 };
@@ -130,7 +134,8 @@ function plainReason(reason: string): string {
 /** Null when the bake does not match tempos for this join. */
 function beatsLocked(join: Omit<PreviewJoin, "summary" | "warnings">): boolean | null {
     if (join.fromBpm == null || join.toBpm == null) return null;
-    return Math.abs(join.toBpm - join.fromBpm) < 0.5;
+    // Half and double time share a pulse, as the planner matches them.
+    return [1, 2, 0.5].some((k) => Math.abs(join.toBpm! * k - join.fromBpm!) < 0.5);
 }
 
 function summarise(
@@ -178,7 +183,8 @@ function settle(inputs: PreviewInput[], opts: PreviewOptions): ArrangeResult {
                 id: inputs[at].itemId,
                 shiftAfter: final ? shiftAfter(opts.joinShifts ?? [], inputs[at].itemId) : undefined,
             })),
-            { ...opts, keepOrder, keyShift },
+            // The cart is hand-built: every track in it is kept (#377).
+            { ...opts, keepOrder, keyShift, keepAll: true },
         );
     let result = run(inputs.map((_, i) => i), opts.keepOrder);
     while (opts.continuous) {
@@ -254,6 +260,7 @@ export function buildSet(
                       set && opts.continuous
                           ? set.joins.map((join) => (join.overlapMs > 0 ? join.overlapMs : opts.crossfadeMs))
                           : undefined,
+                  moves: set && opts.continuous ? set.joins.map((join) => join.move) : undefined,
               })
             : null;
     const dropped = arranged.dropped.map(({ index, reason }) => ({
@@ -268,7 +275,8 @@ export function buildSet(
         const input = kept[i];
         const ratio = line.tempoRatio || 1;
         const onSet = (sourceSec: number) => Math.round(line.startMs + (sourceSec * 1000 - line.cueInMs) / ratio);
-        const endMs = onSet(line.cueOutMs / 1000);
+        // Looped bars and echoes are part of how long the track is heard.
+        const endMs = plan ? line.startMs + stretchedMs(plan.inputs[i]) : onSet(line.cueOutMs / 1000);
         const sections = (input.report?.sections?.sections ?? [])
             .map((s) => ({
                 startMs: Math.max(line.startMs, onSet(s.start)),
@@ -276,7 +284,10 @@ export function buildSet(
                 label: s.label,
             }))
             .filter((s) => s.endMs > s.startMs);
-        const leaving = plan && i < kept.length - 1 ? plan.overlapsMs[i] * ratio : 0;
+        // An echo or a loop adds its own audio, so the overlap is not all taken from the track.
+        const tail = plan?.inputs[i]?.tail;
+        const leaving =
+            plan && i < kept.length - 1 ? Math.max(0, plan.overlapsMs[i] * ratio - (tail ? tail.sec * tail.times * 1000 : 0)) : 0;
         return {
             itemId: line.itemId,
             name: line.name,
@@ -314,8 +325,15 @@ export function buildSet(
             toId: to.itemId,
             startMs: join.startMs,
             overlapMs: join.overlapMs,
-            overlapBeats: bpm && join.overlapMs ? Math.round((join.overlapMs * bpm) / 60_000) : null,
-            bassSwap: opts.continuous && join.overlapMs > 0,
+            overlapBeats:
+                bpm && join.overlapMs && set?.joins[i].move?.technique !== "cut"
+                    ? Math.round((join.overlapMs * bpm) / 60_000)
+                    : null,
+            bassSwap:
+                opts.continuous && join.overlapMs > 0 && !plan?.inputs[i + 1].hardIn,
+            ...(set?.joins[i].move
+                ? { technique: set.joins[i].move!.technique, techniqueWhy: set.joins[i].move!.why }
+                : {}),
             fromCamelot: tracks[i].camelot,
             toCamelot: tracks[i + 1].camelot,
             keyRelation: judged.keyRelation,
@@ -327,7 +345,9 @@ export function buildSet(
             verdict: join.overlapMs > 0 ? judged.verdict : "cut",
         };
         const warnings: string[] = [];
-        if (facts.verdict !== "cut") {
+        // An echo or a cut never plays the two tracks' beats together.
+        const apart = facts.technique === "echo" || facts.technique === "cut";
+        if (facts.verdict !== "cut" && !apart) {
             if (judged.keyRelation === "clash") warnings.push("The keys clash while both tracks are playing.");
             if (opts.continuous && from.report && to.report && !set?.rows[i + 1].cues) {
                 warnings.push("No beat-aligned entry for the incoming track.");
@@ -337,7 +357,12 @@ export function buildSet(
                 warnings.push("The tempos are too far apart to lock, so the beats will drift in the overlap.");
             }
         }
-        return { ...facts, summary: summarise(facts, judged.gaps, analysed), warnings };
+        const summary = apart && facts.verdict !== "unknown"
+            ? facts.technique === "echo"
+                ? "Echo out: the beats are not matched."
+                : "Clean cut: the beats are not matched."
+            : summarise(facts, judged.gaps, analysed);
+        return { ...facts, summary, warnings };
     });
 
     const preview: SetPreview = {

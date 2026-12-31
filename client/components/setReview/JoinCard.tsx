@@ -13,6 +13,14 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
+const TECHNIQUE = {
+  blend: 'Blend',
+  'short-blend': 'Short blend',
+  loop: 'Looped bar',
+  echo: 'Echo out',
+  cut: 'Clean cut',
+};
+
 function place(ms: number, section: string | null): string {
   return section ? `${sectionName(section)} (${formatOffsetMs(ms)})` : formatOffsetMs(ms);
 }
@@ -58,6 +66,18 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
       <p className="text-sm font-semibold" style={{ color: colour }}>
         {join.summary}
       </p>
+      {join.technique && (
+        <p
+          className={`mt-1 text-sm ${join.technique === 'blend' ? 'text-gray-400' : 'text-amber-300'}`}
+          data-testid="join-technique"
+        >
+          <span className="font-semibold">
+            {join.technique === 'blend' ? '' : 'Compromise: '}
+            {TECHNIQUE[join.technique]}.
+          </span>{' '}
+          {join.techniqueWhy}
+        </p>
+      )}
       {join.verdict !== 'cut' && (
         <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
           <Fact
@@ -82,9 +102,22 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
           />
           <Fact
             label="Overlap"
-            value={`${join.overlapBeats ? `${join.overlapBeats} beats, ` : ''}${Math.round(join.overlapMs / 1000)}s`}
+            value={
+              join.technique === 'cut'
+                ? 'none'
+                : `${join.overlapBeats ? `${join.overlapBeats} beats, ` : ''}${Math.round(join.overlapMs / 1000)}s`
+            }
           />
-          <Fact label="Bass" value={join.bassSwap ? 'swaps halfway' : 'both fade together'} />
+          <Fact
+            label="Bass"
+            value={
+              join.bassSwap
+                ? 'swaps halfway'
+                : join.technique === 'echo' || join.technique === 'cut'
+                  ? 'no fade: the next track enters at full level'
+                  : 'both fade together'
+            }
+          />
           <Fact label="Leaves" value={place(from.cueOutMs - join.overlapMs * from.tempoRatio, from.leaveSection)} />
           <Fact label="Enters" value={place(to.cueInMs, to.enterSection)} />
         </dl>
