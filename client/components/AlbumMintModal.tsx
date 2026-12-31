@@ -112,6 +112,7 @@ function AlbumMintModal({
   const [beatmatch, setBeatmatch] = useState(false);
   const [continuous, setContinuous] = useState(false);
   const [reorder, setReorder] = useState(true);
+  const [keyShift, setKeyShift] = useState(false);
   const [proxyId, setProxyId] = useState('');
   const [revoking, setRevoking] = useState(false);
   const [revoked, setRevoked] = useState(false);
@@ -185,6 +186,7 @@ function AlbumMintModal({
     setBeatmatch(false);
     setContinuous(false);
     setReorder(true);
+    setKeyShift(false);
     setProxyId('');
     setRevoked(false);
     let cancelled = false;
@@ -232,8 +234,8 @@ function AlbumMintModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           previewPath
-            ? { ttlHours, seed: mixSeed, count: mixCount, visualize, crossfade, beatmatch, continuous, reorder, ...bakeBody }
-            : { ttlHours, visualize, crossfade, beatmatch, continuous, reorder, ...bakeBody },
+            ? { ttlHours, seed: mixSeed, count: mixCount, visualize, crossfade, beatmatch, continuous, reorder, keyShift, ...bakeBody }
+            : { ttlHours, visualize, crossfade, beatmatch, continuous, reorder, keyShift, ...bakeBody },
         ),
       });
       let data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -406,6 +408,17 @@ function AlbumMintModal({
               classNames={{ label: 'text-sm text-gray-200' }}
             >
               Let the mix choose the running order from key and tempo
+            </Checkbox>
+          )}
+          {(mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
+            <Checkbox
+              isSelected={keyShift}
+              onValueChange={setKeyShift}
+              size="sm"
+              className="ml-6"
+              classNames={{ label: 'text-sm text-gray-200' }}
+            >
+              Key shift: move a track one semitone when that fixes a key clash (keys are detected, so check by ear)
             </Checkbox>
           )}
           <Select

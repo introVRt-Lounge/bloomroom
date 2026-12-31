@@ -45,6 +45,24 @@ test.describe("genre mix dialog", () => {
         expect(body.reorder).toBe(true);
     });
 
+    test("offers key shift off by default, only with tempo matching", async ({ page }) => {
+        const { bakeRequests } = await installStubs(page);
+        await openGenreMix(page);
+        const dialog = page.getByRole("dialog");
+        const keyShift = dialog.getByRole("checkbox", { name: /Key shift/i });
+
+        await dialog.getByRole("checkbox", { name: /DJ join/i }).check();
+        await expect(keyShift).toHaveCount(0);
+        await dialog.getByRole("checkbox", { name: /Continuous mix/i }).check();
+        await expect(keyShift).not.toBeChecked();
+        await keyShift.check();
+        await page.screenshot({ path: "test-results/key-shift.png" });
+        await dialog.getByRole("button", { name: /make one stream/i }).click();
+
+        await expect.poll(() => bakeRequests.length).toBeGreaterThan(0);
+        expect((bakeRequests[0] as Record<string, unknown>).keyShift).toBe(true);
+    });
+
     test("surfaces the analyser gate instead of failing silently", async ({ page }) => {
         await installStubs(page, { bakeStatus: 503 });
         await openGenreMix(page);

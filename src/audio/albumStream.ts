@@ -30,6 +30,7 @@ import {
 } from "./crossfade";
 import { stripBeatmatchBakeKey } from "./beatmatch";
 import { stripContinuousBakeKey } from "./djStructure";
+import { planKeyShifts, stripKeyShiftBakeKey, transposeKey } from "./camelot";
 import { readGrids, writeGrid, sourceStamp } from "./djGridStore";
 import {
   analyzeTracksDj,
@@ -207,7 +208,8 @@ export async function runAlbumBakeJob(
   if (visual.visualize && !visualBakerConfigured()) {
     throw new Error("Visualization baker is not configured");
   }
-  const running = stripSetOrderBakeKey(visual.bakeKey);
+  const shifting = stripKeyShiftBakeKey(visual.bakeKey);
+  const running = stripSetOrderBakeKey(shifting.bakeKey);
   const continuous = stripContinuousBakeKey(running.bakeKey);
   const beat = stripBeatmatchBakeKey(continuous.bakeKey);
   const fade = stripCrossfadeBakeKey(beat.bakeKey);
@@ -616,7 +618,7 @@ export async function runAlbumBakeJob(
             cues: continuous.continuous,
           })
         : null;
-    const set = !continuous.continuous
+    let set = !continuous.continuous
       ? planSet()
       : await planUntilFit(planSet, async (dropAt, unfit) => {
           const dropSet = new Set(dropAt);
@@ -648,6 +650,22 @@ export async function runAlbumBakeJob(
           // against - the ones that used to separate them are gone.
           await reorderForBestFit();
         });
+    // After the order and the drops are settled: a shift only ever answers the
+    // neighbour a track ends up with.
+    let shifted = 0;
+    if (set && shifting.keyShift) {
+      planKeyShifts(reports.map((report) => report?.key)).forEach((shift, i) => {
+        const report = reports[i];
+        if (!shift || !report) return;
+        const key = transposeKey(report.key, shift);
+        console.log(`DJ key shift job=${job.jobId} track="${kept[i]?.name || "?"}" ${report.key} -> ${key}`);
+        analysis[i].keyShift = shift;
+        reports[i] = { ...report, key };
+        shifted += 1;
+      });
+      // Joins judge keys, so plan again on the keys as they will sound.
+      if (shifted) set = planSet();
+    }
     if (set) {
       set.rows.forEach((row, i) => {
         if (!row.track) return;
@@ -718,11 +736,12 @@ export async function runAlbumBakeJob(
         phase: "join",
         percent: CROSSFADE_PERCENT_FLOOR,
         label:
-          set && continuous.continuous
+          (set && continuous.continuous
             ? `Mixing ${kept.length} tracks into one continuous set`
             : set
               ? `Beatmatching and crossfading ${kept.length} tracks into one set`
-              : `Crossfading ${kept.length} tracks into one set`,
+              : `Crossfading ${kept.length} tracks into one set`) +
+          (shifted ? `, ${shifted} shifted a semitone to match keys` : ""),
         current: kept.length,
         total: source.tracks.length,
       });

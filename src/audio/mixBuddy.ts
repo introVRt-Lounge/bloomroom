@@ -8,7 +8,7 @@
  */
 
 import type { DjTrackReport } from "./djAnalyze";
-import { camelotCode, compatibleKeys, keyRelation, type KeyRelation } from "./camelot";
+import { camelotCode, compatibleKeys, keyRelation, planKeyShifts, type KeyRelation } from "./camelot";
 import {
     chooseSetOrder,
     sameArtist,
@@ -200,7 +200,16 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
         kept = arrange(kept.filter((_, i) => !unfit.includes(i)), keepOrder);
     }
 
-    const joins = kept.slice(1).map((to, i) => judgeJoin(kept[i], to));
+    // What the bake's Key shift switch would do with this order. Verdicts stay
+    // as the bake sounds with it off, which is how it opens.
+    const shifts = planKeyShifts(kept.map((t) => t.report?.key));
+    const joins = kept.slice(1).map((to, i) => {
+        const join = judgeJoin(kept[i], to);
+        const shift = shifts[i + 1];
+        if (!shift || join.keyRelation !== "clash") return join;
+        const offer = `Or turn on Key shift when you bake: ${label(to)} plays one semitone ${shift > 0 ? "up" : "down"} and the keys match.`;
+        return { ...join, advice: `${join.advice} ${offer}` };
+    });
     // A lone track is not planned: it plays whole.
     const playMs: Critique["playMs"] = {};
     const plan = kept.length > 1 ? planDjSet(kept.map((t) => t.report)) : null;

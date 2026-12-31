@@ -147,6 +147,7 @@ the bake key so a different combination is a different capability:
 | `beatmatch` | `:bm1` | Align the grids so the beat holds across a join |
 | `continuous` | `:cm2` | Phrase-aligned cue points - a continuous set, not outro into intro |
 | `reorder` | `:ro0` | Let the analysis choose the running order rather than keeping yours |
+| `keyShift` | `:ks1` | Move a track one semitone when that fixes a key clash (with `beatmatch` or `continuous`) |
 | `visualize` | `:viz2` | Render MilkDrop visuals instead of cover art |
 
 `beatmatch` and `continuous` need the DJ analyser; `visualize` needs a visual

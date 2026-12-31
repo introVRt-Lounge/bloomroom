@@ -21,6 +21,8 @@ export type TimelineTrack = {
     cueInMs: number;
     cueOutMs: number;
     tempoRatio: number;
+    /** Semitones the pitch was moved by (#289); `key` is the key as heard. */
+    keyShift?: number;
     gainDb: number;
     playedBpm: number | null;
     key: string | null;
@@ -79,6 +81,7 @@ export function buildMixTimeline(opts: {
             cueInMs,
             cueOutMs: cueInMs + sourceMs,
             tempoRatio: input?.tempoRatio ?? 1,
+            ...(input?.keyShift ? { keyShift: input.keyShift } : {}),
             gainDb: input?.gainDb ?? 0,
             playedBpm: opts.rows?.[i]?.playedBpm ?? null,
             key: opts.rows?.[i]?.key || null,
