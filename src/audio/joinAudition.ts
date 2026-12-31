@@ -12,6 +12,7 @@ import { existsSync } from "fs";
 import { mkdir, readdir, rename, rm, stat } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { rewriteUrlHostToIp } from "../util/ffmpegUrl";
 import { crossfadeTrackWavs, stretchedMs, type DjInput, type DjMixPlan } from "./crossfade";
 
 /** Each track alone either side of the overlap. */
@@ -74,7 +75,7 @@ export function renderAudition(opts: {
         const part = path.join(auditionDir(), `${name}.part.wav`);
         try {
             await (opts.render ?? crossfadeTrackWavs)({
-                trackPaths: opts.itemIds.map(opts.sourceUrl),
+                trackPaths: await Promise.all(opts.itemIds.map((id) => rewriteUrlHostToIp(opts.sourceUrl(id)))),
                 plan: opts.window,
                 outputPath: part,
                 bassSwap: opts.bassSwap,

@@ -1,5 +1,6 @@
 // src/webserver/index.ts
 
+import { joinFailureReason, redact } from "../audio/joinFailure";
 import express from "express";
 import http from "http";
 import ProxyManager from "../jellyfin/proxy/proxyManager";
@@ -934,9 +935,9 @@ app.post("/listen/cart/join-preview", requireJellyfin, async (req, res) => {
         res.sendFile(file);
     } catch (error) {
         // ffmpeg quotes its input, and that URL carries the media server's key.
-        const detail = String(error instanceof Error ? error.message : error).replace(/api_key=[^&\s:]+/g, "api_key=***");
+        const detail = redact(String(error instanceof Error ? error.message : error));
         console.error("Join audition failed:", detail);
-        res.status(500).json({ error: "Could not mix that join just now" });
+        res.status(500).json({ error: joinFailureReason(error) });
     }
 });
 
