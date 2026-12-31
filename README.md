@@ -41,6 +41,7 @@ flowchart LR
 | --- | --- |
 | [Architecture](docs/architecture.md) | system, bake, analysis and mix planning diagrams |
 | [Dependencies](docs/dependencies.md) | what is inside the images, what you run yourself, and versions |
+| [Discord Activity](docs/discord-activity.md) | prototype: play one recorded tape together inside Discord |
 | [Capability URLs](docs/capability-urls.md) | how links expire and are revoked |
 | [Deployment](DOCKER_DEPLOYMENT.md) | compose, bake storage, updates, logs |
 

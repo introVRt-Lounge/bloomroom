@@ -21,6 +21,7 @@
 
 import { spawn } from "child_process";
 import { ffmpegBinary } from "./albumBake";
+import type { JoinMove, Repeat } from "./djTransitions";
 
 const CROSSFADE_SUFFIX_RE = /:xf(\d{1,2})$/;
 
@@ -113,6 +114,31 @@ export type DjTrackAnalysis = {
     playMs?: number;
 };
 
+/** What a chosen join technique does to the two tracks around it (#377). */
+export type DjShape = {
+    head?: Repeat;
+    tail?: Repeat;
+    /** No fade and no bass swap on this side: an echo out or a cut. */
+    hardIn?: boolean;
+    hardOut?: boolean;
+};
+
+/** Put each join's technique onto the two tracks it joins. */
+export function shapeInputs(inputs: DjInput[], moves: Array<JoinMove | undefined>): DjInput[] {
+    return inputs.map((input, i) => {
+        const before = moves[i - 1];
+        const after = moves[i];
+        const hard = (move?: JoinMove) => move?.technique === "echo" || move?.technique === "cut";
+        return {
+            ...input,
+            ...(before?.head ? { head: before.head } : {}),
+            ...(after?.tail ? { tail: after.tail } : {}),
+            ...(hard(before) ? { hardIn: true } : {}),
+            ...(hard(after) ? { hardOut: true } : {}),
+        };
+    });
+}
+
 export type DjInput = {
     /** Cue-in offset in the source file. */
     startMs: number;
@@ -122,12 +148,13 @@ export type DjInput = {
     /** `atempo` factor; 1 plays the track at its own tempo. */
     tempoRatio: number;
     keyShift?: number;
-};
+} & DjShape;
 
 /** Source seconds become `source / ratio` seconds of set once stretched. */
 export function stretchedMs(input: DjInput): number {
     const ratio = input.tempoRatio > 0 ? input.tempoRatio : 1;
-    return Math.round(input.durationMs / ratio);
+    const repeated = [input.head, input.tail].reduce((sum, r) => sum + (r ? r.sec * r.times * 1000 : 0), 0);
+    return Math.round((input.durationMs + repeated) / ratio);
 }
 
 export type DjMixPlan = {
@@ -147,7 +174,9 @@ function cueTrim(track: DjTrackAnalysis): { startMs: number; durationMs: number 
         // Only a cue at the very top can sit inside the leading silence.
         const startMs = Math.max(cueMs, Math.round(track.headSilenceMs || 0));
         const playMs = Math.round(track.playMs) - (startMs - cueMs);
-        const available = duration > 0 ? Math.max(0, duration - startMs) : playMs;
+        // Nor into the trailing silence: a cut or an echo would ring into dead air.
+        const end = duration - Math.max(0, Math.round(track.tailSilenceMs || 0));
+        const available = duration > 0 ? Math.max(0, end - startMs) : playMs;
         return { startMs, durationMs: Math.min(playMs, available) };
     }
     const head = Math.max(0, Math.round(track.headSilenceMs || 0));
@@ -238,9 +267,11 @@ export function planDjMix(opts: {
     target?: number;
     /** Per-join overlap in output time; set by phrase-aligned transitions. */
     overlapsMs?: number[];
+    /** Per-join technique; absent leaves every join a plain crossfade. */
+    moves?: Array<JoinMove | undefined>;
 }): DjMixPlan {
     const target = typeof opts.target === "number" ? opts.target : DEFAULT_TARGET_LUFS;
-    const inputs: DjInput[] = opts.tracks.map((track) => {
+    const trimmed: DjInput[] = opts.tracks.map((track) => {
         const { startMs, durationMs } = cueTrim(track);
         return {
             startMs,
@@ -250,6 +281,7 @@ export function planDjMix(opts: {
             ...(track.keyShift ? { keyShift: track.keyShift } : {}),
         };
     });
+    const inputs = opts.moves ? shapeInputs(trimmed, opts.moves) : trimmed;
     const playable = inputs.map(stretchedMs);
     const overlapsMs =
         opts.overlapsMs && opts.overlapsMs.length === Math.max(0, inputs.length - 1)
@@ -278,9 +310,9 @@ export function bassWindowSec(
     overlapsMs: number[],
     index: number,
 ): { fromSec: number | null; toSec: number | null } {
-    const incoming = index > 0 ? (overlapsMs[index - 1] || 0) / 2000 : null;
+    const incoming = index > 0 && !inputs[index].hardIn ? (overlapsMs[index - 1] || 0) / 2000 : null;
     const outgoing =
-        index < inputs.length - 1
+        index < inputs.length - 1 && !inputs[index].hardOut
             ? stretchedMs(inputs[index]) / 1000 - (overlapsMs[index] || 0) / 2000
             : null;
     return { fromSec: incoming, toSec: outgoing };
@@ -338,19 +370,27 @@ function tapSteps(i: number): string[] {
     ];
 }
 
+/** Level of each echo against the one before. */
+export const ECHO_DECAY = 0.7;
+
+/** An echo out or a cut brings the next track in at full level; anything else crosses equal-power. */
+function curves(incoming: DjInput): string {
+    return incoming.hardIn ? "c1=nofade:c2=nofade" : "c1=qsin:c2=qsin";
+}
+
 /** Chained equal-power crossfades; `qsin` keeps the join from dipping in level. */
 export function buildCrossfadeFilter(
     inputs: DjInput[],
     overlapsMs: number[],
-    opts: { bassSwap?: boolean; tap?: boolean } = {},
+    opts: { bassSwap?: boolean; tapOnly?: boolean } = {},
 ): string {
     if (inputs.length < 2) throw new Error("Crossfade needs at least two tracks");
     const limited = needsLimiter(inputs);
     const sumLabel = limited ? "[sum]" : "[mix]";
     const steps: string[] = [];
 
-    const prepare = (input: DjInput, i: number): string[] => {
-        const stage = [`volume=${input.gainDb}dB`];
+    const stretched = (input: DjInput): string[] => {
+        const stage: string[] = [];
         // Rubber Band over atempo: it is the stretcher DJ software uses, and the
         // bundled ffmpeg already carries the filter.
         const stretch = [
@@ -360,24 +400,45 @@ export function buildCrossfadeFilter(
         if (stretch.length) stage.push(`rubberband=${stretch.join(":")}`);
         return stage;
     };
-    /** The prepared track, with a copy set aside for drawing when asked. */
-    const source = (input: DjInput, i: number): string => {
-        const chain = `[${i}:a]${prepare(input, i).join(",")}`;
-        if (!opts.tap) return chain;
-        steps.push(`${chain},asplit=2[in${i}][tap${i}]`, ...tapSteps(i));
-        return `[in${i}]`;
+    /** The filters of one track up to the join, ending unlabelled. */
+    const prepared = (input: DjInput, i: number): string => {
+        const gain = `volume=${input.gainDb}dB`;
+        const { head, tail } = input;
+        if (!head && !tail) return `[${i}:a]${[gain, ...stretched(input)].join(",")}`;
+        const length = input.durationMs / 1000;
+        const at = (sec: number) => sec.toFixed(4);
+        const cut = (from: number, to: number) => `atrim=start=${at(from)}:end=${at(to)},asetpts=PTS-STARTPTS`;
+        const parts: string[] = [];
+        for (let n = 0; n < (head?.times ?? 0); n += 1) parts.push(cut(0, head!.sec));
+        parts.push("anull");
+        for (let n = 0; n < (tail?.times ?? 0); n += 1) {
+            // The whole beat rings, kick and all, starting at its own level.
+            const ring = tail!.kind === "echo" ? `,volume=${at(ECHO_DECAY ** n)}` : "";
+            parts.push(cut(length - tail!.sec, length) + ring);
+        }
+        steps.push(`[${i}:a]${gain},asplit=${parts.length}${parts.map((_, n) => `[r${i}_${n}]`).join("")}`);
+        parts.forEach((part, n) => steps.push(`[r${i}_${n}]${part}[s${i}_${n}]`));
+        const joined = `${parts.map((_, n) => `[s${i}_${n}]`).join("")}concat=n=${parts.length}:v=0:a=1`;
+        return [joined, ...stretched(input)].join(",");
     };
+    if (opts.tapOnly) {
+        inputs.forEach((input, i) => {
+            const chain = prepared(input, i);
+            steps.push(`${chain}[tap${i}]`, ...tapSteps(i));
+        });
+        return steps.join(";");
+    }
 
     if (!opts.bassSwap) {
         inputs.forEach((input, i) => {
-            const head = source(input, i);
-            steps.push(`${opts.tap ? `${head}anull` : head}[g${i}]`);
+            const head = prepared(input, i);
+            steps.push(`${head}[g${i}]`);
         });
         let left = "[g0]";
         for (let i = 1; i < inputs.length; i += 1) {
             const label = i === inputs.length - 1 ? sumLabel : `[xf${i}]`;
             steps.push(
-                `${left}[g${i}]acrossfade=d=${overlapSeconds(overlapsMs[i - 1])}:c1=qsin:c2=qsin${label}`,
+                `${left}[g${i}]acrossfade=d=${overlapSeconds(overlapsMs[i - 1])}:${curves(inputs[i])}${label}`,
             );
             left = label;
         }
@@ -387,8 +448,8 @@ export function buildCrossfadeFilter(
         // single track owns them, so the low end never doubles or dips.
         const crossover = `${BASS_CROSSOVER_HZ}`;
         inputs.forEach((input, i) => {
-            const head = source(input, i);
-            steps.push(`${head}${opts.tap ? "" : ","}asplit=2[hiRaw${i}][loRaw${i}]`);
+            const head = prepared(input, i);
+            steps.push(`${head},asplit=2[hiRaw${i}][loRaw${i}]`);
             steps.push(
                 `[hiRaw${i}]highpass=f=${crossover}:poles=2,highpass=f=${crossover}:poles=2[hi${i}]`,
             );
@@ -405,7 +466,7 @@ export function buildCrossfadeFilter(
             const highLabel = last ? "[hiMix]" : `[hx${i}]`;
             const lowLabel = last ? "[loMix]" : `[lx${i}]`;
             const d = overlapSeconds(overlapsMs[i - 1]);
-            steps.push(`${high}[hi${i}]acrossfade=d=${d}:c1=qsin:c2=qsin${highLabel}`);
+            steps.push(`${high}[hi${i}]acrossfade=d=${d}:${curves(inputs[i])}${highLabel}`);
             steps.push(`${low}[lo${i}]acrossfade=d=${d}:c1=nofade:c2=nofade${lowLabel}`);
             high = highLabel;
             low = lowLabel;
@@ -425,31 +486,29 @@ function secondsArg(ms: number): string {
     return String(Math.max(0, Math.round(ms)) / 1000);
 }
 
+function inputArgs(trackPaths: string[], plan: DjMixPlan): string[] {
+    if (trackPaths.length !== plan.inputs.length) {
+        throw new Error("Crossfade plan does not match the track list");
+    }
+    return plan.inputs.flatMap((input, i) => [
+        ...(input.startMs > 0 ? ["-ss", secondsArg(input.startMs)] : []),
+        ...(input.durationMs > 0 ? ["-t", secondsArg(input.durationMs)] : []),
+        "-i",
+        trackPaths[i],
+    ]);
+}
+
 export function buildCrossfadeAudioArgs(opts: {
     trackPaths: string[];
     plan: DjMixPlan;
     outputPath: string;
     bassSwap?: boolean;
-    /** One raw `TAP_RATE` s16le file per track: its low, mid and high bands. */
-    tapPaths?: string[];
 }): string[] {
-    if (opts.trackPaths.length !== opts.plan.inputs.length) {
-        throw new Error("Crossfade plan does not match the track list");
-    }
-    const inputs: string[] = [];
-    opts.plan.inputs.forEach((input, i) => {
-        if (input.startMs > 0) inputs.push("-ss", secondsArg(input.startMs));
-        if (input.durationMs > 0) inputs.push("-t", secondsArg(input.durationMs));
-        inputs.push("-i", opts.trackPaths[i]);
-    });
     return [
         "-y",
-        ...inputs,
+        ...inputArgs(opts.trackPaths, opts.plan),
         "-filter_complex",
-        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, {
-            bassSwap: opts.bassSwap,
-            tap: Boolean(opts.tapPaths),
-        }),
+        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, { bassSwap: opts.bassSwap }),
         "-map",
         "[mix]",
         "-ac",
@@ -462,7 +521,23 @@ export function buildCrossfadeAudioArgs(opts: {
         "pipe:1",
         "-nostats",
         opts.outputPath,
-        ...(opts.tapPaths ?? []).flatMap((file, i) => ["-map", `[peaks${i}]`, "-c:a", "pcm_s16le", "-f", "s16le", file]),
+    ];
+}
+
+/**
+ * One raw `TAP_RATE` s16le file per track, holding its low, mid and high bands
+ * as the mix hears it, for drawing.
+ *
+ * A pass of its own: written alongside the mix, ffmpeg 6.0 can stall on a very
+ * short crossfade, or finish early and leave the incoming track out.
+ */
+export function buildTapArgs(opts: { trackPaths: string[]; plan: DjMixPlan; tapPaths: string[] }): string[] {
+    return [
+        "-y",
+        ...inputArgs(opts.trackPaths, opts.plan),
+        "-filter_complex",
+        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, { tapOnly: true }),
+        ...opts.tapPaths.flatMap((file, i) => ["-map", `[peaks${i}]`, "-c:a", "pcm_s16le", "-f", "s16le", file]),
     ];
 }
 
@@ -518,9 +593,15 @@ export async function crossfadeTrackWavs(opts: {
             plan: opts.plan,
             outputPath: opts.outputPath,
             bassSwap: opts.bassSwap,
-            tapPaths: opts.tapPaths,
         }),
         opts.onProgress,
         opts.signal,
     );
+    if (opts.tapPaths) {
+        await runCrossfade(
+            buildTapArgs({ trackPaths: opts.trackPaths, plan: opts.plan, tapPaths: opts.tapPaths }),
+            undefined,
+            opts.signal,
+        );
+    }
 }

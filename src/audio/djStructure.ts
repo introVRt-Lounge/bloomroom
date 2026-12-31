@@ -9,9 +9,9 @@
  * in-house code could only guess at (#201).
  */
 
-const CONTINUOUS_SUFFIX = ":cm2";
-/** Pre bass-swap continuous mixes; still read, never written. */
-const LEGACY_CONTINUOUS_SUFFIX = ":cm1";
+const CONTINUOUS_SUFFIX = ":cm3";
+/** Mixes made before the bass swap, and before join techniques; still read, never written. */
+const LEGACY_CONTINUOUS_SUFFIXES = [":cm2", ":cm1"];
 
 export function wantContinuousMix(value: unknown): boolean {
     return value === true || value === "true";
@@ -23,7 +23,7 @@ export function withContinuousBakeKey(bakeKey: string, continuous: boolean): str
 }
 
 export function stripContinuousBakeKey(bakeKey: string): { bakeKey: string; continuous: boolean } {
-    for (const suffix of [CONTINUOUS_SUFFIX, LEGACY_CONTINUOUS_SUFFIX]) {
+    for (const suffix of [CONTINUOUS_SUFFIX, ...LEGACY_CONTINUOUS_SUFFIXES]) {
         if (bakeKey.endsWith(suffix)) {
             return { bakeKey: bakeKey.slice(0, -suffix.length), continuous: true };
         }

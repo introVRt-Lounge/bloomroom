@@ -100,15 +100,14 @@ flowchart TD
     find["Search, Build a mix<br/>or paste a tracklist"] --> cart["Mix cart<br/>your running order"]
     cart --> plan["POST /listen/cart/plan"]
     grids[("Stored grids<br/>and section maps")] --> plan
-    plan --> drop["Leave out tracks that cannot mix"]
-    drop --> order["Order by tempo, key and energy<br/>unless you keep your order"]
-    order --> joins["Place each join on a downbeat<br/>and describe it"]
+    plan --> order["Order by tempo, key and energy<br/>unless you keep your order"]
+    order --> joins["Pick each join: blend, short blend,<br/>looped bar, echo out or clean cut"]
     joins --> review["Review screen"]
     review -- "listen to a join, move or swap a track,<br/>add a bridge song, ask Mix Buddy" --> cart
     review --> record["POST /listen/cart/stream<br/>make the link"]
 ```
 
-Join styles and their limits are in [DJ sets](dj-sets.md).
+Every track you put in the cart is kept; [each join says what it had to compromise](listen-mix-cart.md#every-picked-track-is-kept-377). Genre and other automatic mixes leave out tracks that cannot mix. Join styles are in [DJ sets](dj-sets.md).
 
 ## Where things are kept
 

@@ -326,3 +326,21 @@ The video itself already names the next track (lumibake's UP NEXT).
 
 **Playback volume** (#315): one slider and mute, remembered on the device and starting at half,
 govern track previews, join auditions and the Mix Buddy beep (`client/playbackVolume.ts`).
+
+## Every picked track is kept (#377)
+
+A cart is hand-built, so a continuous bake of it drops nothing for tempo, grid
+or length. Each join takes the first of these that works, and the review screen
+names it and says why:
+
+| Technique | When |
+| --- | --- |
+| Blend, 32 beats | Both grids hold and the tempos lock |
+| Short blend, 16 or 8 beats | The beat holds for less than 32 |
+| Looped bar | Only one bar holds, so it is repeated |
+| Echo out | Beats cannot be matched; the last beat rings while the next track enters |
+| Clean cut | Beats cannot be matched and there is no loud beat to echo |
+
+A track is never beatmatched on a grid that does not hold at the join, or one
+the tracker lost for more than a third of the track. Genre and other automatic
+mixes still drop unfit tracks (#242).

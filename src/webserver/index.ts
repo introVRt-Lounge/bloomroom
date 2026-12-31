@@ -144,6 +144,7 @@ import { registerWatchTogetherRoutes, bindFanoutPlaylistToSessions } from "../wa
 import { attachWatchTogetherWs } from "../watchTogether/wsServer";
 import { favouriteVersions, mountSongRoutes, oneVersionEach } from "../audio/songs";
 import { startWorkResolver } from "../audio/workResolver";
+import { startDiscordActivity } from "../discordActivity";
 // SPA deep-link routes below mirror client/App.tsx.
 /** The index's one link to Jellyfin, kept narrow so the builder stays testable. */
 const indexPager: LibraryTrackPager = (libraryId, onPage) =>
@@ -160,6 +161,8 @@ client.setAuthListener((ready) => {
 });
 
 const activity = createActivity();
+/** People hearing a tape in the Discord Activity; set once it starts. */
+let activityListeners = () => 0;
 app.use(activity.track);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -254,6 +257,7 @@ app.get("/busy", (req, res) => {
     const reason = activity.busyReason({
         bakes: runningAudioJobs() + runningFanoutJobs(),
         watchers: watchSockets.clients.size,
+        listeners: activityListeners(),
     });
     res.status(reason ? 503 : 200).json({ busy: Boolean(reason), reason });
 });
@@ -1707,6 +1711,7 @@ configureAudioJobs({
     recorder: recordTape,
 });
 void loadLedger();
+activityListeners = startDiscordActivity(activity.track);
 void loadAudioJobs();
 
 // Keep the beat-grid store current. Clearing the backlog took a borrowed GPU;

@@ -34,9 +34,10 @@ export function createActivity(now: () => number = Date.now) {
     };
 
     /** Why a restart would hurt somebody right now, or null. */
-    const busyReason = (work: { bakes: number; watchers: number }): string | null => {
+    const busyReason = (work: { bakes: number; watchers: number; listeners?: number }): string | null => {
         if (work.bakes) return `${work.bakes} bake(s) running`;
         if (work.watchers) return `${work.watchers} watch-together connection(s) open`;
+        if (work.listeners) return `${work.listeners} Discord Activity listener(s)`;
         if (inFlight) return `${inFlight} request(s) in progress`;
         const idleFor = now() - lastAt;
         return idleFor < IDLE_MS ? `used ${Math.round(idleFor / 1000)} s ago` : null;

@@ -174,7 +174,7 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
     // The bake's own drops and running order, for a continuous mix.
     const arranged = arrangeSet(
         kept.map((t) => ({ ...orderable(t), report: t.report })),
-        { continuous: true, keepOrder },
+        { continuous: true, keepOrder, keepAll: true },
     );
     for (const { index, reason } of arranged.dropped) {
         dropped.push({ itemId: kept[index].itemId, reason, advice: dropAdvice(reason, kept[index]) });
