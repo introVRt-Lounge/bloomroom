@@ -18,7 +18,7 @@ Requestrr stays the Discord slash-command front door. This path talks to **Radar
 
 ## Env
 
-`RADARR_URL`, `RADARR_API_KEY` and `DISCORD_REQUEST_READY_WEBHOOK_URL` are required to enable the feature; the rest have defaults. With the bundled compose files, add them under `environment:`; they pass through only the variables listed there.
+`RADARR_URL`, `RADARR_API_KEY` and `DISCORD_REQUEST_READY_WEBHOOK_URL` are required to enable the feature; the rest have defaults. The bundled compose files pass these through from your shell or `.env`.
 
 | Variable | Purpose |
 |----------|---------|

@@ -35,7 +35,7 @@ The browser never talks to the acquisition backend or MusicBrainz. Version looku
 
 ## Env
 
-`LIDARR_URL` and `LIDARR_API_KEY` are required to enable the feature; the rest have defaults. With the bundled compose files, add them under `environment:`; they pass through only the variables listed there.
+`LIDARR_URL` and `LIDARR_API_KEY` are required to enable the feature; the rest have defaults. The bundled compose files pass these through from your shell or `.env`.
 
 | Variable | Purpose |
 |----------|---------|
