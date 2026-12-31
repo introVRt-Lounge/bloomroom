@@ -4,8 +4,8 @@
 # numba, and the app runs on node:alpine where musl means building scipy and
 # llvmlite from source. Debian has wheels for all of it.
 #
-# Build:  docker build -f Dockerfile.dj-analyze -t vrchat-jellyfin-dj-analyze .
-# Run:    docker run -p 8768:8768 -e DJ_ANALYZE_TOKEN=... vrchat-jellyfin-dj-analyze
+# Build:  docker build -f Dockerfile.dj-analyze -t bloomroom-dj-analyze .
+# Run:    docker run -p 8768:8768 -e DJ_ANALYZE_TOKEN=... bloomroom-dj-analyze
 FROM python:3.11-slim-bookworm
 
 LABEL description="madmom + librosa beat, downbeat and key analysis for DJ joins"

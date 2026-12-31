@@ -57,7 +57,7 @@ export class RadarrClient {
             "X-Api-Key": this.config.apiKey,
             Accept: "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "vrchat-jellyfin-movie-request/1.0",
+            "User-Agent": "bloomroom-movie-request/1.0",
         };
     }
 

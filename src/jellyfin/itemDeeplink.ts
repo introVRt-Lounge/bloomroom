@@ -1,5 +1,5 @@
 /**
- * Deep-link routing for /item/:jellyfinItemId (Jellyfin → vrchat-jellyfin bridge).
+ * Deep-link routing for /item/:jellyfinItemId (Jellyfin → Bloomroom bridge).
  */
 
 export type ItemDeeplinkDetails = {

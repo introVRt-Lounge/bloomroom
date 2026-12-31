@@ -4,7 +4,7 @@ A VRChat video player is one stream, so a set has to be mixed before it is
 minted. A Listen bake can now overlap adjacent tracks instead of butting them
 together, and the capability URL plays as one continuous set.
 
-Issue: [#141](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/141).
+Issue: [#141](https://github.com/introVRt-Lounge/bloomroom/issues/141).
 
 ## Using it
 
@@ -83,7 +83,7 @@ puts the two kicks over 200 ms apart by the end of a 32-beat transition.
 
 Measured on [GiantSteps Key](https://github.com/GiantSteps/giantsteps-key-dataset),
 604 electronic previews with human-corrected keys, scored with `mir_eval`
-([#277](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/277)):
+([#277](https://github.com/introVRt-Lounge/bloomroom/issues/277)):
 
 | Estimator | Exact key | Same, relative or neighbouring |
 |---|---|---|
@@ -135,7 +135,7 @@ the last keeps its outro.
 ### Cue points from song structure
 
 Where a track has a section record, a continuous mix takes its cue points from
-it ([#256](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/256)):
+it ([#256](https://github.com/introVRt-Lounge/bloomroom/issues/256)):
 
 - **In:** 32 beats before the first section that is not intro or silence.
 - **Out:** the start of the outro, else where a chorus ends, else the latest
@@ -190,7 +190,7 @@ pip install transformers==4.51.1 librosa==0.11.0 numpy==1.25.0 scipy==1.15.2 \
 
 python3 scripts/songformer-analyze.py --model-dir ./songformer-model \
   --out ./dj-sections tracks.json
-docker cp ./dj-sections/. vrchat-jellyfin:/data/dj-sections/
+docker cp ./dj-sections/. bloomroom:/data/dj-sections/
 ```
 
 `tracks.json` lists what to analyse, with paths relative to itself:
@@ -212,7 +212,7 @@ passes quietly.
 ## Running order
 
 A continuous mix arranges the selection rather than playing the order it was
-handed ([#203](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/203)).
+handed ([#203](https://github.com/introVRt-Lounge/bloomroom/issues/203)).
 If the analysis can tell which pairs mix, it should put them next to each other;
 that is what a DJ does to a crate before touching the decks.
 
@@ -304,7 +304,7 @@ every push to master. Running one takes no Python setup at all:
 ```bash
 docker run -d --name dj-analyze --restart unless-stopped \
   -p 8768:8768 -e DJ_ANALYZE_TOKEN=... -v dj-analyze-cache:/cache \
-  ghcr.io/introvrt-lounge/vrchat-jellyfin-dj-analyze:master
+  ghcr.io/introvrt-lounge/bloomroom-dj-analyze:master
 ```
 
 `docker-compose.yml` and `docker-compose.prod.yml` define that service, so
@@ -434,13 +434,13 @@ All times, including the Serato markers, are on ffmpeg's gapless timeline. Serat
 counts more of an MP3: a writer adds the Xing/Info header frame (if there is one)
 and the samples ffmpeg trims to BeatGrid and cue positions, 51 ms on a typical
 LAME file. FLAC needs no shift
-([#267](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/267)).
+([#267](https://github.com/introVRt-Lounge/bloomroom/issues/267)).
 
 ## Analysing a whole library at once
 
 The nightly pre-warm keeps up with new arrivals. A backlog of thousands of
 tracks wants a throwaway machine with a GPU instead, and
-`scripts/library/analysis-run/` is that run ([#263](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/263)):
+`scripts/library/analysis-run/` is that run ([#263](https://github.com/introVRt-Lounge/bloomroom/issues/263)):
 
 | Step | Where | What |
 |---|---|---|

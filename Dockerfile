@@ -24,4 +24,4 @@ LABEL com.centurylinklabs.watchtower.lifecycle.pre-update="node /app/scripts/wat
 # boot and would restart-loop the process. Local compose can override to start:docker.
 CMD ["npm", "start"]
 
-# docker build -t vrchat-jellyfin .
+# docker build -t bloomroom .

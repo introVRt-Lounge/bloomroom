@@ -226,7 +226,7 @@ export async function fetchSimilarArtists(artistMbid: string): Promise<SimilarAr
             const response = await request(url, {
                 agent: ipv4Agent,
                 timeout: LISTENBRAINZ_TIMEOUT_MS,
-                headers: { "User-Agent": "vrchat-jellyfin listen mix" },
+                headers: { "User-Agent": "bloomroom listen mix" },
             });
             if (!response.ok) {
                 const error = new Error(`ListenBrainz similar artists failed (${response.status})`) as Error & {
@@ -384,7 +384,7 @@ export async function fetchTagRecordings(tag: string, count = 100): Promise<TagR
             const response = await request(url, {
                 agent: ipv4Agent,
                 timeout: LISTENBRAINZ_TIMEOUT_MS,
-                headers: { "User-Agent": "vrchat-jellyfin listen mix" },
+                headers: { "User-Agent": "bloomroom listen mix" },
             });
             if (!response.ok) {
                 const error = new Error(`ListenBrainz tag radio failed (${response.status})`) as Error & {
