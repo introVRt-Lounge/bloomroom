@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Button } from '@heroui/react';
+import { PauseIcon, PlayIcon } from '@heroicons/react/24/solid';
 import type { JoinPicture, PictureDeck } from '../../../src/audio/joinPicture';
 import { sectionColour, sectionName, trackTitle } from './format';
 
@@ -140,14 +142,21 @@ function DeckName({ deck, index }: { deck: PictureDeck; index: number }) {
   );
 }
 
-/** The join on one timeline, with a playhead that follows `audio`. */
+const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** The join on one timeline, which is also the player for `audio`. */
 function JoinPictureView({ picture, audio }: {
   picture: JoinPicture;
   audio: React.RefObject<HTMLAudioElement | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
+  /** The pointer that is down, and whether it is scrubbing yet. */
+  const press = useRef<{ x: number; y: number; scrubbing: boolean } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [second, setSecond] = useState(0);
   const [now, setNow] = useState('');
+  const length = picture.durationMs / 1000;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -164,6 +173,8 @@ function JoinPictureView({ picture, audio }: {
       const ms = (audio.current?.currentTime ?? 0) * 1000;
       if (headRef.current) headRef.current.style.left = `${Math.min(100, (100 * ms) / picture.durationMs)}%`;
       const { startMs, endMs } = picture.overlap;
+      setPlaying(Boolean(audio.current && !audio.current.paused && !audio.current.ended));
+      setSecond(Math.floor(ms / 1000));
       setNow(ms < startMs ? 'Outgoing track alone' : ms < endMs ? 'Both playing' : 'Incoming track alone');
       frame = requestAnimationFrame(follow);
     };
@@ -171,18 +182,79 @@ function JoinPictureView({ picture, audio }: {
     return () => cancelAnimationFrame(frame);
   }, [picture, audio]);
 
-  const seek = (event: React.PointerEvent<HTMLDivElement>) => {
+  const toggle = () => {
     const player = audio.current;
     if (!player) return;
+    // A refused play leaves it paused, and the button says so.
+    if (player.paused) void player.play().catch(() => undefined);
+    else player.pause();
+  };
+
+  const seekTo = (seconds: number) => {
+    if (audio.current) audio.current.currentTime = Math.min(length, Math.max(0, seconds));
+  };
+
+  const seekAt = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    player.currentTime = (((event.clientX - box.left) / box.width) * picture.durationMs) / 1000;
-    void player.play();
+    seekTo(((event.clientX - box.left) / box.width) * length);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const at = audio.current?.currentTime ?? 0;
+    const to: Record<string, number> = {
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      PageDown: at - 5,
+      PageUp: at + 5,
+      Home: 0,
+      End: length,
+    };
+    if (event.key === ' ' || event.key === 'Enter') toggle();
+    else if (event.key in to) seekTo(to[event.key]);
+    else return;
+    event.preventDefault();
   };
 
   return (
     <figure className="mt-2 rounded border border-gray-700 bg-[#0b0f1a] p-1 sm:p-2" data-testid="join-picture">
       <DeckName deck={picture.decks[0]} index={0} />
-      <div className="relative my-1 cursor-pointer" onPointerDown={seek}>
+      {/* pan-y: a swipe up or down still scrolls the page on a touch screen. */}
+      <div
+        className="relative my-1 cursor-pointer touch-pan-y select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#39ff14]"
+        role="slider"
+        tabIndex={0}
+        aria-label="Position in the join. Space plays or pauses."
+        aria-valuemin={0}
+        aria-valuemax={Math.round(length)}
+        aria-valuenow={second}
+        aria-valuetext={`${mmss(second)} of ${mmss(length)}, ${now}`}
+        data-testid="join-seek"
+        onKeyDown={onKeyDown}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          // A finger may be starting a scroll: wait for it to lift or slide sideways.
+          const scrubbing = e.pointerType !== 'touch';
+          press.current = { x: e.clientX, y: e.clientY, scrubbing };
+          if (scrubbing) seekAt(e);
+        }}
+        onPointerMove={(e) => {
+          const down = press.current;
+          if (!down) return;
+          const across = Math.abs(e.clientX - down.x);
+          down.scrubbing ||= across > 12 && across > 2 * Math.abs(e.clientY - down.y);
+          if (down.scrubbing) seekAt(e);
+        }}
+        onPointerUp={(e) => {
+          if (press.current) seekAt(e);
+          press.current = null;
+        }}
+        onPointerCancel={() => {
+          press.current = null;
+        }}
+      >
         <canvas
           ref={canvasRef}
           className="block h-64 w-full sm:h-80"
@@ -196,8 +268,22 @@ function JoinPictureView({ picture, audio }: {
         />
       </div>
       <DeckName deck={picture.decks[1]} index={1} />
+      <div className="mt-1 flex items-center gap-3">
+        <Button
+          isIconOnly
+          radius="full"
+          color="primary"
+          aria-label={playing ? 'Pause' : 'Play'}
+          onPress={toggle}
+        >
+          {playing ? <PauseIcon className="h-5 w-5" /> : <PlayIcon className="h-5 w-5" />}
+        </Button>
+        <span className="font-mono text-sm text-gray-100">
+          {mmss(second)} / {mmss(length)}
+        </span>
+        <span className="text-xs font-semibold text-gray-100">{now}</span>
+      </div>
       <figcaption className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-gray-400">
-        <span className="font-semibold text-gray-100">{now}</span>
         <span>From the centre out: bass, middle, treble</span>
         <span>White line: level</span>
         {picture.bassSwapMs != null && <span className="text-yellow-300">Yellow: bass level and swap</span>}

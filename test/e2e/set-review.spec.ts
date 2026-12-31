@@ -129,9 +129,12 @@ test("shows the mix, the join and what is left off, and records the order shown"
         return route.fulfill({ json: { saved: true } });
     });
     await page.getByRole("button", { name: "Hear this join" }).click();
-    await expect(page.getByTestId("join-audio")).toBeVisible();
+    // The picture is the player: no native slider beside it.
+    await expect(page.getByTestId("join-audio")).not.toHaveAttribute("controls");
     await expect(page.getByTestId("join-picture")).toBeVisible();
     await expect(page.getByTestId("join-playhead")).toBeAttached();
+    await expect(page.getByTestId("join-picture").getByRole("button", { name: "Play" })).toBeVisible();
+    await expect(page.getByRole("slider", { name: /Position in the join/ })).toBeVisible();
     await page.getByRole("button", { name: "This join is good" }).click();
     await expect.poll(() => votes.length).toBe(1);
     expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });
