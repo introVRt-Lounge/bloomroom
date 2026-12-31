@@ -106,6 +106,7 @@ import { pipeline } from "stream/promises";
 
 import { parseAlbumListQuery } from "../jellyfin/albumListQuery";
 import { composeBakeKey, findReusableBake } from "../audio/bakeReuse";
+import { parseJoinShifts, stripJoinShiftBakeKey, type JoinShift } from "../audio/joinShifts";
 import {
     findTapeByKey,
     findTapeById,
@@ -701,6 +702,7 @@ function reuseOrStartBake(
     continuous = false,
     keepOrder = false,
     keyShift = false,
+    joinShifts?: { trackIds: string[]; shifts: JoinShift[] },
 ) {
     if (visualize && !visualBakerConfigured()) {
         res.status(503).json({ error: "Visualization baker is not configured" });
@@ -712,7 +714,15 @@ function reuseOrStartBake(
         });
         return;
     }
-    bakeKey = composeBakeKey(bakeKey, { visualize, crossfadeSeconds, beatmatch, continuous, keepOrder, keyShift });
+    bakeKey = composeBakeKey(bakeKey, {
+        visualize,
+        crossfadeSeconds,
+        beatmatch,
+        continuous,
+        keepOrder,
+        keyShift,
+        joinShifts,
+    });
     const reused = findReusableBake(ProxyManager.getProxies(), bakeKey);
     if (reused) {
         res.json({
@@ -927,8 +937,9 @@ async function plannedSet(body: Record<string, unknown>) {
         continuous: wantContinuousMix(body.continuous),
         keepOrder: wantKeepOrder(body.reorder),
         keyShift: wantKeyShift(body.keyShift),
+        joinShifts: { trackIds, shifts: parseJoinShifts(body.joins) },
     });
-    const shifting = stripKeyShiftBakeKey(bakeKey);
+    const shifting = stripKeyShiftBakeKey(stripJoinShiftBakeKey(bakeKey).bakeKey);
     const order = stripSetOrderBakeKey(shifting.bakeKey);
     const continuous = stripContinuousBakeKey(order.bakeKey);
     const beat = stripBeatmatchBakeKey(continuous.bakeKey);
@@ -941,6 +952,7 @@ async function plannedSet(body: Record<string, unknown>) {
         continuous: continuous.continuous,
         keepOrder: order.keepOrder,
         keyShift: shifting.keyShift,
+        joinShifts: parseJoinShifts(body.joins),
     };
     const built = buildSet(inputs, options);
     return { ...built, continuous: continuous.continuous, inputs, options };
@@ -1073,6 +1085,7 @@ app.get("/listen/cart/reuse", requireJellyfin, (req, res) => {
         continuous: wantContinuousMix(req.query.continuous),
         keepOrder: wantKeepOrder(req.query.reorder),
         keyShift: wantKeyShift(req.query.keyShift),
+        joinShifts: { trackIds, shifts: parseJoinShifts(req.query.joins) },
     });
     const reused = findReusableBake(ProxyManager.getProxies(), bakeKey);
     if (!reused) {
@@ -1238,6 +1251,7 @@ app.post("/listen/cart/stream", requireJellyfin, async (req, res) => {
         wantContinuousMix(req.body?.continuous),
         wantKeepOrder(req.body?.reorder),
         wantKeyShift(req.body?.keyShift),
+        { trackIds, shifts: parseJoinShifts(req.body?.joins) },
     );
 });
 

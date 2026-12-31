@@ -18,7 +18,7 @@ function place(ms: number, section: string | null): string {
 }
 
 /** What happens between two tracks, from the plan the bake will run. */
-function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, onBridge, children }: {
+function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, onBridge, onShiftJoin, joinShifted, children }: {
   join: PreviewJoin;
   from: PreviewTrack;
   to: PreviewTrack;
@@ -30,6 +30,9 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
   onBetterSpot?: () => void;
   /** Absent when the cart cannot take another track. */
   onBridge?: () => void;
+  /** Key shift for this join alone; absent when the style or the mix-wide switch rules it out. */
+  onShiftJoin?: () => void;
+  joinShifted?: boolean;
   /** The audition controls. */
   children?: React.ReactNode;
 }) {
@@ -92,6 +95,14 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
         </p>
       ))}
       {children}
+      {onShiftJoin && (joinShifted || join.keyRelation === 'clash') && (
+        <Button className="mr-2 mt-2" size="sm" variant="flat" onPress={onShiftJoin}>
+          {joinShifted ? 'Undo key shift for this join' : 'Key shift this join only'}
+        </Button>
+      )}
+      {joinShifted && !to.keyShift && (
+        <p className="mt-1 text-sm text-amber-300">One semitone does not fix these keys without breaking the next join.</p>
+      )}
       {onBetterSpot && (join.verdict === 'clash' || join.verdict === 'workable') && (
         <Button className="mr-2 mt-2" size="sm" variant="flat" onPress={onBetterSpot}>
           Find a better spot
@@ -106,7 +117,7 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
         <div className="mt-2 flex flex-wrap gap-2">
           {onKeyShift && join.keyRelation === 'clash' && (
             <Button size="sm" variant="flat" onPress={onKeyShift}>
-              Try a key shift
+              Key shift the whole mix
             </Button>
           )}
           <Button size="sm" variant="flat" onPress={onSwap}>

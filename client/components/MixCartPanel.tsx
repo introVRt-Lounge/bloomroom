@@ -117,6 +117,8 @@ function MixCartPanel() {
   const [reorder, setReorder] = useState(true);
   const [listening, setListening] = useState('');
   const [keyShift, setKeyShift] = useState(false);
+  /** Joins to key shift on their own, each "fromId>toId". */
+  const [shiftPairs, setShiftPairs] = useState<string[]>([]);
   /** Orders as they were on screen before each change, newest last (#360). */
   const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean; added?: string }>>([]);
   /** Bridge songs already offered, so "Try another song" brings a new one. */
@@ -136,7 +138,7 @@ function MixCartPanel() {
 
   const ids = cart.tracks.map((track) => track.itemId);
   const idKey = ids.join(',');
-  const { preview, loading, error, refresh } = useSetPreview(ids, style, reorder, keyShift, editorOpen);
+  const { preview, loading, error, refresh } = useSetPreview(ids, style, reorder, keyShift, editorOpen, shiftPairs);
 
   /** The plan only speaks for the cart it was made from. */
   const plan = !loading && preview ? preview : null;
@@ -156,10 +158,11 @@ function MixCartPanel() {
     : [];
 
   // Once the order has been shown it is recorded as shown, not re-chosen.
-  const options = { ...mixOptions(style, reorder, keyShift), ...(plan ? { reorder: false } : {}) };
+  const options = { ...mixOptions(style, reorder, keyShift, shiftPairs), ...(plan ? { reorder: false } : {}) };
   const bakeIds = shown.map((track) => track.itemId);
   const bakeKey = bakeIds.join(',');
-  const optionQuery = `crossfade=${options.crossfade}&beatmatch=${options.beatmatch}&continuous=${options.continuous}&reorder=${options.reorder}&keyShift=${options.keyShift}`;
+  const joinQuery = options.joins.length ? `&joins=${encodeURIComponent(JSON.stringify(options.joins))}` : '';
+  const optionQuery = `crossfade=${options.crossfade}&beatmatch=${options.beatmatch}&continuous=${options.continuous}&reorder=${options.reorder}&keyShift=${options.keyShift}${joinQuery}`;
 
   // Answer "already recorded?" before the record button, not after it.
   useEffect(() => {
@@ -191,7 +194,7 @@ function MixCartPanel() {
   useEffect(() => {
     moveAsked.current += 1;
     setProposal(null);
-  }, [idKey, style, reorder, keyShift, editorOpen]);
+  }, [idKey, style, reorder, keyShift, shiftPairs, editorOpen]);
 
   if (cart.count === 0 && !cart.recorded && !taping) return null;
 
@@ -277,7 +280,7 @@ function MixCartPanel() {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackIds: next.map((t) => t.itemId), ...mixOptions(style, false, keyShift) }),
+          body: JSON.stringify({ trackIds: next.map((t) => t.itemId), ...mixOptions(style, false, keyShift, shiftPairs) }),
         },
         { repeatable: true },
       );
@@ -360,7 +363,7 @@ function MixCartPanel() {
       next.splice(next.findIndex((t) => t.itemId === join.fromId) + 1, 0, bridge);
       const after = (await post('/listen/cart/plan', {
         trackIds: next.map((t) => t.itemId),
-        ...mixOptions(style, false, keyShift),
+        ...mixOptions(style, false, keyShift, shiftPairs),
       })) as SetPreview;
       if (asked !== moveAsked.current) return;
       setMoveNote('');
@@ -786,6 +789,17 @@ function MixCartPanel() {
                           keyShift || style === 'crossfade' || style === 'cut' ? undefined : () => setKeyShift(true)
                         }
                         onRemove={cart.remove}
+                        joinShifted={shiftPairs.includes(`${before.fromId}>${before.toId}`)}
+                        onShiftJoin={
+                          keyShift || style === 'crossfade' || style === 'cut'
+                            ? undefined
+                            : () => {
+                                const pair = `${before.fromId}>${before.toId}`;
+                                setShiftPairs((pairs) =>
+                                  pairs.includes(pair) ? pairs.filter((p) => p !== pair) : [...pairs, pair],
+                                );
+                              }
+                        }
                         onBetterSpot={shown.length > 2 ? () => void findSpot(index - 1) : undefined}
                         onBridge={cart.isFull ? undefined : () => {
                           offered.current.clear();
@@ -1033,7 +1047,7 @@ function MixCartPanel() {
         trackCount={taping?.tracks.length ?? shown.length}
         streamPath="/listen/cart/stream"
         heading="Make link"
-        bakeBody={{ trackIds: taping?.trackIds ?? bakeIds }}
+        bakeBody={{ trackIds: taping?.trackIds ?? bakeIds, joins: (taping?.options ?? options).joins }}
         fixedOptions={taping?.options ?? options}
         story={taping?.story}
         initialTracks={taping?.tracks}
