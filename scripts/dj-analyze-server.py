@@ -66,6 +66,10 @@ SHARPS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
 _processors = None
 _key_processor = None
 
+# What the models said about the last track, before anything was decided from it.
+# The library run keeps these, so a later question needs no second pass (#263).
+RAW: dict[str, np.ndarray] = {}
+
 
 def processors():
     global _processors
@@ -81,6 +85,14 @@ def processors():
             # dbn=True: the default peak picker has no tempo model and drops
             # beats through quiet passages, so no deck could hold its grid.
             _processors = Audio2Beats(device="cuda" if torch.cuda.is_available() else "cpu", dbn=True)
+            decide = _processors.frames2beats
+
+            def keep(beat, downbeat):
+                RAW["beatLogits"] = beat.float().cpu().numpy().astype(np.float16)
+                RAW["downbeatLogits"] = downbeat.float().cpu().numpy().astype(np.float16)
+                return decide(beat, downbeat)
+
+            _processors.frames2beats = keep
     return _processors
 
 
@@ -117,7 +129,9 @@ def estimate_key(path: Path) -> str:
 
     if _key_processor is None:
         _key_processor = CNNKeyRecognitionProcessor()
-    tonic, mode = key_prediction_to_label(_key_processor(str(path))).split()
+    probabilities = _key_processor(str(path))
+    RAW["keyProbabilities"] = np.asarray(probabilities, dtype=np.float16)
+    tonic, mode = key_prediction_to_label(probabilities).split()
     return f"{SHARPS.get(tonic, tonic)} {mode}"
 
 
@@ -162,6 +176,7 @@ def packet_seconds(path: Path) -> float:
 
 
 def analyse(path: Path) -> dict:
+    RAW.clear()
     sr = 22050
     y = decode(path, sr)
     held = packet_seconds(path)

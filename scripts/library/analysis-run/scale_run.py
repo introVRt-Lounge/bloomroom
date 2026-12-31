@@ -18,6 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import numpy as np
+
 from sections import fetching, load_songformer_script
 
 SCALE = Path("/data/scale")
@@ -50,7 +52,7 @@ def infer(data, items, work):
          "--manifest", manifest, "--feature-dir", f"muq_local={features / 'muq_local'}",
          "--feature-dir", f"muq_global={features / 'muq_global'}", "--lyrics-dir", str(work / "no-lyrics"),
          "--device", "cuda:0", "--output-dir", str(work / "out" / "predictions"),
-         "--txt-output-dir", str(work / "out" / "est_txt")],
+         "--txt-output-dir", str(work / "out" / "est_txt"), "--save-logits"],
     ]
     for step in steps:
         if subprocess.run([python, "-m", *step], cwd=SCALE, env=env).returncode:
@@ -62,6 +64,13 @@ def infer(data, items, work):
             rows = rows.get("segments") or rows.get("msa") or rows.get("sections")
         if rows:
             found[path.stem] = rows
+    keep = data / "raw" / "scale"
+    keep.mkdir(parents=True, exist_ok=True)
+    for path in (work / "out" / "predictions").glob("*.logits.npz"):
+        with np.load(path) as logits:
+            part = keep / f"{path.name.removesuffix('.logits.npz')}.part.npz"
+            np.savez_compressed(part, **{name: logits[name].astype(np.float16) for name in logits.files})
+        os.replace(part, keep / f"{path.name.removesuffix('.logits.npz')}.npz")
     return found
 
 

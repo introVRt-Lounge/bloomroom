@@ -5,10 +5,11 @@ SongFormer sections for every fetched track, keeping MuQ embeddings on the way
 
     sections.py manifest.jsonl --data /data [--shard 0/2] [--limit N]
 
-Records are the JAMS files bakes read (see songformer-analyze.py). Embeddings
-are MuQ hidden layer 10, which the model computes anyway, averaged to one
-1024-value vector per second (float16, NumPy .npy), so that similarity search
-or a later model does not need the library read again.
+Records are the JAMS files bakes read (see songformer-analyze.py). What the
+model computed on the way is kept too, so that similarity search or a later
+model does not need the library read again: the frame logits behind each
+record, and MuQ and MusicFM hidden layer 10 averaged to one vector per second
+(float16).
 
 Non-commercial use only: MuQ's weights are CC BY-NC 4.0.
 """
@@ -54,6 +55,11 @@ def decode(path: Path) -> np.ndarray:
     return np.frombuffer(raw, dtype=np.float32).copy()
 
 
+def per_second(frames: np.ndarray) -> np.ndarray:
+    seconds = [frames[i : i + FRAMES_PER_SEC].mean(axis=0) for i in range(0, len(frames), FRAMES_PER_SEC)]
+    return np.stack(seconds).astype(np.float16)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest")
@@ -83,6 +89,33 @@ def main():
     script.use_fused_attention(torch)
     model = model.to("cuda")
 
+    # The frame logits, on their way to being turned into labelled sections.
+    logits_dir = data / "raw" / "songformer"
+    logits_dir.mkdir(parents=True, exist_ok=True)
+    found_logits = {}
+    remote = sys.modules[type(model).__module__]
+    decide = remote.postprocess_functional_structure
+
+    def keep_logits(logits, config):
+        for name, value in logits.items():
+            found_logits[name] = value[0].float().cpu().numpy().astype(np.float16)
+        return decide(logits, config)
+
+    remote.postprocess_functional_structure = keep_logits
+
+    music_dir = data / "embeddings" / "musicfm-msd-l10-1s"
+    music_dir.mkdir(parents=True, exist_ok=True)
+    music_pieces = []
+    predict = model.musicfm.get_predictions
+
+    def keep_music(audio):
+        out = predict(audio)
+        if audio.shape[-1] <= 30 * RATE:
+            music_pieces.append(out[1][10][0].float().cpu())
+        return out
+
+    model.musicfm.get_predictions = keep_music
+
     # The model runs MuQ over 30 s pieces in order, and over long windows; the
     # pieces alone cover the track once.
     pieces = []
@@ -110,6 +143,8 @@ def main():
                 continue
             started = time.time()
             pieces.clear()
+            music_pieces.clear()
+            found_logits.clear()
             try:
                 wav = decode(audio)
                 # A track up to the 30 s piece length makes the long window a piece too.
@@ -117,10 +152,13 @@ def main():
                     found = model(wav)
                 part = f"{record}.part"
                 script.to_jams(jams, row, found).save(part, fmt="jams")
+                if found_logits:
+                    np.savez_compressed(logits_dir / f"{item}.part.npz", **found_logits)
+                    os.replace(logits_dir / f"{item}.part.npz", logits_dir / f"{item}.npz")
                 if pieces and len(wav) > 30 * RATE:
-                    frames = torch.cat(pieces).numpy()
-                    seconds = [frames[i : i + FRAMES_PER_SEC].mean(axis=0) for i in range(0, len(frames), FRAMES_PER_SEC)]
-                    np.save(embeddings / f"{item}.npy", np.stack(seconds).astype(np.float16))
+                    for kept, folder in ((pieces, embeddings), (music_pieces, music_dir)):
+                        np.save(folder / f"{item}.part.npy", per_second(torch.cat(kept).numpy()))
+                        os.replace(folder / f"{item}.part.npy", folder / f"{item}.npy")
                 os.replace(part, record)
                 print(f"ok {item} {time.time() - started:.1f} s wall, {len(wav) / RATE:.0f} s audio", flush=True)
             except torch.cuda.OutOfMemoryError as exc:
