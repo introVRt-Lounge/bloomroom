@@ -9,7 +9,7 @@ export default class Proxy {
     public readonly id: string;
     public readonly createdAt: Date;
     /** Per-URL lifetime from mint; falls back to global default when missing (legacy store). */
-    public readonly ttlMs: number | null;
+    public ttlMs: number | null;
 
     constructor(
         public itemId: string,

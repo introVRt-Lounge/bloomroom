@@ -18,6 +18,7 @@ import { accessTokenFromRequest, decodeAccessJwtPayload } from "../request/acces
 import {
     allowsExtendedTtl,
     resolveTtlMs,
+    renewedTtlMs,
 } from "../jellyfin/proxy/streamTtl";
 import path from "path";
 import { mkdtemp, readFile, rm } from "fs/promises";
@@ -110,6 +111,7 @@ import {
     listTapes,
     loadLedger,
     markRevoked,
+    markExtended,
     nameTape,
     recordTape,
     repairLedgerArtists,
@@ -1171,6 +1173,29 @@ app.post("/streams/:id/revoke", (req, res) => {
     void markRevoked(req.params.id);
     console.log(`Listen capability revoked id=${req.params.id}`);
     res.json({ revoked: true });
+});
+
+/** Keep a recording's link alive longer. Outside `/v/*` for the same reason as revoke. */
+app.post("/streams/:id/extend", (req, res) => {
+    const proxy = ProxyManager.getProxy(req.params.id);
+    if (!proxy || !bakedAudioFilePath(proxy)) {
+        res.status(404).json({ error: "This link has already gone" });
+        return;
+    }
+    const current = proxy.expiresAt(ProxyManager.PROXY_TIMEOUT).getTime() - proxy.createdAt.getTime();
+    const renewed = renewedTtlMs(Date.now() - proxy.createdAt.getTime(), current);
+    if (!renewed) {
+        res.status(409).json({ error: "This link already lasts as long as it can be extended to right now" });
+        return;
+    }
+    if (renewed.extended && !allowsExtendedTtl(decodeAccessJwtPayload(accessTokenFromRequest(req) || ""))) {
+        res.status(403).json({ error: "Longer stream URLs require an admin Discord role." });
+        return;
+    }
+    ProxyManager.setTtl(proxy.id, renewed.ttlMs);
+    const expiresAt = proxy.expiresAt(ProxyManager.PROXY_TIMEOUT).toISOString();
+    void markExtended(proxy.id, expiresAt);
+    res.json({ expiresAt });
 });
 
 // Hand-picked mix cart: the posted order is the bake order.

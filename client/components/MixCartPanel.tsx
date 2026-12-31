@@ -95,6 +95,7 @@ function MixCartPanel() {
   const [linkCopied, setLinkCopied] = useState(false);
   const [notesCopied, setNotesCopied] = useState(false);
   const [reuse, setReuse] = useState<ReuseState | null>(null);
+  const [extendNote, setExtendNote] = useState('');
   const [style, setStyle] = useState<MixStyle>(storedStyle);
   const [reorder, setReorder] = useState(true);
   const [listening, setListening] = useState('');
@@ -133,6 +134,7 @@ function MixCartPanel() {
   // Answer "already recorded?" before the record button, not after it.
   useEffect(() => {
     setReuse(null);
+    setExtendNote('');
     if (!editorOpen || !bakeKey) return;
     let cancelled = false;
     fetch(`/listen/cart/reuse?ids=${encodeURIComponent(bakeKey)}&${optionQuery}`)
@@ -178,6 +180,19 @@ function MixCartPanel() {
   const copyCartLink = () => copyText(`${window.location.origin}/listen?cart=${encodeURIComponent(idKey)}`);
   const useExistingLink = () => {
     if (reuse?.proxyId) void copyText(`${window.location.origin}/v/${reuse.proxyId}`);
+  };
+
+  const extendExisting = async () => {
+    if (!reuse?.proxyId) return;
+    setExtendNote('');
+    try {
+      const response = await apiFetch(`/streams/${reuse.proxyId}/extend`, { method: 'POST' }, { repeatable: true });
+      const { expiresAt } = (await response.json()) as { expiresAt: string };
+      setReuse({ ...reuse, expiresAt });
+      setExtendNote('Extended.');
+    } catch (err) {
+      setExtendNote(`Not extended. ${failureReason(err)}`);
+    }
   };
 
   const chooseStyle = (next: MixStyle) => {
@@ -382,6 +397,10 @@ function MixCartPanel() {
                 <Button className="mt-2" size="sm" color="success" onPress={useExistingLink}>
                   {linkCopied ? 'Link copied' : 'Use that link'}
                 </Button>
+                <Button className="ml-2 mt-2" size="sm" variant="flat" onPress={extendExisting}>
+                  Extend the link
+                </Button>
+                {extendNote && <p className="mt-1 text-sm text-green-200">{extendNote}</p>}
               </div>
             )}
 

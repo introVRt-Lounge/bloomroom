@@ -316,6 +316,16 @@ export async function markRevoked(proxyId: string): Promise<void> {
     if (touched) await persist().catch((err) => console.warn("Listen ledger write failed:", err));
 }
 
+export async function markExtended(proxyId: string, expiresAt: string): Promise<void> {
+    let touched = false;
+    for (const entry of entries.values()) {
+        if (entry.proxyId !== proxyId) continue;
+        entry.expiresAt = expiresAt;
+        touched = true;
+    }
+    if (touched) await persist().catch((err) => console.warn("Listen ledger write failed:", err));
+}
+
 export function listTapes(
     limit = 20,
     now: Date = new Date(),
