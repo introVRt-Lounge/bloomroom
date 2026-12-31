@@ -117,7 +117,7 @@ function MixCartPanel() {
   const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean }>>([]);
   /** A move held back until the listener has seen what it does to the joins. */
   const [proposal, setProposal] = useState<
-    { next: MixCartTrack[]; name: string; effect?: MoveEffect; failed?: boolean } | null
+    { next: MixCartTrack[]; name: string; effect?: MoveEffect; failed?: boolean; position?: number } | null
   >(null);
   const [moveNote, setMoveNote] = useState('');
   /** The newest move asked for; an older answer is ignored. */
@@ -277,6 +277,41 @@ function MixCartPanel() {
       else applyOrder(next, `Moved ${name}. Joins now: ${tallyWords(effect.after)}.`);
     } catch {
       if (asked === moveAsked.current) setProposal({ next, name, failed: true });
+    }
+  };
+
+  /** Ask where else either track of a weak join could go; nothing moves until confirmed. */
+  const findSpot = async (join: number) => {
+    const asked = ++moveAsked.current;
+    setProposal(null);
+    setMoveNote('Looking for a better spot…');
+    try {
+      const response = await apiFetch(
+        '/listen/cart/better-spot',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trackIds: bakeIds, ...options, join }),
+        },
+        { repeatable: true },
+      );
+      const { spot } = (await response.json()) as {
+        spot: { itemId: string; order: string[]; preview: SetPreview } | null;
+      };
+      if (asked !== moveAsked.current || !plan) return;
+      if (!spot) {
+        setMoveNote('No other position for either track blends better without dropping something.');
+        return;
+      }
+      setMoveNote('');
+      setProposal({
+        next: spot.order.flatMap((id) => inCart.get(id) ?? []),
+        name: nameOf(spot.itemId),
+        effect: moveEffect(plan, spot.preview),
+        position: spot.order.indexOf(spot.itemId) + 1,
+      });
+    } catch (err) {
+      if (asked === moveAsked.current) setMoveNote(`Could not look for a better spot. ${failureReason(err)}`);
     }
   };
 
@@ -688,6 +723,7 @@ function MixCartPanel() {
                           keyShift || style === 'crossfade' || style === 'cut' ? undefined : () => setKeyShift(true)
                         }
                         onRemove={cart.remove}
+                        onBetterSpot={shown.length > 2 ? () => void findSpot(index - 1) : undefined}
                       >
                         <JoinAudition
                           join={before}
@@ -822,7 +858,10 @@ function MixCartPanel() {
                 {proposal.effect ? (
                   <>
                     <p className="font-semibold">
-                      Moving {proposal.name} makes the mix worse. Now: {tallyWords(proposal.effect.before)}. After:{' '}
+                      {proposal.position
+                        ? `Better spot found: move ${proposal.name} to number ${proposal.position}.`
+                        : `Moving ${proposal.name} makes the mix worse.`}{' '}
+                      Now: {tallyWords(proposal.effect.before)}. After:{' '}
                       {tallyWords(proposal.effect.after)}.
                     </p>
                     <ul className="mt-1">
@@ -846,7 +885,7 @@ function MixCartPanel() {
                 <div className="mt-2 flex gap-2">
                   {(proposal.effect || proposal.failed) && (
                     <Button size="sm" color="warning" variant="flat" onPress={() => applyOrder(proposal.next, '')}>
-                      Move it anyway
+                      {proposal.position ? 'Move it' : 'Move it anyway'}
                     </Button>
                   )}
                   <Button

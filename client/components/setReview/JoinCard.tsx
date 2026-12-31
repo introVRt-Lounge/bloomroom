@@ -18,7 +18,7 @@ function place(ms: number, section: string | null): string {
 }
 
 /** What happens between two tracks, from the plan the bake will run. */
-function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
+function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, children }: {
   join: PreviewJoin;
   from: PreviewTrack;
   to: PreviewTrack;
@@ -26,6 +26,8 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
   /** Absent when key shift is already on or this mix style cannot shift. */
   onKeyShift?: () => void;
   onRemove: (itemId: string) => void;
+  /** Absent when there is nowhere else for either track to go. */
+  onBetterSpot?: () => void;
   /** The audition controls. */
   children?: React.ReactNode;
 }) {
@@ -88,6 +90,11 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
         </p>
       ))}
       {children}
+      {onBetterSpot && (join.verdict === 'clash' || join.verdict === 'workable') && (
+        <Button className="mr-2 mt-2" size="sm" variant="flat" onPress={onBetterSpot}>
+          Find a better spot
+        </Button>
+      )}
       {risky && (
         <div className="mt-2 flex flex-wrap gap-2">
           {onKeyShift && join.keyRelation === 'clash' && (

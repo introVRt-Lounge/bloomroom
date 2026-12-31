@@ -124,6 +124,7 @@ import {
     withCrossfadeBakeKey,
 } from "../audio/crossfade";
 import { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
+import { betterSpot } from "../audio/betterSpot";
 import { stripContinuousBakeKey, wantContinuousMix } from "../audio/djStructure";
 import { buildSet } from "../audio/setPreview";
 import { joinWindow, renderAudition, waveformsPath } from "../audio/joinAudition";
@@ -934,14 +935,16 @@ async function plannedSet(body: Record<string, unknown>) {
     const beat = stripBeatmatchBakeKey(continuous.bakeKey);
     const fade = stripCrossfadeBakeKey(beat.bakeKey);
     const tracks = await client.getAudioTracksByIds(trackIds);
-    const built = buildSet(tracks.map(previewInput), {
+    const inputs = tracks.map(previewInput);
+    const options = {
         crossfadeMs: fade.crossfadeMs,
         beatmatch: beat.beatmatch,
         continuous: continuous.continuous,
         keepOrder: order.keepOrder,
         keyShift: shifting.keyShift,
-    });
-    return { ...built, continuous: continuous.continuous };
+    };
+    const built = buildSet(inputs, options);
+    return { ...built, continuous: continuous.continuous, inputs, options };
 }
 
 app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
@@ -956,6 +959,21 @@ app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
     } catch (error) {
         logJellyfinError("Error planning a mix cart:", error);
         res.status(500).json({ error: "Could not plan this set" });
+    }
+});
+
+/** Where else one track of a weak join could go (#367). `spot` is null when nowhere is better. */
+app.post("/listen/cart/better-spot", requireJellyfin, async (req, res) => {
+    try {
+        const set = await plannedSet(req.body);
+        if (!set) {
+            res.status(400).json({ error: "Add tracks to the mix cart first" });
+            return;
+        }
+        res.json({ spot: betterSpot(set.inputs, set.options, Number(req.body?.join)) });
+    } catch (error) {
+        logJellyfinError("Error looking for a better spot:", error);
+        res.status(500).json({ error: "Could not look for a better spot" });
     }
 });
 
