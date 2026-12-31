@@ -6,9 +6,18 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react';
-import { ArrowUturnLeftIcon, LockClosedIcon, LockOpenIcon } from '@heroicons/react/24/outline';
+import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress, Spinner } from '@heroui/react';
+import {
+  ArrowUturnLeftIcon,
+  LockClosedIcon,
+  LockOpenIcon,
+  SpeakerWaveIcon,
+  SpeakerXMarkIcon,
+} from '@heroicons/react/24/outline';
 import { useMixCart } from '../MixCartContext';
+import { chimeMuted, playChime, setChimeMuted, unlockChime } from '../mixBuddyChime';
+import { formatOffsetMs } from '../../src/audio/listenCue';
+import type { ListenEvent, ListenStage } from '../../src/audio/mixBuddyListen';
 import type { BuddyResult, BuddyRow } from '../../src/audio/mixBuddyService';
 import type { BuddyJoin } from '../../src/audio/mixBuddy';
 
@@ -28,20 +37,49 @@ const RELATION_WORDS: Record<string, string> = {
   clash: 'keys clash',
 };
 
+const STAGE_WORDS: Record<ListenStage, string> = {
+  known: 'already heard',
+  waiting: 'waiting its turn',
+  fetching: 'fetching the file from the library',
+  listening: 'listening for the beat and key',
+  heard: 'heard it',
+  failed: 'could not listen',
+};
+
+const SETTLED: ListenStage[] = ['known', 'heard', 'failed'];
+
 function facts(row?: BuddyRow): string {
   if (!row) return '';
-  return [row.bpm ? `${Math.round(row.bpm)} BPM` : null, row.camelot].filter(Boolean).join(' · ') || 'not analysed';
+  const length = row.runtimeTicks ? formatOffsetMs(row.runtimeTicks / 10_000) : null;
+  return [
+    length,
+    row.playMs ? `plays about ${formatOffsetMs(row.playMs)}` : null,
+    row.bpm ? `${Math.round(row.bpm)} BPM` : 'no BPM',
+    row.camelot ?? 'no key',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-function title(row?: BuddyRow): string {
-  return [row?.name || 'Untitled', row?.artist].filter(Boolean).join(' · ');
+/** Reads the NDJSON the listen route streams. */
+async function readLines(response: Response, onEvent: (event: ListenEvent) => void): Promise<void> {
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (buffer + value).split('\n');
+    buffer = lines.pop()!;
+    for (const line of lines) if (line) onEvent(JSON.parse(line));
+  }
 }
 
 function joinWords(join: BuddyJoin): string {
   const parts = [join.keyRelation ? RELATION_WORDS[join.keyRelation] : 'key unknown'];
-  if (join.tempoGapPct != null) {
-    parts.push(`tempo ${join.tempoGapPct > 0 ? '+' : ''}${join.tempoGapPct}%`);
-  }
+  parts.push(
+    join.tempoGapPct == null ? 'tempo unknown' : `tempo ${join.tempoGapPct > 0 ? '+' : ''}${join.tempoGapPct}%`,
+  );
+  if (join.gaps.length) parts.push(join.gaps.join('; '));
   return parts.join(', ');
 }
 
@@ -51,6 +89,11 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
   const [swapped, setSwapped] = useState<BuddyResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [heard, setHeard] = useState<Record<string, ListenEvent>>({});
+  const [listening, setListening] = useState(false);
+  const [muted, setMuted] = useState(chimeMuted);
+  /** Set when a verdict is one the operator is waiting for, not a pin redraw. */
+  const announce = useRef(true);
   /** Tracks already swapped out, so the next press does not bring them back. */
   const seen = useRef(new Set<string>());
 
@@ -68,19 +111,46 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
     return response.json();
   };
 
+  const title = (row?: BuddyRow, id = row?.itemId) => {
+    const carted = cart.tracks.find((t) => t.itemId === id);
+    return [row?.name || carted?.name || 'Untitled', row?.artist || carted?.artist].filter(Boolean).join(' · ');
+  };
+
   useEffect(() => {
+    if (!isOpen) announce.current = true;
     if (!isOpen || !trackIds.length) return;
-    let cancelled = false;
+    const abort = new AbortController();
     setError('');
-    ask(false)
-      .then((data) => !cancelled && setResult(data))
-      .catch(() => !cancelled && setError('Mix buddy could not read this cart.'));
-    return () => {
-      cancelled = true;
-    };
+    setListening(true);
+    setHeard({});
+    (async () => {
+      const response = await fetch('/listen/cart/mixbuddy/listen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackIds }),
+        signal: abort.signal,
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      await readLines(response, (event) => {
+        if (event.stage !== 'known') announce.current = true;
+        setHeard((now) => ({ ...now, [event.itemId]: event }));
+      });
+      const data = await ask(false);
+      if (abort.signal.aborted) return;
+      setResult(data);
+      setListening(false);
+      if (announce.current) playChime();
+      announce.current = false;
+    })().catch(() => {
+      if (abort.signal.aborted) return;
+      setListening(false);
+      setError('Mix buddy could not read this cart.');
+    });
+    return () => abort.abort();
   }, [isOpen, request]);
 
   const fix = async () => {
+    unlockChime();
     setBusy(true);
     setError('');
     try {
@@ -105,6 +175,9 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
         'Fixed the mix',
       );
       setSwapped(data);
+      // A changed cart is judged again and chimes then; an unchanged one now.
+      if (data.swaps?.length) announce.current = true;
+      else playChime();
     } catch {
       setError('Fix my mix failed. Your cart is unchanged.');
     } finally {
@@ -115,21 +188,40 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
   const rows = new Map(
     [...(swapped?.rows ?? []), ...(result?.rows ?? [])].map((r) => [r.itemId, r]),
   );
-  const critique = result?.critique;
-  const dropped = new Map(critique?.dropped.map((d) => [d.itemId, d.reason]) ?? []);
+  const settled = trackIds.filter((id) => SETTLED.includes(heard[id]?.stage)).length;
+  // While anything is still being listened to, the last verdict is out of date.
+  const waiting = listening && Object.values(heard).some((e) => e.stage !== 'known');
+  const critique = waiting ? undefined : result?.critique;
+  const dropped = new Map(critique?.dropped.map((d) => [d.itemId, d]) ?? []);
   // Bake order first, then whatever the bake would leave out.
   const listed = critique
     ? [...critique.order, ...trackIds.filter((id) => !critique.order.includes(id))].filter((id) =>
         trackIds.includes(id),
       )
-    : [];
+    : trackIds;
   const clashes = critique?.joins.filter((j) => j.verdict === 'clash').length ?? 0;
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="3xl" scrollBehavior="inside">
       <ModalContent>
         <ModalHeader className="flex-col items-start gap-1">
-          <span>Mix buddy</span>
+          <span className="flex items-center gap-2">
+            Mix buddy
+            <Button
+              isIconOnly
+              size="sm"
+              variant="light"
+              aria-label={muted ? 'Unmute the verdict beep' : 'Mute the verdict beep'}
+              aria-pressed={muted}
+              onPress={() => {
+                unlockChime();
+                setChimeMuted(!muted);
+                setMuted(!muted);
+              }}
+            >
+              {muted ? <SpeakerXMarkIcon className="w-4 h-4" /> : <SpeakerWaveIcon className="w-4 h-4" />}
+            </Button>
+          </span>
           {critique && (
             <span className="text-sm font-normal text-gray-400" data-testid="buddy-summary">
               {critique.score == null
@@ -146,7 +238,18 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               {error}
             </p>
           )}
-          {!critique && !error && <p className="text-sm text-gray-400">Listening to your cart…</p>}
+          {!critique && !error && (
+            <Progress
+              size="sm"
+              label={
+                settled < trackIds.length
+                  ? `Listening to your cart: ${settled} of ${trackIds.length} tracks done`
+                  : 'Working out the running order'
+              }
+              value={settled}
+              maxValue={trackIds.length || 1}
+            />
+          )}
 
           {swapped && (
             <div className="rounded border border-gray-700 p-3 text-sm" data-testid="buddy-swaps">
@@ -158,16 +261,16 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               <ul className="mt-1 space-y-1">
                 {swapped.swaps?.map((s) => (
                   <li key={s.inId}>
-                    <span className="text-gray-500 line-through">{title(rows.get(s.outId))}</span>
+                    <span className="text-gray-500 line-through">{title(rows.get(s.outId), s.outId)}</span>
                     {' → '}
-                    <span>{title(rows.get(s.inId))}</span>
+                    <span>{title(rows.get(s.inId), s.inId)}</span>
                     <span className="block text-xs text-gray-500">{s.reason}</span>
                   </li>
                 ))}
               </ul>
               {swapped.pinnedProblems?.map((p) => (
                 <p key={p.itemId} className="mt-1 text-xs text-amber-300">
-                  Kept {title(rows.get(p.itemId))}: {p.reason}
+                  Kept {title(rows.get(p.itemId), p.itemId)}: {p.reason}
                 </p>
               ))}
             </div>
@@ -179,11 +282,14 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               const track = cart.tracks.find((t) => t.itemId === id);
               const join = critique?.joins.find((j) => j.toId === id);
               const kept = Boolean(track?.pinned || row?.favorite);
+              const step = heard[id];
+              const drop = dropped.get(id);
               return (
                 <li key={id} className="border-b border-gray-800 py-2">
                   {join && (
                     <p className={`pb-1 text-xs ${VERDICT_STYLE[join.verdict]}`}>
                       {join.verdict}: {joinWords(join)}
+                      {join.advice && <span className="block text-gray-400">{join.advice}</span>}
                     </p>
                   )}
                   <div className="flex items-center gap-2">
@@ -191,27 +297,43 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
                       isIconOnly
                       size="sm"
                       variant={kept ? 'flat' : 'light'}
-                      aria-label={`${track?.pinned ? 'Unpin' : 'Pin'} ${row?.name || 'track'}`}
+                      aria-label={`${track?.pinned ? 'Unpin' : 'Pin'} ${row?.name || track?.name || 'track'}`}
                       aria-pressed={kept}
                       isDisabled={row?.favorite}
                       onPress={() => cart.togglePin(id)}
                     >
                       {kept ? <LockClosedIcon className="w-4 h-4" /> : <LockOpenIcon className="w-4 h-4" />}
                     </Button>
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1" data-testid="buddy-row">
                       <span className="block truncate">
-                        {title(row)}
+                        {title(row, id)}
                         {row?.favorite && (
                           <span className="ml-2 text-amber-300" title="Favourite, always kept">
                             ★
                           </span>
                         )}
                       </span>
-                      {dropped.has(id) && (
-                        <span className="block text-xs text-red-300">Bake would drop it: {dropped.get(id)}</span>
+                      {waiting ? (
+                        <span className="flex items-center gap-2 text-xs text-gray-400">
+                          {step && !SETTLED.includes(step.stage) && step.stage !== 'waiting' && (
+                            <Spinner size="sm" aria-label={`Working on ${row?.name || track?.name || 'track'}`} />
+                          )}
+                          {step ? STAGE_WORDS[step.stage] : 'looking it up'}
+                          {step?.detail ? `: ${step.detail}` : ''}
+                        </span>
+                      ) : (
+                        <span className="block text-xs text-gray-400">{facts(row)}</span>
+                      )}
+                      {!waiting && step?.stage === 'failed' && (
+                        <span className="block text-xs text-amber-300">Could not listen: {step.detail}</span>
+                      )}
+                      {drop && (
+                        <span className="block text-xs text-red-300">
+                          Bake would drop it: {drop.reason}
+                          <span className="block text-gray-400">{drop.advice}</span>
+                        </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-gray-400">{facts(row)}</span>
                   </div>
                 </li>
               );

@@ -36,6 +36,7 @@ import {
 import { useMixCart, type MixCartTrack } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
+import { unlockChime } from '../mixBuddyChime';
 
 type ReuseState = {
   reused: boolean;
@@ -158,7 +159,10 @@ function MixCartPanel() {
               Undo
             </Button>
           )}
-          <Button size="sm" variant="flat" onPress={() => setBuddyOpen(true)}>
+          <Button size="sm" variant="flat" onPress={() => {
+              unlockChime();
+              setBuddyOpen(true);
+            }}>
             Mix buddy
           </Button>
           <Button size="sm" color="primary" onPress={() => setEditorOpen(true)}>

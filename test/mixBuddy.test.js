@@ -104,3 +104,26 @@ test("tries the other side of a clash when nothing fits in the blamed slot", () 
     assert.deepEqual(fix.swaps.map((s) => [s.outId, s.inId]), [["a", "new"]]);
     assert.equal(fix.critique.score, 100);
 });
+
+test("says how long each track is likely to play, and what to do about a drop", () => {
+    const c = critiqueMix([track("a", 124, "A minor"), track("b", 126, "A minor"), track("c", 170, "A minor")]);
+    assert.ok(c.playMs.a > 0 && c.playMs.a <= 200_000);
+    assert.equal(c.playMs.c, undefined);
+    assert.match(c.dropped[0].advice, /170 BPM/);
+});
+
+test("drops a second version and a vanished track, as the bake does", () => {
+    const c = critiqueMix([
+        track("a", 126, "A minor", { song: "s" }),
+        track("b", 126, "A minor", { song: "s" }),
+        { itemId: "gone", name: null, artist: null, report: null, missing: true },
+    ]);
+    assert.deepEqual(c.order, ["a"]);
+    assert.deepEqual(c.dropped.map((d) => d.itemId).sort(), ["b", "gone"]);
+});
+
+test("names the figure that is missing from a join", () => {
+    const c = critiqueMix([track("a", 126, "A minor"), track("b", null, "A minor")]);
+    assert.equal(c.joins[0].verdict, "unknown");
+    assert.deepEqual(c.joins[0].gaps, ["no tempo for song b"]);
+});

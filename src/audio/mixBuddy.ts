@@ -8,7 +8,7 @@
  */
 
 import type { DjTrackReport } from "./djAnalyze";
-import { camelotCode, keyRelation, type KeyRelation } from "./camelot";
+import { camelotCode, compatibleKeys, keyRelation, type KeyRelation } from "./camelot";
 import {
     chooseSetOrder,
     sameArtist,
@@ -30,6 +30,8 @@ export type BuddyTrack = {
     song?: string | null;
     /** Pinned by the operator, or a favourite: flagged, never swapped. */
     pinned?: boolean;
+    /** The media server no longer has it. */
+    missing?: boolean;
 };
 
 export type BuddyJoin = {
@@ -39,13 +41,19 @@ export type BuddyJoin = {
     /** Tempo change into the next track, in percent, after half/double time. */
     tempoGapPct: number | null;
     verdict: "smooth" | "workable" | "clash" | "unknown";
+    /** Which figure is absent, and from which track, when it cannot be judged. */
+    gaps: string[];
+    /** What to do about it; null when there is nothing to do. */
+    advice: string | null;
 };
 
 export type Critique = {
     /** Item ids in the order the bake would play them; dropped tracks are not in it. */
     order: string[];
     joins: BuddyJoin[];
-    dropped: Array<{ itemId: string; reason: string }>;
+    dropped: Array<{ itemId: string; reason: string; advice: string }>;
+    /** How long each kept track is likely to be heard, in output time. */
+    playMs: Record<string, number>;
     unanalysed: string[];
     /** Share of judged joins that are not clashes, 0-100; null with nothing to judge. */
     score: number | null;
@@ -69,6 +77,55 @@ function tempoGapPct(a: number | null, b: number | null): number | null {
     return Math.round(nearest * 1000) / 10;
 }
 
+function label(track: BuddyTrack): string {
+    return track.name || "an unnamed track";
+}
+
+/** Name what is missing, so "cannot judge" never points at the wrong figure. */
+function joinGaps(from: BuddyTrack, to: BuddyTrack): string[] {
+    return [from, to].flatMap((t) => {
+        if (!t.report) return [`${label(t)} has not been analysed`];
+        const absent = [
+            t.report.medianBpm ? null : "tempo",
+            camelotCode(t.report.key) ? null : "key",
+        ].filter(Boolean);
+        return absent.length ? [`no ${absent.join(" or ")} for ${label(t)}`] : [];
+    });
+}
+
+function joinAdvice(join: Omit<BuddyJoin, "advice">, from: BuddyTrack, to: BuddyTrack): string | null {
+    if (join.verdict === "unknown") return "Listen again; if it still cannot be read, swap that track.";
+    if (join.verdict === "workable") {
+        return join.keyRelation === "boost"
+            ? "Fine to keep: the key change lifts the energy."
+            : "Fine to keep: the bake stretches the tempo to match.";
+    }
+    if (join.verdict !== "clash") return null;
+    const fixes: string[] = [];
+    if (join.keyRelation === "clash") {
+        const codes = compatibleKeys(from.report!.key).map((k) => k.code);
+        fixes.push(`swap ${label(to)} for a track in ${codes.join(", ")}`);
+    }
+    const a = from.report?.medianBpm;
+    if (a && join.tempoGapPct != null && tempoScore(a, to.report!.medianBpm) === 0) {
+        fixes.push(`put a track near ${Math.round(a * (1 + join.tempoGapPct / 200))} BPM between them`);
+    }
+    return `To fix: ${fixes.join(", or ")}. Fix my mix does this for unpinned tracks.`;
+}
+
+function dropAdvice(reason: string, track: BuddyTrack): string {
+    if (reason.startsWith("tempo")) {
+        return `Swap it, or add tracks near ${Math.round(track.report!.medianBpm!)} BPM to bridge to it. Pinning will not keep it in the recording.`;
+    }
+    if (reason.startsWith("grid")) {
+        return "Its beat drifts where a join would fall. Try another version (Longer, in Build a mix), or swap it.";
+    }
+    if (reason.startsWith("cue window too short")) {
+        return "Too little of it mixes cleanly. Try a longer version (Longer, in Build a mix), or swap it.";
+    }
+    return "It has no good exit point. Try another version (Longer, in Build a mix), or swap it.";
+}
+
 export function judgeJoin(from: BuddyTrack, to: BuddyTrack): BuddyJoin {
     const a = orderable(from);
     const b = orderable(to);
@@ -79,7 +136,15 @@ export function judgeJoin(from: BuddyTrack, to: BuddyTrack): BuddyJoin {
     else if (relation == null || gap == null) verdict = "unknown";
     else if (relation === "boost" || Math.abs(gap) > 4) verdict = "workable";
     else verdict = "smooth";
-    return { fromId: from.itemId, toId: to.itemId, keyRelation: relation, tempoGapPct: gap, verdict };
+    const join = {
+        fromId: from.itemId,
+        toId: to.itemId,
+        keyRelation: relation,
+        tempoGapPct: gap,
+        verdict,
+        gaps: joinGaps(from, to),
+    };
+    return { ...join, advice: joinAdvice(join, from, to) };
 }
 
 function arrange(tracks: BuddyTrack[], keepOrder: boolean): BuddyTrack[] {
@@ -90,15 +155,34 @@ function arrange(tracks: BuddyTrack[], keepOrder: boolean): BuddyTrack[] {
 export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } = {}): Critique {
     const keepOrder = Boolean(opts.keepOrder);
     const dropped: Critique["dropped"] = [];
-    let kept = tracks.slice();
+    // As the bake does first: gone from the library, then one version per song.
+    const songs = new Set<string>();
+    let kept = tracks.filter((t) => {
+        if (t.missing) {
+            dropped.push({
+                itemId: t.itemId,
+                reason: "it is no longer in the library",
+                advice: "Remove it, then add it again from search.",
+            });
+            return false;
+        }
+        if (t.song && songs.has(t.song)) {
+            dropped.push({
+                itemId: t.itemId,
+                reason: "another version of this song is already in the mix",
+                advice: "Remove it. To use this version instead, remove the other one.",
+            });
+            return false;
+        }
+        if (t.song) songs.add(t.song);
+        return true;
+    });
 
     if (kept.length > 2) {
         const out = new Set(selectIncompatibleTracks(kept.map(orderable)));
         for (const at of out) {
-            dropped.push({
-                itemId: kept[at].itemId,
-                reason: `tempo (${kept[at].report?.medianBpm} BPM) does not bridge to any other track`,
-            });
+            const reason = `tempo (${kept[at].report?.medianBpm} BPM) does not bridge to any other track`;
+            dropped.push({ itemId: kept[at].itemId, reason, advice: dropAdvice(reason, kept[at]) });
         }
         kept = kept.filter((_, i) => !out.has(i));
     }
@@ -110,20 +194,27 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
         const unfit = selectUnfitRows(plan);
         if (!unfit.length || unfit.length === plan.rows.length) break;
         for (const at of unfit) {
-            dropped.push({
-                itemId: kept[at].itemId,
-                reason: describeUnfitReason(plan.rows[at], at === plan.rows.length - 1, at === 0),
-            });
+            const reason = describeUnfitReason(plan.rows[at], at === plan.rows.length - 1, at === 0);
+            dropped.push({ itemId: kept[at].itemId, reason, advice: dropAdvice(reason, kept[at]) });
         }
         kept = arrange(kept.filter((_, i) => !unfit.includes(i)), keepOrder);
     }
 
     const joins = kept.slice(1).map((to, i) => judgeJoin(kept[i], to));
+    // A lone track is not planned: it plays whole.
+    const playMs: Critique["playMs"] = {};
+    const plan = kept.length > 1 ? planDjSet(kept.map((t) => t.report)) : null;
+    kept.forEach((t, i) => {
+        const row = plan?.rows[i].track;
+        if (row?.playMs) playMs[t.itemId] = Math.round(row.playMs / row.tempoRatio);
+        else if (!plan && t.report) playMs[t.itemId] = Math.round(t.report.durationSec * 1000);
+    });
     const judged = joins.filter((j) => j.verdict !== "unknown");
     return {
         order: kept.map((t) => t.itemId),
         joins,
         dropped,
+        playMs,
         unanalysed: tracks.filter((t) => !t.report).map((t) => t.itemId),
         score: judged.length
             ? Math.round((100 * judged.filter((j) => j.verdict !== "clash").length) / judged.length)
