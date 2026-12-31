@@ -4,6 +4,8 @@
  * must be called from a press.
  */
 
+import { amplitude, playback } from './playbackVolume';
+
 const MUTE_KEY = 'mixBuddyMuted';
 let context: AudioContext | null = null;
 
@@ -25,7 +27,9 @@ export function unlockChime(): void {
 }
 
 export function playChime(): void {
-  if (!context || context.state !== 'running' || chimeMuted()) return;
+  const { level, muted } = playback();
+  const peak = 0.12 * amplitude(level);
+  if (!context || context.state !== 'running' || chimeMuted() || muted || peak <= 0) return;
   const now = context.currentTime;
   // A rising major third then fifth: E5, A5.
   [659.25, 880].forEach((frequency, i) => {
@@ -34,8 +38,8 @@ export function playChime(): void {
     const at = now + i * 0.11;
     oscillator.frequency.value = frequency;
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(0.12, at + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
+    gain.gain.linearRampToValueAtTime(peak, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(Math.min(0.001, peak / 10), at + 0.22);
     oscillator.connect(gain).connect(context!.destination);
     oscillator.start(at);
     oscillator.stop(at + 0.23);

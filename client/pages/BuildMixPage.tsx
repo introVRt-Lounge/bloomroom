@@ -28,6 +28,8 @@ import { isQuestBrowser } from '../questBrowser';
 import { useMixCart } from '../MixCartContext';
 import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
 import MixCartPanel from '../components/MixCartPanel';
+import VolumeControl from '../components/VolumeControl';
+import { followPlayback } from '../playbackVolume';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
 import { apiFetch, failureReason } from '../../src/httpRetry';
@@ -141,6 +143,7 @@ function BuildMixPage() {
   const [loadError, setLoadError] = useState('');
   const { albumRequestsEnabled } = useSiteConfig();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const unfollowRef = useRef<() => void>(() => undefined);
   const positionRef = useRef(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -324,6 +327,7 @@ function BuildMixPage() {
     wheelTravel.current = 0;
     const audio = audioRef.current;
     audioRef.current = null;
+    unfollowRef.current();
     if (audio) {
       audio.pause();
       // Drop the source so the download, and the server's transcode, end now.
@@ -364,6 +368,8 @@ function BuildMixPage() {
       });
       audio.addEventListener('error', failed);
       audioRef.current = audio;
+      unfollowRef.current();
+      unfollowRef.current = followPlayback(audio);
       moveTo(at);
       setPlaying(row);
       void audio.play().catch(failed);
@@ -720,6 +726,8 @@ function BuildMixPage() {
 
         <div className="min-w-0 flex-1">
           <div ref={headerRef} className="sticky top-0 z-30 bg-background py-2">
+          {/* Sticky, so it is in reach however far down the playing row is. */}
+          <VolumeControl className="mb-2" />
           <Input
             ref={searchRef}
             type="search"

@@ -44,6 +44,7 @@ import JoinAudition from './setReview/JoinAudition';
 import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import SetArc from './setReview/SetArc';
+import VolumeControl from './VolumeControl';
 import { linerNotes, setStory } from '../../src/audio/setStory';
 import TrackCover from './setReview/TrackCover';
 import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
@@ -330,6 +331,7 @@ function MixCartPanel() {
         <ModalContent>
           <ModalHeader className="flex-col items-start gap-1">
             <span className="lounge-title">Review &amp; record</span>
+            <VolumeControl />
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
               {summary}
               {' · '}
