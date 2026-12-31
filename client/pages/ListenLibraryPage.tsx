@@ -4,16 +4,12 @@ import { Input, Card, CardBody, Button } from '@heroui/react';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { formatRuntime } from '../formatRuntime';
 import { fetchUiConfig } from '../uiConfig';
-import AlbumMintModal from '../components/AlbumMintModal';
+import ListenTabs from '../components/ListenTabs';
 import AlbumRequestPanel from '../components/AlbumRequestPanel';
 import AlbumReadyToastWatcher from '../components/AlbumReadyToastWatcher';
-import AlbumWantShelf from '../components/AlbumWantShelf';
 import YoutubeListenPanel from '../components/YoutubeListenPanel';
 import MixCartPanel from '../components/MixCartPanel';
-import MixCartPastePanel from '../components/MixCartPastePanel';
-import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
 import TrackCover from '../components/setReview/TrackCover';
-import RecentTapesShelf from '../components/RecentTapesShelf';
 import { useMixCart } from '../MixCartContext';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
 
@@ -78,9 +74,6 @@ function ListenLibraryPage() {
   );
   const [albumRequestsEnabled, setAlbumRequestsEnabled] = useState(false);
   const [youtubePasteEnabled, setYoutubePasteEnabled] = useState(true);
-  const [genres, setGenres] = useState<GenreCount[]>([]);
-  const [genre, setGenre] = useState('');
-  const [genreMixOpen, setGenreMixOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,22 +87,6 @@ function ListenLibraryPage() {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!libraryId) return;
-    let cancelled = false;
-    void fetchGenres(libraryId)
-      .then((list) => {
-        if (!cancelled) setGenres(list);
-      })
-      .catch((err) => {
-        console.error('Error fetching music genres:', err);
-        if (!cancelled) setGenres([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [libraryId]);
 
   useEffect(() => {
     if (!libraryId) return;
@@ -174,7 +151,7 @@ function ListenLibraryPage() {
   if (loading) {
     return (
       <div className="w-full p-4 sm:p-8">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
+        <h1 className="sr-only">{title}</h1>
         <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
           {Array.from({ length: 20 }, (_, i) => (
             <Card key={i} className="bg-gray-800 animate-pulse">
@@ -191,7 +168,7 @@ function ListenLibraryPage() {
   if (error && albums.length === 0) {
     return (
       <div className="w-full p-4 sm:p-8">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
+        <h1 className="sr-only">{title}</h1>
         <div className="text-red-400 text-center" role="alert">
           <p>{error}</p>
           <Button className="mt-4" color="primary" onPress={() => window.location.reload()}>
@@ -203,13 +180,12 @@ function ListenLibraryPage() {
   }
 
   return (
+    <>
+    <ListenTabs libraryId={libraryId} />
     <div className="w-full p-4 sm:p-8">
       <div className="mb-6 sm:mb-8">
-        <Button variant="ghost" className="mb-4" onPress={() => navigate('/listen')}>
-          ← Music libraries
-        </Button>
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4">{title}</h1>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
+        <h1 className="sr-only">{title}</h1>
+        <div>
           <div className="w-full max-w-md">
             <Input
               type="search"
@@ -244,36 +220,7 @@ function ListenLibraryPage() {
                 : `Latest ${albums.length} additions · press / to search the rest`}
             </p>
           </div>
-          <div className="flex w-full max-w-xl flex-col gap-3 sm:flex-row sm:items-center">
-            {genres.length > 0 && (
-              <>
-                <GenrePicker
-                  label="Genre mix"
-                  placeholder="Pick a genre"
-                  ariaLabel="Genre mix genre"
-                  genres={genres}
-                  value={genre}
-                  onChange={setGenre}
-                  className="flex-1"
-                />
-                <Button
-                  color="primary"
-                  isDisabled={!genre}
-                  onPress={() => setGenreMixOpen(true)}
-                >
-                  Start genre mix
-                </Button>
-              </>
-            )}
-            <Button
-              variant="bordered"
-              onPress={() => navigate(`/listen/${libraryId}/mix`)}
-            >
-              Build a mix
-            </Button>
-          </div>
         </div>
-        <MixCartPastePanel libraryId={libraryId} />
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
@@ -383,30 +330,11 @@ function ListenLibraryPage() {
         <YoutubeListenPanel seedQuery={searchQuery} />
       )}
 
-      <RecentTapesShelf />
-
-      {albumRequestsEnabled && (
-        <>
-          <AlbumReadyToastWatcher />
-          <AlbumWantShelf />
-        </>
-      )}
-
-      {libraryId && genre && (
-        <AlbumMintModal
-          isOpen={genreMixOpen}
-          onClose={() => setGenreMixOpen(false)}
-          albumId={genre}
-          albumName={`${genre} genre mix`}
-          trackCount={20}
-          heading="Genre mix radio"
-          previewPath={`/music/${libraryId}/genres/${encodeURIComponent(genre)}/mix`}
-          streamPath={`/music/${libraryId}/genres/${encodeURIComponent(genre)}/mix`}
-        />
-      )}
+      {albumRequestsEnabled && <AlbumReadyToastWatcher />}
 
       <MixCartPanel />
     </div>
+    </>
   );
 }
 

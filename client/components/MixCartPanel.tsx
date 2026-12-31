@@ -46,6 +46,8 @@ import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import SetArc from './setReview/SetArc';
 import VolumeControl from './VolumeControl';
+import { useLibraries } from '../LibrariesContext';
+import { isListenLibrary } from '../../src/jellyfin/libraryModes';
 import { linerNotes, setStory } from '../../src/audio/setStory';
 import TrackCover from './setReview/TrackCover';
 import { moveEffect, orderStory, tallyWords, type MoveEffect } from '../../src/audio/moveEffect';
@@ -101,6 +103,8 @@ function MixCartPanel() {
   } | null>(null);
   const { libraryId } = useParams();
   const navigate = useNavigate();
+  const { libraries } = useLibraries();
+  const tapesId = libraryId ?? libraries.find((lib) => isListenLibrary(lib.type))?.itemId;
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   /** Touch path: tap a handle to pick up, tap a gap to drop. No sustained contact. */
@@ -203,7 +207,8 @@ function MixCartPanel() {
   const showPastMixes = () => {
     const shelf = document.getElementById('recent-tapes');
     if (shelf) shelf.scrollIntoView({ behavior: 'smooth' });
-    else navigate(`/listen/${libraryId}#recent-tapes`);
+    // An album page names no library, so its past mixes are in the first one.
+    else navigate(tapesId ? `/listen/${tapesId}/tapes` : '/listen');
   };
 
   const copyText = async (text: string) => {
@@ -517,7 +522,7 @@ function MixCartPanel() {
       {cart.count === 0 ? (
         <aside
           aria-label="Mix cart"
-          className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+          className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
         >
           <div className="flex w-full flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -536,7 +541,7 @@ function MixCartPanel() {
                 Bring those tracks back
               </Button>
             )}
-            {libraryId && (
+            {tapesId && (
               <Button size="sm" variant="flat" onPress={showPastMixes}>
                 Past mixes
               </Button>
@@ -546,7 +551,7 @@ function MixCartPanel() {
       ) : (
       <aside
         aria-label="Mix cart"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+        className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
         <div className="flex w-full items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -572,7 +577,7 @@ function MixCartPanel() {
             Mix buddy
           </Button>
           <Button size="sm" color="primary" onPress={() => setEditorOpen(true)}>
-            Review &amp; record
+            Review &amp; make link
           </Button>
         </div>
       </aside>
@@ -586,7 +591,7 @@ function MixCartPanel() {
           <ModalHeader className="flex-col items-start gap-1">
             {/* Volume sits top right, as on the page; the padding clears the close button. */}
             <div className="flex w-full flex-wrap items-center justify-between gap-2 pr-8">
-              <span className="lounge-title">Review &amp; record</span>
+              <span className="lounge-title">Review &amp; make link</span>
               <VolumeControl className="ml-auto sm:w-80" />
             </div>
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
@@ -1012,7 +1017,7 @@ function MixCartPanel() {
                 setBakeOpen(true);
               }}
             >
-              Record this tape
+              Make link
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -1027,7 +1032,7 @@ function MixCartPanel() {
         albumName="Mix cart"
         trackCount={taping?.tracks.length ?? shown.length}
         streamPath="/listen/cart/stream"
-        heading="Record this tape"
+        heading="Make link"
         bakeBody={{ trackIds: taping?.trackIds ?? bakeIds }}
         fixedOptions={taping?.options ?? options}
         story={taping?.story}

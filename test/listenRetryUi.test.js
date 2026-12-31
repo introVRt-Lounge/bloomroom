@@ -12,7 +12,7 @@ function read(rel) {
 describe("catalog pages retry Jellyfin-not-ready responses", () => {
     const pages = [
         "client/pages/ListenLibrariesPage.tsx",
-        "client/pages/LibrariesPage.tsx",
+        "client/LibrariesContext.tsx",
         "client/pages/ListenLibraryPage.tsx",
         "client/pages/AlbumPage.tsx",
         "client/pages/LibraryPage.tsx",

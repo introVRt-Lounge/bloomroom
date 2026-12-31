@@ -254,9 +254,9 @@ describe("build-a-mix surface", () => {
         const picker = read("client/components/GenrePicker.tsx");
         assert.match(picker, /Autocomplete/);
         assert.match(picker, /\/index\/genres/);
-        // Albums and Build a mix offer the same genres from the same picker.
+        // Genre radio and the Build a mix filter offer the same genres from the same picker.
         assert.match(page, /<GenrePicker/);
-        assert.match(read("client/pages/ListenLibraryPage.tsx"), /<GenrePicker/);
+        assert.match(read("client/components/GenreRadio.tsx"), /<GenrePicker/);
         assert.match(server, /app\.get\("\/music\/:libraryId\/index\/genres"/);
     });
 

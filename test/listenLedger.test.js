@@ -173,9 +173,9 @@ describe("ledger wiring", () => {
         assert.match(shelf, /Recent tapes/);
         assert.match(shelf, /Expires in \$\{hours\} hours/);
         assert.match(shelf, /Expired/);
-        assert.match(shelf, /Record again/);
+        assert.match(shelf, /Make link again/);
         assert.match(shelf, /Edit this order/);
         assert.match(shelf, /Recorded without/);
-        assert.match(read("client/pages/ListenLibraryPage.tsx"), /<RecentTapesShelf \/>/);
+        assert.match(read("client/pages/ListenTapesPage.tsx"), /<RecentTapesShelf \/>/);
     });
 });

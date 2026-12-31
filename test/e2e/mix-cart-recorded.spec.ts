@@ -32,9 +32,9 @@ async function record(page: Page, outcome: "ready" | "failed") {
         }
     }, SAMPLE_TRACKS.slice(0, 2).map((t) => ({ ...t, song: null, runtimeTicks: 3_000_000_000 })));
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & record/ }).click();
-    await page.getByRole("button", { name: "Record this tape" }).click();
-    await page.getByRole("button", { name: "Make one stream" }).click();
+    await page.getByRole("button", { name: /Review & make link/ }).click();
+    await page.getByRole("button", { name: "Make link" }).click();
+    await page.getByRole("dialog", { name: "Make link", exact: true }).getByRole("button", { name: "Make link" }).click();
 }
 
 test("empties the cart once recorded, and brings it back on request", async ({ page }) => {
@@ -51,8 +51,30 @@ test("empties the cart once recorded, and brings it back on request", async ({ p
     await expect(page.getByTestId("mix-cart-summary")).toContainText("2 tracks");
 });
 
+test("on a phone the emptied cart sits above the places", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await record(page, "ready");
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    const cart = (await page.getByRole("complementary", { name: "Mix cart" }).boundingBox())!;
+    const places = (await page.getByRole("navigation", { name: "Main" }).locator("visible=true").boundingBox())!;
+    expect(cart.y + cart.height).toBeLessThanOrEqual(places.y + 1);
+});
+
 test("keeps the cart when the recording fails", async ({ page }) => {
     await record(page, "failed");
     await expect(page.getByText("the baker fell over").first()).toBeVisible();
     await expect(page.getByTestId("mix-cart-summary")).toContainText("2 tracks");
+});
+
+test("past mixes opens the Tapes tab, from an album page too", async ({ page }) => {
+    await record(page, "ready");
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    await page.route("**/albums/a1", (route) =>
+        route.fulfill({ json: { album: { itemId: "a1", name: "Tidewater" }, tracks: [], runtimeTicks: 0 } }),
+    );
+    for (const from of [`/listen/${LIBRARY_ID}`, "/album/a1"]) {
+        await page.goto(from);
+        await page.getByRole("button", { name: "Past mixes" }).click();
+        await expect(page).toHaveURL(`/listen/${LIBRARY_ID}/tapes`);
+    }
 });

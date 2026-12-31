@@ -56,7 +56,7 @@ test("draws a steady tempo and the key path, with volume top right", async ({ pa
     );
     await page.setViewportSize({ width: 1400, height: 1100 });
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & record/ }).click();
+    await page.getByRole("button", { name: /Review & make link/ }).click();
 
     const arc = page.getByTestId("set-arc");
     await expect(arc.getByRole("img", { name: /^Tempo \(BPM\)/ })).toBeVisible();
@@ -67,7 +67,7 @@ test("draws a steady tempo and the key path, with volume top right", async ({ pa
     const dialog = page.getByRole("dialog");
     const box = (await dialog.boundingBox())!;
     const volume = (await dialog.getByTestId("volume-control").boundingBox())!;
-    const title = (await dialog.getByText("Review & record", { exact: true }).boundingBox())!;
+    const title = (await dialog.getByText("Review & make link", { exact: true }).boundingBox())!;
     expect(volume.x).toBeGreaterThan(box.x + box.width / 2);
     expect(volume.y).toBeLessThan(title.y + title.height);
 

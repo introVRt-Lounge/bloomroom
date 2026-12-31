@@ -38,8 +38,8 @@ own still, the same as radio mixes — a cart usually spans albums.
 |-------|------|
 | Album page | **Add to cart** per track, **Add album to mix cart** for the whole record |
 | Listen library page | Track search results with **Add to cart**, plus **Paste or import a tracklist** (written list or an `.m3u` drop) |
-| Summary bar (all Listen pages) | Track count, total runtime, **Review & record**. Holds no rows — editing happens in the editor |
-| Review & record | Cue sheet, cover contact sheet, reuse banner, reorder, **Record this tape** |
+| Summary bar (all Listen pages) | Track count, total runtime, **Review & make link**. Holds no rows — editing happens in the editor |
+| Review & make link | Cue sheet, cover contact sheet, reuse banner, reorder, **Make link** |
 
 ### Review as proof
 

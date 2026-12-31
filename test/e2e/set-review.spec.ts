@@ -92,7 +92,7 @@ test("shows the mix, the join and what is left off, and records the order shown"
     }, SAMPLE_TRACKS.map((t) => ({ ...t, song: null, runtimeTicks: 3_000_000_000 })));
 
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & record/ }).click();
+    await page.getByRole("button", { name: /Review & make link/ }).click();
     await expect(page.getByTestId("timeline-block")).toHaveCount(2);
     await expect(page.getByTestId("join-card")).toContainText("beats locked");
     await expect(page.getByTestId("left-off")).toContainText("no good point to mix out of");
@@ -145,8 +145,8 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect.poll(() => votes.length).toBe(1);
     expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });
 
-    await page.getByRole("button", { name: "Record this tape" }).click();
-    await page.getByRole("button", { name: "Make one stream" }).click();
+    await page.getByRole("button", { name: "Make link" }).click();
+    await page.getByRole("dialog", { name: "Make link", exact: true }).getByRole("button", { name: "Make link" }).click();
     await expect.poll(() => posted.length).toBe(1);
     await expect(page.getByAltText("Latest frame of your video as it renders")).toBeVisible();
     painted = true;

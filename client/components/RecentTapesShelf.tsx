@@ -83,14 +83,9 @@ function RecentTapesShelf() {
   // A recording that just finished empties the cart: show it here too.
   useEffect(load, [load, cart.recorded]);
 
-  const listed = tapes.length > 0;
-  useEffect(() => {
-    if (listed && window.location.hash === '#recent-tapes') {
-      document.getElementById('recent-tapes')?.scrollIntoView();
-    }
-  }, [listed]);
-
-  if (tapes.length === 0 && !namedOnly) return null;
+  if (tapes.length === 0 && !namedOnly) {
+    return <p className="text-sm text-gray-400">No tapes yet. Every link you make from a mix is kept here.</p>;
+  }
 
   const saveName = async (id: string, value: string) => {
     await apiFetch(
@@ -150,7 +145,7 @@ function RecentTapesShelf() {
   };
 
   return (
-    <section id="recent-tapes" className="mt-10 pt-8 border-t border-gray-800" aria-label="Recent tapes">
+    <section id="recent-tapes" aria-label="Recent tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{namedOnly ? 'Named sets' : 'Recent tapes'}</h2>
         <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
@@ -159,8 +154,8 @@ function RecentTapesShelf() {
       </div>
       <p className="text-sm text-gray-400 mb-3">
         {namedOnly
-          ? 'Named sets are kept even after history rolls over. Recalling one records the same order again.'
-          : 'Every bake is kept here, including the ones whose links have expired. Name one to keep it.'}
+          ? 'Named sets are kept even after history rolls over. Make link again records the same order.'
+          : 'Every tape is kept here, including the ones whose links have expired. Name one to keep it.'}
       </p>
       <Card className="bg-gray-800">
         <CardBody>
@@ -198,7 +193,7 @@ function RecentTapesShelf() {
                           .join(' · ')}
                       </span>
                     </span>
-                    <span className="flex shrink-0 flex-wrap gap-1">
+                    <span className="flex flex-wrap gap-1">
                       {tape.status === 'live' && (
                         <>
                           <Button size="sm" variant="light" onPress={() => copyLink(tape)}>
@@ -223,7 +218,7 @@ function RecentTapesShelf() {
                             Edit this order
                           </Button>
                           <Button size="sm" variant="flat" onPress={() => setRecall(tape)}>
-                            {tape.status === 'live' ? 'Record again' : 'Record this set'}
+                            {tape.status === 'live' ? 'Make link again' : 'Make link'}
                           </Button>
                         </>
                       )}
@@ -304,7 +299,7 @@ function RecentTapesShelf() {
         albumName={recall?.name || recall?.label || 'Set'}
         trackCount={recall?.requested.length || 0}
         streamPath="/listen/cart/stream"
-        heading={recall?.name ? `Record "${recall.name}"` : 'Record this set'}
+        heading={recall?.name ? `Make link for "${recall.name}"` : 'Make link for this set'}
         bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId) }}
         initialTracks={(recall?.requested || []).map((track) => ({
           itemId: track.itemId,
