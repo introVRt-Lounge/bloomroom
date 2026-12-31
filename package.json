@@ -5,8 +5,8 @@
   "main": "dist/index.js",
   "scripts": {
     "lint": "eslint client",
-    "test": "npm run lint && npx tsc && npm run typecheck:client && npx vite build && node --test test/*.test.js",
-    "build": "npx tsc && npm run typecheck:client && npx vite build",
+    "test": "npm run lint && npx tsc && npm run typecheck:client && npx vite build && npx vite build --config vite.activity.config.mts && node --test test/*.test.js",
+    "build": "npx tsc && npm run typecheck:client && npx vite build && npx vite build --config vite.activity.config.mts",
     "start": "node dist/index.js",
     "start:docker": "nodemon dist/index.js",
     "test:e2e": "npx tsc && npx vite build && npx playwright test",
@@ -17,6 +17,7 @@
   "license": "MIT",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",
+    "@discord/embedded-app-sdk": "^2.5.0",
     "@heroicons/react": "^2.2.0",
     "@heroui/react": "^2.8.5",
     "@jellyfin/sdk": "^0.7.0",

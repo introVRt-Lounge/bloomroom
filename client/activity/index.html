@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bloomroom</title>
+  </head>
+  <body>
+    <main>
+      <h1>Bloomroom</h1>
+      <p id="status" role="status">Connecting to Discord…</p>
+      <video id="tape" playsinline preload="auto" hidden></video>
+      <button id="join" type="button" hidden>Join the listening</button>
+      <section id="controls" hidden>
+        <div class="transport">
+          <button id="toggle" type="button">Play</button>
+          <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position" />
+          <span id="clock">0:00</span>
+        </div>
+        <ol id="tracks"></ol>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
