@@ -11,7 +11,7 @@
 
 import { fitBeatGrid, GRID_TOLERANCE_MS, MAX_STRETCH } from "./djAnalyze";
 import type { StoredGrid } from "./djGridStore";
-import type { TrackSections } from "./djSections";
+import { sectionCuePoints, type TrackSections } from "./djSections";
 
 /** Beats per marker, on average, below which the tracker is just being chased. */
 const MIN_BEATS_PER_MARKER = 32;
@@ -144,6 +144,24 @@ export function keyNotations(key: string): { jams: string; tkey: string } | null
     return { jams: `${tonic}:${mode}`, tkey: mode === "minor" ? `${tonic}m` : tonic };
 }
 
+/**
+ * Where a DJ would mark the track, by the same rule bakes use on its section
+ * map (#256): mix in, drop, mix out, each on a downbeat.
+ */
+export function fileCues(grid: StoredGrid, map: TrackSections): Array<{ label: string; time: number }> {
+    const found = sectionCuePoints({ ...grid, key: grid.key }, map.sections, {
+        minPlayableSec: 0,
+        maxPlayableSec: Infinity,
+        holds: () => true,
+    });
+    if (!found) return [];
+    return [
+        { label: "mix in", beat: found.cueInBeat },
+        { label: "drop", beat: found.dropBeat },
+        { label: "mix out", beat: found.cueOutBeat },
+    ].map(({ label, beat }) => ({ label, time: grid.beats[beat] }));
+}
+
 /** One track as a JAMS object, or null if it has neither a tempo nor a key. */
 export function toJams(grid: StoredGrid, filePath: string, map: TrackSections | null = null): JamsTrack | null {
     const fitted = fitFileGrid(grid.beats, grid.barPositions);
@@ -168,6 +186,8 @@ export function toJams(grid: StoredGrid, filePath: string, map: TrackSections | 
     ];
     const key = keyNotations(grid.key);
     if (!tempo && !key) return null;
+    const cues = map ? fileCues(grid, map) : [];
+    const mapMetadata = map && { annotation_tools: map.model, version: map.version, data_source: "program" };
 
     return {
         file_metadata: {
@@ -204,12 +224,20 @@ export function toJams(grid: StoredGrid, filePath: string, map: TrackSections | 
                                   confidence: null,
                               })),
                           ),
-                          annotation_metadata: {
-                              annotation_tools: map.model,
-                              version: map.version,
-                              data_source: "program",
-                          },
+                          annotation_metadata: mapMetadata,
                           sandbox: {},
+                      },
+                  ]
+                : []),
+            ...(cues.length
+                ? [
+                      {
+                          ...annotation(
+                              "tag_open",
+                              cues.map((c) => ({ time: c.time, duration: 0, value: c.label, confidence: null })),
+                          ),
+                          annotation_metadata: mapMetadata,
+                          sandbox: { cue_points: true },
                       },
                   ]
                 : []),

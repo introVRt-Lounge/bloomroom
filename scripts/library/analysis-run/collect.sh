@@ -12,7 +12,6 @@ keep=${DJ_RUN_RESULTS:-/mnt/drives/backup2_1tb/vrchat-jellyfin-analysis}
 # A second copy, on another physical disk.
 copy=${DJ_RUN_COPY:-/mnt/drives/backup_2tb/vrchat-jellyfin-analysis}
 mkdir -p "$state/batches" "$keep" "$copy"
-touch "$state/sections.sent"
 cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
 
@@ -21,16 +20,20 @@ while true; do
         "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" \
         "$vm:run/manifest.jsonl" "$keep/" 2>>"$state/collect.log" || true
     rsync -a "$keep/" "$copy/" 2>>"$state/collect.log" || true
-    # SongFormer maps, to where bakes read them (#256).
-    if [ -d "$keep/sections/songformer" ]; then
-        (cd "$keep/sections/songformer" && find . -name '*.jams' -printf '%f\n') | sort >"$state/sections.now"
-        comm -23 "$state/sections.now" "$state/sections.sent" >"$state/sections.new"
-        if [ -s "$state/sections.new" ] &&
-            tar -C "$keep/sections/songformer" -cf - -T "$state/sections.new" |
-                docker exec -i vrchat-jellyfin sh -c 'mkdir -p /data/dj-sections && tar -xof - -C /data/dj-sections'; then
-            sort -u -o "$state/sections.sent" "$state/sections.sent" "$state/sections.new"
+    # Section maps into the app: SongFormer where bakes read them (#256), SCALE
+    # beside it, so an export can take either (DJ_SECTIONS_DIR).
+    for model in songformer:dj-sections scale:dj-sections-scale; do
+        maps="$keep/sections/${model%:*}" sent="$state/${model%:*}.sent"
+        [ -d "$maps" ] || continue
+        touch "$sent"
+        (cd "$maps" && find . -name '*.jams' -printf '%f\n') | sort >"$sent.now"
+        comm -23 "$sent.now" "$sent" >"$sent.new"
+        if [ -s "$sent.new" ] &&
+            tar -C "$maps" -cf - -T "$sent.new" |
+                docker exec -i vrchat-jellyfin sh -c "mkdir -p /data/${model#*:} && tar -xof - -C /data/${model#*:}"; then
+            sort -u -o "$sent" "$sent" "$sent.new"
         fi
-    fi
+    done
     # A batch is only removed once imported, so a failed import is retried.
     batch="$state/batches/$(date +%s).jsonl"
     if [ -d "$keep/grids" ]; then

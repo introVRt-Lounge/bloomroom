@@ -404,6 +404,8 @@ Each line is one [JAMS](https://jams.readthedocs.io) object:
 | `tempo` annotation | BPM (round it for `TBPM`); `confidence` is the share of beat intervals that agree |
 | `key_mode` annotation | Key; `sandbox.tkey` is the `TKEY` value |
 | `beat` annotation, grid tracks only | Every tracked beat; `sandbox.serato_beatgrid.markers` holds the Serato BeatGrid markers |
+| `segment_open` annotation, mapped tracks only | Section map, for chapters; `annotation_tools` names the model |
+| `tag_open` annotation, mapped tracks only | Cue points `mix in`, `drop`, `mix out`, each on a downbeat, derived from that map |
 | `annotation_metadata.version`, `sandbox.analyzed_at` | Analyser version and time |
 
 A track carries beats only when its marker grid lies within 25 ms of every
@@ -412,6 +414,13 @@ Every other track still exports key and tempo. Without a grid, tempo is the mean
 of the beat intervals near the median, left out when under 80% of them agree.
 The command only reads, and logs in under its
 own device id so the running server stays signed in.
+
+Maps come from SongFormer. To export SCALE's instead, where a library run has
+left them:
+
+```bash
+DJ_SECTIONS_DIR=/data/dj-sections-scale node dist/audio/analysisExportCli.js > analysis.jsonl
+```
 
 All times, including the Serato markers, are on ffmpeg's gapless timeline. Serato
 counts more of an MP3: a writer adds the Xing/Info header frame (if there is one)
