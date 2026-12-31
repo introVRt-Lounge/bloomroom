@@ -16,6 +16,7 @@ import {
     cuePoints,
     fitBeatGrid,
     gridTimeSec,
+    joinGrid,
     keysCompatible,
     stretchRate,
 
@@ -122,6 +123,7 @@ export function planDjSet(
                 keepIntro: i === 0,
                 keepOutro: i === last,
                 maxPlayableSec: maxPlayableMs / 1000,
+                minPlayableSec: MIN_PLAYABLE_MS / 1000,
             })
             : null;
         let cueSource = cues ? "cuePoints" : undefined;
@@ -225,16 +227,22 @@ function fitEnds(
     isLast: boolean,
 ): { grid: BeatGrid; entryGrid: BeatGrid } | null {
     const exitEnd = cueOutBeat + transitionBeats;
-    const grid = fitBeatGrid(report.beats, {
-        from: Math.max(Math.min(cueInBeat, cueOutBeat), cueOutBeat - FIT_SPAN_BEATS),
-        to: exitEnd + 1,
-    });
+    const grid = joinGrid(
+        report.beats,
+        cueOutBeat,
+        transitionBeats,
+        Math.max(Math.min(cueInBeat, cueOutBeat), cueOutBeat - FIT_SPAN_BEATS),
+        exitEnd + 1,
+    );
     const entryGrid =
-        fitBeatGrid(report.beats, {
-            from: cueInBeat,
+        joinGrid(
+            report.beats,
+            cueInBeat,
+            transitionBeats,
+            cueInBeat,
             // The last track has no exit; it plays on to its end.
-            to: Math.min(cueInBeat + FIT_SPAN_BEATS, isLast ? report.beats.length : exitEnd) + 1,
-        }) || grid;
+            Math.min(cueInBeat + FIT_SPAN_BEATS, isLast ? report.beats.length : exitEnd) + 1,
+        ) || grid;
     if (!grid || !entryGrid) return null;
     return {
         grid: holdTransition(grid, report.beats, cueOutBeat, transitionBeats),
