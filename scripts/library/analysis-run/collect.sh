@@ -14,10 +14,13 @@ cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
 
 while true; do
+    rsync -a --exclude '*.part' --exclude '*.part.npy' --exclude '*.err' -e "ssh -i $key -o ConnectTimeout=15" \
+        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" \
+        "$vm:run/manifest.jsonl" "$keep/" 2>>"$state/collect.log" || true
     # A batch is only removed once imported, so a failed import is retried.
     batch="$state/batches/$(date +%s).jsonl"
-    if remote 'cd run && python3 run.py export --data /data --seen /data/exported.txt' >"$batch.part"; then
-        mv "$batch.part" "$batch"
+    if [ -d "$keep/grids" ]; then
+        python3 "$here/run.py" export --data "$keep" --seen "$state/imported.txt" >"$batch.part" && mv "$batch.part" "$batch"
     fi
     for pending in "$state"/batches/*.jsonl; do
         [ -e "$pending" ] || continue
@@ -26,11 +29,9 @@ while true; do
         fi
         mv "$pending" "$pending.imported"
     done
-    rsync -a --exclude '*.part' --exclude '*.err' -e "ssh -i $key" \
-        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" "$vm:run/manifest.jsonl" "$keep/" ||
-        echo "$(date -Is) copy to $keep failed" >>"$state/collect.log"
 
     read -r ok bad gone sections extras < <(remote 'cd /data; echo "$(ls grids | grep -c "json$") $(ls grids | grep -c "err$") $(ls fetch-errors | wc -l) $(ls sections/songformer 2>/dev/null | grep -c "jams$") $(ls extras 2>/dev/null | grep -c "json$")"') || {
+        hapi job update "$session" "$job" --detail "analysis VM off: 5090 released, or the host is down" >/dev/null || true
         sleep 120
         continue
     }

@@ -418,6 +418,17 @@ Every step skips finished work, so anything can be stopped and started again.
 Grids are labelled `beat-this-dbn+librosa/1` and pass the same checks as ones
 the app makes itself. `provision-sections.sh` builds the section models.
 
+The GPU can be taken back at any point. On the hypervisor:
+
+```bash
+/root/dj263 release   # stops the run, leaves the RTX 5090 free
+/root/dj263 resume    # attaches it again; the run carries on
+```
+
+(`5090.sh` in the folder above.) Nothing resumes on its own after a release.
+Results are renamed into place whole and SCALE keeps its features on disk, so a
+stop costs only the tracks in flight.
+
 ## Bake time
 
 Measured in production, not on a dev box. All times are wall clock from the

@@ -2,7 +2,7 @@
 """
 SCALE sections for every fetched track (#263), kept beside SongFormer's records
 for comparison; bakes do not read them. SCALE's own pipeline runs over batches
-of audio. One process; skips what is done.
+of audio. One process; skips what is done, down to the track's features.
 
     scale_run.py manifest.jsonl --data /data [--batch 100] [--limit N]
 
@@ -25,26 +25,36 @@ MUQ = "/data/hf/hub/models--OpenMuQ--MuQ-large-msd-iter/snapshots/0562a57814f6f8
 
 
 def infer(data, items, work):
-    """Run the pipeline over these ids; returns {id: predicted rows}."""
-    shutil.rmtree(work, ignore_errors=True)
+    """Run SCALE over these ids; returns {id: predicted rows}.
+
+    These are the three steps of `scale.pipeline infer`, run here because it
+    keeps its features in a temporary directory. `preprocess` skips features
+    that already exist and load, so a killed run resumes at the track it was on.
+    """
+    shutil.rmtree(work / "wav", ignore_errors=True)
+    shutil.rmtree(work / "out", ignore_errors=True)
     (work / "wav").mkdir(parents=True)
     for item in items:
-        subprocess.run(
-            ["ffmpeg", "-v", "quiet", "-i", str(data / "audio" / item), "-map", "0:a:0", str(work / "wav" / f"{item}.wav")]
-        )
-    env = dict(
-        os.environ,
-        SCALE_PY="/data/venv-scale/bin/python",
-        PATH=f"/usr/local/cuda-12.8/bin:{os.environ['PATH']}",
-        MUQ_CHECKPOINT=MUQ,
-        PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
-        TMPDIR=str(work),
-    )
-    subprocess.run(
-        ["bash", "scripts/infer.sh", "--audio-dir", str(work / "wav"), "--checkpoint", "checkpoints/best.ckpt",
-         "--output-dir", str(work / "out"), "--use-lyrics", "no"],
-        cwd=SCALE, env=env,
-    )
+        wav = work / "wav" / f"{item}.wav"
+        subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(data / "audio" / item), "-map", "0:a:0", str(wav)])
+    (work / "audio.scp").write_text("".join(f"{item} {work / 'wav' / item}.wav\n" for item in items))
+    env = dict(os.environ, PATH=f"/usr/local/cuda-12.8/bin:{os.environ['PATH']}",
+               PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    python = "/data/venv-scale/bin/python"
+    manifest, features = str(work / "manifest.jsonl"), work / "features"
+    steps = [
+        ["scale.manifest", "scp", "--input", str(work / "audio.scp"), "--dataset", "inference", "--output", manifest],
+        ["scale.preprocess", "ssl", "--manifest", manifest, "--output-dir", str(features), "--device", "cuda:0",
+         "--provider", "muq", "--muq-checkpoint", MUQ],
+        ["scale.infer", "--config", "configs/train.yaml", "--checkpoint", "checkpoints/best.ckpt",
+         "--manifest", manifest, "--feature-dir", f"muq_local={features / 'muq_local'}",
+         "--feature-dir", f"muq_global={features / 'muq_global'}", "--lyrics-dir", str(work / "no-lyrics"),
+         "--device", "cuda:0", "--output-dir", str(work / "out" / "predictions"),
+         "--txt-output-dir", str(work / "out" / "est_txt")],
+    ]
+    for step in steps:
+        if subprocess.run([python, "-m", *step], cwd=SCALE, env=env).returncode:
+            break
     found = {}
     for path in (work / "out" / "predictions").glob("*.json"):
         rows = json.loads(path.read_text())
@@ -110,6 +120,7 @@ def main():
                 save(item, found[item])
             else:
                 (out / f"{item}.err").write_text("no prediction")
+        shutil.rmtree(work, ignore_errors=True)  # records are saved: features done with
         print(f"BATCH {len(found)}/{len(batch)} in {time.time() - started:.0f} s", flush=True)
         done += len(batch)
         if args.limit and done >= args.limit:

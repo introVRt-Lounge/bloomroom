@@ -13,8 +13,10 @@ file per track. Each comes from the standard tool for it:
 
 import argparse
 import json
+import multiprocessing
 import os
 import re
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -49,24 +51,11 @@ def measure(es, path):
     return {"essentiaKeys": keys, "loudness": loudness(path), "chromaprint": json.loads(fingerprint.stdout)}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("manifest")
-    parser.add_argument("--data", required=True)
-    parser.add_argument("--shard", default="0/1", help="this worker / number of workers")
-    args = parser.parse_args()
-    mine, of = map(int, args.shard.split("/"))
-
+def work(rows, data, out, current):
     import essentia
     import essentia.standard as es
 
     essentia.log.infoActive = essentia.log.warningActive = False
-    data = Path(args.data)
-    out = data / "extras"
-    out.mkdir(exist_ok=True)
-    with open(args.manifest, encoding="utf-8") as handle:
-        rows = [json.loads(line) for line in handle][mine::of]
-
     while True:
         waiting = 0
         worked = False
@@ -78,6 +67,7 @@ def main():
             if not (data / "audio" / item).exists():
                 waiting += 1
                 continue
+            current.value = item.encode()
             try:
                 record = {"itemId": item, "runtimeTicks": row["runtimeTicks"], **measure(es, data / "audio" / item)}
                 part = out / f"{item}.part"
@@ -92,6 +82,32 @@ def main():
             return
         if not worked:
             time.sleep(30)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("manifest")
+    parser.add_argument("--data", required=True)
+    parser.add_argument("--shard", default="0/1", help="this worker / number of workers")
+    args = parser.parse_args()
+    mine, of = map(int, args.shard.split("/"))
+
+    data = Path(args.data)
+    out = data / "extras"
+    out.mkdir(exist_ok=True)
+    with open(args.manifest, encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle][mine::of]
+
+    # Essentia can segfault on a broken file, which no handler catches: measure
+    # in a child, and set aside whichever track takes it down.
+    current = multiprocessing.Array("c", 64)
+    while True:
+        child = multiprocessing.Process(target=work, args=(rows, data, out, current))
+        child.start()
+        child.join()
+        if child.exitcode not in (-signal.SIGSEGV, -signal.SIGABRT, -signal.SIGFPE):
+            raise SystemExit(child.exitcode)
+        (out / f"{current.value.decode()}.err").write_text(f"crashed the measurement: signal {-child.exitcode}")
 
 
 if __name__ == "__main__":

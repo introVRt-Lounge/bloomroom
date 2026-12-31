@@ -13,6 +13,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Every writer renames a finished file into place, so killing outright is safe,
+# and a gentle stop is not: a terminated ffmpeg hands on half a track.
+KillSignal=SIGKILL
 User=$USER
 ExecStart=$PWD/resume.sh
 
@@ -23,15 +26,24 @@ UNIT
     sudo systemctl enable library-analysis.service
     exit
 fi
+# A power cut can leave empty files, and a kill leaves partial ones: both get redone.
+find /data/audio /data/grids /data/extras /data/sections /data/embeddings /data/vocals \
+    -type f \( -empty -o -name '*.part' -o -name '*.part.npy' \) -delete 2>/dev/null || true
+pkill -KILL -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)' || true
 ./start-fetch.sh
-# Two cards: beat grids on the first, SongFormer on the second. One: both share it.
-if [ "$(nvidia-smi -L | wc -l)" -ge 2 ]; then
-    gpu=1
-    ./start-grids.sh 8
-else
-    gpu=0
-    ./start-grids.sh 3
+gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
+left=$(python3 run.py pending --manifest manifest.jsonl --data /data)
+# Two cards: beat grids on the first while any are left, SongFormer on the other
+# (or on both). One: they share it. None (card released): fetch and CPU work only.
+case "$gpus" in
+0) OMP_NUM_THREADS=1 ./start-sections.sh "" 4; exit ;;
+1) gpu=0 songformer=0 grids=3 ;;
+*) gpu=1 songformer=1 grids=8 ;;
+esac
+if [ "$left" -gt 0 ]; then
+    ./start-grids.sh $grids
+elif [ "$gpus" -ge 2 ]; then
+    songformer=1,0
 fi
-./start-sections.sh $gpu 6
-pkill -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|[s]cale[.]' || true
+./start-sections.sh $songformer 6
 nohup ./queue.sh $gpu >>/data/logs/queue.log 2>&1 &
