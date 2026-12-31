@@ -32,8 +32,8 @@ describe("buildUiConfig", () => {
     });
 
     it("defaults theme from lounge site profile", () => {
-        // Empty env bag → lounge host defaults (theme lounge).
-        assert.equal(buildUiConfig({}).theme, "lounge");
+        // Empty env bag → lounge host defaults (theme bloomroom).
+        assert.equal(buildUiConfig({}).theme, "bloomroom");
         assert.equal(buildUiConfig({}).siteId, "lounge");
         assert.equal(parseUiTheme("nope"), "default");
         assert.equal(parseUiTheme("lounge"), "lounge");

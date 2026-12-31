@@ -8,8 +8,8 @@ import './styles.css';
 const container = document.getElementById('root');
 const root = createRoot(container!);
 
-document.documentElement.classList.add('dark');
-/* theme-lounge is applied after GET /config (see App.tsx) */
+/* The theme from GET /config replaces this one (see App.tsx). */
+document.documentElement.classList.add('dark', 'theme-bloomroom');
 
 root.render(
   <React.StrictMode>

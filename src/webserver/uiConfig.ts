@@ -18,13 +18,14 @@ import {
     type SiteProfile,
 } from "./siteProfile";
 
-export type UiTheme = "default" | "lounge";
+export type UiTheme = "default" | "lounge" | "bloomroom";
 
 export interface UiConfig {
     siteId: SiteId;
-    brandName: string;
+    communityName: string;
     productName: string;
     tagline: string;
+    intro: string;
     playTogetherLabel: string;
     publicOrigin: string;
     features: SiteFeatures;
@@ -56,7 +57,7 @@ function cleanId(value: string | undefined): string {
 
 export function parseUiTheme(raw: string | undefined): UiTheme {
     const v = (raw || "").trim().toLowerCase();
-    if (v === "lounge") return "lounge";
+    if (v === "lounge" || v === "bloomroom") return v;
     return "default";
 }
 
@@ -117,9 +118,10 @@ export function buildUiConfig(
 
     return {
         siteId: site.id,
-        brandName: site.brandName,
+        communityName: site.communityName,
         productName: site.productName,
         tagline: site.tagline,
+        intro: site.intro,
         playTogetherLabel: site.playTogetherLabel,
         publicOrigin: site.publicOrigin,
         features: { ...site.features },

@@ -1,8 +1,15 @@
-# vrchat-jellyfin
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="client/public/lockup-light.svg">
+  <img src="client/public/lockup-dark.svg" alt="Bloomroom" width="360">
+</picture>
+
+# Bloomroom
+
+**Bring your Jellyfin. Bring your friends.**
 
 [![Docker](https://github.com/introVRt-Lounge/vrchat-jellyfin/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/introVRt-Lounge/vrchat-jellyfin/actions/workflows/docker-publish.yml)
 
-a Jellyfin client designed for VRChat
+Films, shows and music, enjoyed together: in VRChat or in the browser.
 
 > [!NOTE]
 >

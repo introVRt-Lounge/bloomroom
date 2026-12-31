@@ -3,6 +3,8 @@
  * Lounge keeps full VRChat + Listen; friendplay is Play Together only.
  */
 
+import { BRAND } from "../brand";
+
 export type SiteId = "lounge" | "friendplay";
 
 export interface SiteFeatures {
@@ -22,13 +24,15 @@ export interface SiteProfile {
     id: SiteId;
     /** Match Host / X-Forwarded-Host (lowercase, no port). */
     hosts: string[];
-    brandName: string;
+    /** Community hosting this site, shown beside the logo. Empty for none. */
+    communityName: string;
     productName: string;
-    /** Short tagline under the product name. */
     tagline: string;
+    /** What to do on the home page. */
+    intro: string;
     /** UI label for browser sync rooms. */
     playTogetherLabel: string;
-    theme: "default" | "lounge";
+    theme: "bloomroom" | "lounge" | "default";
     /** Public absolute origin for OG tags (no trailing slash). */
     publicOrigin: string;
     /** Discord guild used for Access / role claims on this host (informational in /config). */
@@ -43,11 +47,12 @@ export const SITE_PROFILES: SiteProfile[] = [
     {
         id: "lounge",
         hosts: ["vrchat.introvrtlounge.com", "vrchat-dev.introvrtlounge.com", "localhost", "127.0.0.1"],
-        brandName: "IntroVRt Lounge",
-        productName: "VRChat Jellyfin",
-        tagline: "Pick a library, mint a stream URL, paste it into VRChat.",
+        communityName: "IntroVRt Lounge",
+        productName: BRAND.name,
+        tagline: BRAND.tagline,
+        intro: "Pick a library, mint a stream URL, paste it into VRChat.",
         playTogetherLabel: "Watch Together",
-        theme: "lounge",
+        theme: "bloomroom",
         publicOrigin: "https://vrchat.introvrtlounge.com",
         discordGuildId: LOUNGE_GUILD,
         features: {
@@ -61,11 +66,12 @@ export const SITE_PROFILES: SiteProfile[] = [
     {
         id: "friendplay",
         hosts: ["friendplay.heavygee.dev"],
-        brandName: "FriendPlay",
-        productName: "Play Together",
-        tagline: "Pick a title and start a synced browser room.",
-        playTogetherLabel: "Play Together",
-        theme: "default",
+        communityName: "",
+        productName: BRAND.name,
+        tagline: BRAND.tagline,
+        intro: "Pick a title and start a synced browser room.",
+        playTogetherLabel: "Watch Together",
+        theme: "bloomroom",
         publicOrigin: "https://friendplay.heavygee.dev",
         discordGuildId: FRIEND_GUILD,
         features: {

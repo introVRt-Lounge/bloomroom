@@ -3,6 +3,7 @@ import { Card, CardBody, CardHeader, Button } from '@heroui/react';
 import { useNavigate } from 'react-router-dom';
 import DiscordChatEmbed from '../components/DiscordChatEmbed';
 import HomeModeNav from '../components/HomeModeNav';
+import { useSiteConfig } from '../SiteConfigContext';
 import MixCartPanel from '../components/MixCartPanel';
 import { isListenLibrary } from '../../src/jellyfin/libraryModes';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
@@ -15,6 +16,7 @@ interface Library {
 }
 
 function ListenLibrariesPage() {
+  const site = useSiteConfig();
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +40,10 @@ function ListenLibrariesPage() {
 
   const brandHeader = (
     <header className="mb-8 sm:mb-10">
-      <p className="lounge-eyebrow mb-2">IntroVRt Lounge</p>
       <h1 className="lounge-title text-2xl sm:text-4xl font-bold mb-2">
-        VRChat Jellyfin
+        {site.tagline}
       </h1>
-      <p className="lounge-sub">
+      <p className="lounge-sub text-gray-400">
         Pick a music library, bake an album into one stream, paste it into VRChat.
       </p>
     </header>

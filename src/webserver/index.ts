@@ -9,7 +9,9 @@ import { logJellyfinError } from "../jellyfin/safeLog";
 import { ProxyOptions, SubtitleMethod } from "../jellyfin/proxy/proxy";
 import { imageCacheControl, imageEtag, isAllowedImageType, sanitizeImageQuery } from "../jellyfin/imageUrl";
 import { buildUiConfigForRequest } from "./uiConfig";
-import { resolveSiteProfileFromHeaders } from "./siteProfile";
+import { resolveSiteProfileFromHeaders, type SiteProfile } from "./siteProfile";
+import { renderBrandHtml } from "./brandHtml";
+import { BRAND } from "../brand";
 import { initAlbumRequests, initMovieRequests } from "../request";
 import { mountYoutubeRoutes } from "../youtube/youtubeRoutes";
 import { accessTokenFromRequest, decodeAccessJwtPayload } from "../request/accessIdentity";
@@ -127,7 +129,7 @@ import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { gridStoreStats, readPrewarmState, writePrewarmState } from "../audio/djGridStore";
 import { prewarmLibraryGrids } from "../audio/djPrewarm";
 import { stripSetOrderBakeKey, wantKeepOrder } from "../audio/djSetOrder";
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import WatchTogetherManager from "../watchTogether/sessionManager";
 import WatchTogetherStore from "../watchTogether/sessionStore";
 import { registerWatchTogetherRoutes, bindFanoutPlaylistToSessions } from "../watchTogether/httpRoutes";
@@ -154,7 +156,7 @@ app.use(activity.track);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/assets", express.static("dist/client"));
+app.use("/assets", express.static("dist/client", { index: false }));
 
 function requireJellyfin(req: express.Request, res: express.Response, next: express.NextFunction) {
     if (!jellyfinReady) {
@@ -197,16 +199,27 @@ app.get("/icon-512.png", (_req, res) => {
     res.sendFile("icon-512.png", { root: "dist/client" });
 });
 
+const brandPages = new Map<string, string>();
+
+function sendBrandPage(res: express.Response, file: string, site: SiteProfile): void {
+    let html = brandPages.get(file);
+    if (html === undefined) {
+        html = readFileSync(path.join("dist/client", file), "utf8");
+        brandPages.set(file, html);
+    }
+    res.type("html").send(renderBrandHtml(html, site));
+}
+
 // Public announce card for Discord link previews (Access Bypass).
 // Lounge-branded share card only on Lounge hosts — friendplay uses the SPA shell.
 app.get("/share", (req, res) => {
     const site = resolveSiteProfileFromHeaders(req.headers);
     res.setHeader("Cache-Control", "public, max-age=300");
     if (site.id !== "lounge") {
-        res.sendFile("index.html", { root: "dist/client" });
+        sendBrandPage(res, "index.html", site);
         return;
     }
-    res.sendFile("share.html", { root: "dist/client" });
+    sendBrandPage(res, "share.html", site);
 });
 
 // SPA shell. Preview bots get the share card so OG tags are server-rendered without the React tree.
@@ -214,10 +227,10 @@ app.get("/", (req, res) => {
     const site = resolveSiteProfileFromHeaders(req.headers);
     if (site.id === "lounge" && isLinkPreviewBot(req.get("user-agent"))) {
         res.setHeader("Cache-Control", "public, max-age=300");
-        res.sendFile("share.html", { root: "dist/client" });
+        sendBrandPage(res, "share.html", site);
         return;
     }
-    res.sendFile("index.html", { root: "dist/client" });
+    sendBrandPage(res, "index.html", site);
 });
 
 app.get("/healthz", (_req, res) => {
@@ -1467,8 +1480,8 @@ async function refreshOutdatedIndex(): Promise<void> {
 }
 
 /** Hard refresh / deep link into React Router (must be after all API routes). */
-function sendSpaShell(_req: express.Request, res: express.Response) {
-    res.sendFile("index.html", { root: "dist/client" });
+function sendSpaShell(req: express.Request, res: express.Response) {
+    sendBrandPage(res, "index.html", resolveSiteProfileFromHeaders(req.headers));
 }
 
 app.get("/library/:libraryId", sendSpaShell);
@@ -1631,7 +1644,7 @@ startPrewarmSchedule(
     },
 );
 
-console.log("Starting VRChat Jellyfin server...");
+console.log(`Starting ${BRAND.name} server...`);
 
 const server = http.createServer(app);
 const watchSockets = attachWatchTogetherWs(server);

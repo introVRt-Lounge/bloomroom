@@ -4,6 +4,7 @@ import { Button } from '@heroui/react';
 import SubtitleModal from '../components/SubtitleModal';
 import { resolveItemDeeplink } from '../../src/jellyfin/itemDeeplink';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
+import { useSiteConfig } from '../SiteConfigContext';
 
 type Details = {
   itemId: string;
@@ -13,6 +14,7 @@ type Details = {
 };
 
 function ItemPage() {
+  const site = useSiteConfig();
   const { itemId } = useParams();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +94,9 @@ function ItemPage() {
       <Button variant="ghost" className="mb-4" onPress={() => navigate('/')}>
         ← Libraries
       </Button>
-      <h1 className="text-2xl sm:text-3xl font-bold mb-2">Share for VRChat</h1>
+      <h1 className="text-2xl sm:text-3xl font-bold mb-2">
+        {site.features.vrchatMint ? 'Share for VRChat' : site.playTogetherLabel}
+      </h1>
       <p className="text-gray-400 mb-8">
         {loading
           ? 'Loading item…'

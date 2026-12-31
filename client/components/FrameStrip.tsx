@@ -36,7 +36,7 @@ function FrameStrip({ frames }: { frames: string[] }) {
             aria-label={`Enlarge frame ${i + 1}`}
             aria-pressed={frame === picked}
             onClick={() => setPicked(frame === picked ? '' : frame)}
-            className={`shrink-0 rounded border-2 ${frame === picked ? 'border-[#39ff14]' : 'border-transparent'} focus-visible:border-white`}
+            className={`shrink-0 rounded border-2 ${frame === picked ? 'border-[#5EEAB0]' : 'border-transparent'} focus-visible:border-white`}
           >
             <img src={frame} alt="" decoding="async" className="h-16 w-28 rounded bg-black object-cover" />
           </button>
