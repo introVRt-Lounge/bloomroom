@@ -38,7 +38,7 @@ Bloomroom talks to these over the network and ships none of them.
 | DJ analyser (image above) | beat matched and continuous mixes | `DJ_ANALYZE_URLS` |
 | Radarr, Lidarr | movie and album requests | `RADARR_URL`, `LIDARR_URL` |
 | S3 compatible object storage (OCI) | HLS fan-out, Watch Together | `OCI_*` |
-| [dffmpeg](https://github.com/joshuaboniface/dffmpeg) | spreading fan-out encodes | `DFFMPEG_*` |
+| [dffmpeg](https://github.com/brwyatt/dffmpeg) | spreading fan-out encodes | `DFFMPEG_*` |
 | Cloudflare Access | sign-in and Discord identity | in front of the app |
 
 The app also calls public APIs: ListenBrainz and MusicBrainz for radio and versions, the YouTube Data API if you set a key, and Discord webhooks and Widgetbot if you configure them. Fonts load from Google Fonts in the browser.
