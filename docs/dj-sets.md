@@ -445,6 +445,7 @@ tracks wants a throwaway machine with a GPU instead, and
 | `start-grids.sh 0 12` | the VM | beat-this workers, one count per GPU |
 | `collect.sh` | app host | imports finished grids and updates a session job meter |
 | `start-sections.sh 1 6` | the VM | SongFormer records and MuQ embeddings on one GPU; CPU key, loudness and fingerprint measurements (`extras.py`) |
+| `start-backfill.sh 0` | the VM | raw model outputs for tracks analysed before the run kept them (`backfill.py`) |
 | `queue.sh 1` | the VM | on one GPU after SongFormer: SCALE (`scale_run.py`), then vocal mapping for electronic genres (`vocals.py`) |
 
 Every step skips finished work, so anything can be stopped and started again.
