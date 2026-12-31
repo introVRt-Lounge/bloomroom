@@ -19,7 +19,7 @@ The header has three places, **Watch**, **Listen** and **Requests** (a bottom ba
 
 - **Watch.** Browse Jellyfin films and shows by library, pick subtitles, and use **Make link** to get a stream link (`/v/<id>`) to paste into VRChat, ChilloutVR or Resonite.
 - **Watch Together.** A browser room where one host controls playback for everyone. Needs object storage; see [docs/watch-together.md](docs/watch-together.md).
-- **Listen.** Bake an album, a track, a radio or your own running order into one MP4 with a single link, with optional MilkDrop visuals. Listen has **Albums**, **Mix** (build a mix, genre radio, paste a tracklist) and **Tapes** (recent bakes). See [docs/listen-mix-cart.md](docs/listen-mix-cart.md).
+- **Listen.** Record an album, a track, a radio or your own mix into one MP4 with a single link, with optional MilkDrop visuals. Listen has **Albums**, **Mix** (build a mix, genre radio, paste a tracklist) and **Tapes** (what you have recorded). See [docs/listen-mix-cart.md](docs/listen-mix-cart.md).
 - **Mix.** Crossfaded, beat matched or continuous DJ sets, with a review screen before anything is recorded. See [docs/dj-sets.md](docs/dj-sets.md).
 - **Requests.** Optionally ask for a [movie](docs/movie-requests.md) or [album](docs/album-requests.md) and see what is still wanted. Also [YouTube](docs/youtube-listen.md) lookups from Listen search.
 

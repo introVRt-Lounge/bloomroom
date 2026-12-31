@@ -434,7 +434,7 @@ export async function bakeAlbumMp4(opts: {
     onProgress?: BakeProgressFn;
 }): Promise<void> {
     if (!opts.trackPaths.length) {
-        throw new Error("Album has no tracks to bake");
+        throw new Error("This album has no tracks");
     }
     const workDir = opts.workDir || path.dirname(opts.outputPath);
     await mkdir(workDir, { recursive: true });
@@ -462,7 +462,7 @@ export async function bakeAlbumMp4(opts: {
                 trackOffsetMs: elapsed,
                 trackCount: opts.trackPaths.length,
                 onProgress: opts.onProgress,
-                failLabel: `Mix segment ${i + 1} bake failed`,
+                failLabel: `Mix segment ${i + 1} failed`,
             });
             segmentPaths.push(segmentPath);
             elapsed += durationsMs[i] > 0 ? durationsMs[i] : 0;
@@ -507,7 +507,7 @@ export async function bakeAlbumMp4(opts: {
         durationsMs,
         trackCount: opts.trackPaths.length,
         onProgress: opts.onProgress,
-        failLabel: "Album bake failed",
+        failLabel: "Could not make the link",
     });
     opts.onProgress?.({
         percent: 99,
@@ -656,7 +656,7 @@ export async function bakeStillsOverAudioMp4(opts: {
                 durationsMs: stills.length ? stills : [durationMs],
                 trackCount: Math.max(1, stills.length),
                 onProgress: opts.onProgress,
-                failLabel: "Crossfade bake failed",
+                failLabel: "Crossfade failed",
                 percentFrom,
                 percentTo,
             },
@@ -683,7 +683,7 @@ export async function bakeStillsOverAudioMp4(opts: {
                 trackOffsetMs: elapsed,
                 trackCount: stills.length,
                 onProgress: opts.onProgress,
-                failLabel: `Still ${i + 1} bake failed`,
+                failLabel: `Still ${i + 1} failed`,
                 percentFrom,
                 percentTo: percentTo - 2,
             },

@@ -56,7 +56,7 @@ export const SITE_PROFILES: SiteProfile[] = [
         communityName: "IntroVRt Lounge",
         productName: BRAND.name,
         tagline: BRAND.tagline,
-        intro: "Pick a library, mint a stream URL, paste it into VRChat.",
+        intro: "Pick a library, make a link, paste it into VRChat.",
         playTogetherLabel: "Watch Together",
         theme: "bloomroom",
         publicOrigin: "https://vrchat.introvrtlounge.com",

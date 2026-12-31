@@ -389,7 +389,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
         ),
       refreshArtists,
       replace: (next: MixCartTrack[], action: string) => mutate(action, () => next),
-      clear: () => mutate('Cleared the cart', () => []),
+      clear: () => mutate('Cleared your mix', () => []),
       finishRecording,
       recorded,
       bringBack: () => {

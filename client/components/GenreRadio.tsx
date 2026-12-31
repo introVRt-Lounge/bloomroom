@@ -60,6 +60,7 @@ function GenreRadio({ libraryId }: { libraryId: string }) {
           albumName={`${genre} genre mix`}
           trackCount={20}
           heading="Genre mix radio"
+          record
           previewPath={`/music/${libraryId}/genres/${encodeURIComponent(genre)}/mix`}
           streamPath={`/music/${libraryId}/genres/${encodeURIComponent(genre)}/mix`}
         />

@@ -1,10 +1,10 @@
-# Listen mix cart
+# Listen: your mix
 
 ## Why this is here
 
 Listen could bake a whole album or a generated radio mix. A hand-picked set — these
-twelve tracks, in this order — had no home. The mix cart is that running order: add
-tracks from an album or from track search, reorder them, then bake the order into one
+twelve tracks, in this order — had no home. **Your mix** is that list: add
+tracks from an album or from track search, reorder them, then record them as one tape with a
 `/v/:id` capability URL for the VRChat video player.
 
 The cart hands an ordered track list to the bake. DJ joins (crossfade, beat match,
@@ -36,12 +36,12 @@ own still, the same as radio mixes — a cart usually spans albums.
 
 | Where | What |
 |-------|------|
-| Album page | **Add to cart** per track, **Add album to mix cart** for the whole record |
-| Listen library page | Track search results with **Add to cart**, plus **Paste or import a tracklist** (written list or an `.m3u` drop) |
-| Summary bar (all Listen pages) | Track count, total runtime, **Review & make link**. Holds no rows — editing happens in the editor |
+| Album page | **Add to your mix** per track, **Add album to your mix** for the whole record |
+| Listen library page | Track search results with **Add to your mix**, plus **Paste or import a tracklist** (written list or an `.m3u` drop) |
+| Summary bar (all Listen pages) | Track count, total runtime, **Review & record**. Holds no rows — editing happens in the editor |
 | Build a mix (`/listen/<library>/mix`) | Track search with genre, BPM and key filters, auditions and song versions |
 | Tapes (`/listen/<library>/tapes`) | Recent bakes |
-| Review & make link | Cue sheet, cover contact sheet, reuse banner, reorder, **Make link** |
+| Review & record | Cue sheet, cover contact sheet, reuse banner, reorder, **Record and get link** |
 
 A join that is risky or only workable offers fixes on the review screen: **Find a
 better spot** moves a track, a swap puts in a different song that mixes with its
@@ -70,7 +70,7 @@ undoable once.
 
 - The silence skip is stated, not buried: *Recorded without "Interlude" — it was silence.*
 - Expiry reads in clock terms: *Anyone with this link can play it until Tuesday 23:40.*
-- **Kill this link** revokes early via `POST /streams/:id/revoke`, deleting the capability and
+- **Turn off link** revokes early via `POST /streams/:id/revoke`, deleting the capability and
   its file. That route sits outside `/v/*` deliberately — `/v/*` is Cloudflare Access bypass so
   VRChat can fetch it, and a revoke there would be callable by anyone holding the link.
 
@@ -189,10 +189,10 @@ stored row never goes stale.
 
 The **Recent tapes** shelf on the Listen library page shows what a tape was, how many
 tracks actually made it, when it was recorded, how much life the link has left, and whether it
-carried visuals or crossfades, with copy, kill, and *Edit this order*. That loads the tape's tracks
+carried visuals or crossfades, with copy, turn off, and *Edit a copy*. That loads the tape's tracks
 in their running order and opens the Mix page, which names the tape being edited and points to the
-two next steps: add tracks, then *Review & make link*. The original tape and its link are not
-changed; finishing records a new tape. If the cart already holds other tracks it asks first whether
+two next steps: add tracks, then *Review & record*. The original tape and its link are not
+changed; finishing records a new tape. If your mix already holds other tracks it asks first whether
 to replace them or add after them, and Undo restores what was there.
 
 Reuse and the ledger cannot disagree: liveness comes from the capability record in both cases,

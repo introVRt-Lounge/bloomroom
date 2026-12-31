@@ -35,11 +35,11 @@ function SetTimeline({ preview, onPick }: {
   );
 
   return (
-    <section aria-label="Set timeline" data-testid="set-timeline">
+    <section aria-label="Mix timeline" data-testid="set-timeline">
       <div className="flex items-center justify-between gap-2">
         <p className="lounge-eyebrow">Timeline</p>
         <Button size="sm" variant="flat" onPress={() => setZoomed((z) => !z)}>
-          {zoomed ? 'Fit the whole set' : 'Zoom in'}
+          {zoomed ? 'Fit the whole mix' : 'Zoom in'}
         </Button>
       </div>
       <div className="mt-2 overflow-x-auto pb-2">

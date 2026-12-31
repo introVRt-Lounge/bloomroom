@@ -26,7 +26,7 @@ describe("bake modal progress", () => {
 
     it("offers a visualizations checkbox and sends it with the bake request", () => {
         assert.match(modal, /Checkbox/);
-        assert.match(modal, /Add visualizations to this bake/);
+        assert.match(modal, /Add visualizations/);
         assert.match(modal, /visualize/);
         assert.match(modal, /JSON\.stringify\([\s\S]*visualize/);
     });

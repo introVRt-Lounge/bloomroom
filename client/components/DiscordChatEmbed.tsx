@@ -41,7 +41,7 @@ function DiscordChatEmbed() {
         <div>
           <h2 className="text-lg font-semibold text-white">Event chat</h2>
           <p className="text-sm text-gray-400">
-            Ask admins about streams, mint issues, or anything else in this channel.
+            Ask admins about streams, link problems, or anything else in this channel.
           </p>
         </div>
         <a

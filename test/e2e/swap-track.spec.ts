@@ -41,7 +41,7 @@ test("asks before swapping a kept track, names the swap and takes it back", asyn
     await page.addInitScript((tracks) => window.localStorage.setItem("listen.mixCart.v1", JSON.stringify(tracks)), cart);
 
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & make link/ }).click();
+    await page.getByRole("button", { name: /Review & record/ }).click();
     const swap = page.getByRole("button", { name: `Swap “${second.name}” for a different song` });
     await swap.click();
     await expect(page.getByRole("alertdialog")).toContainText("You pinned");

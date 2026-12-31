@@ -84,7 +84,7 @@ function SetArc({ preview, onCopy, copied }: {
   const story = setStory(preview);
 
   return (
-    <section aria-label="Set journey" data-testid="set-arc" className="space-y-2">
+    <section aria-label="Mix journey" data-testid="set-arc" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="lounge-eyebrow">The journey</p>
         <Button size="sm" variant="flat" color="secondary" onPress={onCopy}>

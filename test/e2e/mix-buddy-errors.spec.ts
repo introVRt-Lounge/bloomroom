@@ -47,7 +47,7 @@ test("Fix my mix says why it failed", async ({ page }) => {
         { status: 500, contentType: "application/json", body: JSON.stringify({ error: "The library database was busy." }) },
     ]);
     await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
-        "Fix my mix failed. The library database was busy. Your cart is unchanged.",
+        "Fix my mix failed. The library database was busy. Your mix is unchanged.",
     );
     await page.screenshot({ path: "test-results/fix-my-mix-reason.png" });
 });

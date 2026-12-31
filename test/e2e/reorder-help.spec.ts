@@ -35,7 +35,7 @@ async function open(page: Page) {
     const cart = BEST.map((itemId, i) => ({ ...SAMPLE_TRACKS[0], itemId, name: NAMES[i], song: null, runtimeTicks: 3_000_000_000 }));
     await page.addInitScript((tracks) => window.localStorage.setItem("listen.mixCart.v1", JSON.stringify(tracks)), cart);
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & make link/ }).click();
+    await page.getByRole("button", { name: /Review & record/ }).click();
 }
 
 const order = (page: Page) => page.locator("ol li span.truncate.text-gray-100").allTextContents();

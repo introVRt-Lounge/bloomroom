@@ -72,7 +72,7 @@ describe("ledger entries", () => {
                 { itemId: "t1", name: "Archangel", artist: "Burial" },
                 { itemId: "t2", name: "Roygbiv", artist: "Boards of Canada" },
             ]),
-            "Mix cart: Burial - Archangel +1",
+            "Mix: Burial - Archangel +1",
         );
         assert.equal(entryLabel("album", []), "Album");
     });

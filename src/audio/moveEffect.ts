@@ -46,7 +46,7 @@ export function orderStory(joins: PreviewJoin[], chosenByMix: boolean): string[]
     const tally = joinTally(joins);
     const story = chosenByMix
         ? [
-              "The mix chose this order. Across the whole set it puts neighbours together that match in key " +
+              "The mix chose this order. Across the whole mix it puts neighbours together that match in key " +
                   "(which counts most), then tempo and loudness, and keeps one artist from playing twice running.",
           ]
         : ["This is your order. The mix plays it as it stands, so each move changes which tracks have to blend."];

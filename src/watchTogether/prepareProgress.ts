@@ -27,7 +27,7 @@ const STAGE_META: Record<
     Exclude<PrepareStage, "failed" | "idle">,
     { percent: number; label: string; joinReady: boolean }
 > = {
-    queued: { percent: 8, label: "Queued for bake…", joinReady: false },
+    queued: { percent: 8, label: "Waiting to start…", joinReady: false },
     baking: { percent: 40, label: "Encoding seekable HLS…", joinReady: false },
     playable: {
         percent: 78,
@@ -53,9 +53,9 @@ export function prepareProgressFromFanout(input: {
         return {
             stage: "failed",
             percent: 0,
-            label: "Bake failed",
+            label: "Video failed",
             joinReady: false,
-            error: err || "Bake failed",
+            error: err || "Video failed",
         };
     }
 

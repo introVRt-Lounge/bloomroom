@@ -1,10 +1,10 @@
 # Build a mix
 
-A mix is your own running order, joined like a DJ set. Beat matching needs the DJ analyser from the [setup](setup.md), and is for non-commercial use only.
+A mix is your own set of tracks in your order, joined like a DJ set. Beat matching needs the DJ analyser from the [setup](setup.md), and is for non-commercial use only.
 
 ## 1. Pick tracks
 
-On **Listen → Mix**, search and press **Add** on each track. You can filter by genre, tempo and key, start from **Genre radio**, or **Paste or import a tracklist**.
+On **Listen → Mix**, search and press **Add** on each track. They collect in **your mix**. You can filter by genre, tempo and key, start from **Genre radio**, or **Paste or import a tracklist**.
 
 Tempo and key appear once a track has been listened to.
 
@@ -12,7 +12,7 @@ Tempo and key appear once a track has been listened to.
 
 ## 2. Review it
 
-Press **Review & make link**. Choose how tracks join:
+Press **Review & record**. Choose how tracks join:
 
 | Choice | What it does |
 | --- | --- |
@@ -25,9 +25,9 @@ If some tracks have not been listened to yet, press **Listen now and update the 
 
 ![The review screen](/screens/review.png)
 
-## 3. Make the link
+## 3. Record the tape
 
-Press **Make link**, choose how long it should last, and press **Make link** again.
+Press **Record and get link**, choose how long the link should last, and press **Record and get link** again.
 
 ![Choosing the link lifetime](/screens/make-link.png)
 
@@ -35,8 +35,8 @@ The dialog shows each stage as it happens.
 
 ![A mix being made](/screens/baking.png)
 
-When it is ready, copy the link into the video player. Once a mix is made its order cannot change: editing it makes a new one with a new link.
+When it is ready, copy the link into the video player. A tape's order cannot change: editing it makes a new tape with a new link.
 
 ![The finished link](/screens/link.png)
 
-More detail: [DJ sets](../dj-sets.md) and [Mix cart](../listen-mix-cart.md).
+More detail: [DJ sets](../dj-sets.md) and [Your mix](../listen-mix-cart.md).

@@ -160,7 +160,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
     })().catch((err) => {
       if (abort.signal.aborted) return;
       setListening(false);
-      setError(`Mix buddy could not read this cart. ${failureReason(err)}`);
+      setError(`Mix buddy could not read your mix. ${failureReason(err)}`);
     });
     return () => abort.abort();
   }, [isOpen, request]);
@@ -195,7 +195,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
       if (data.swaps?.length) announce.current = true;
       else playChime();
     } catch (err) {
-      setError(`Fix my mix failed. ${failureReason(err)} Your cart is unchanged.`);
+      setError(`Fix my mix failed. ${failureReason(err)} Your mix is unchanged.`);
     } finally {
       setBusy(false);
     }
@@ -244,7 +244,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               {critique.score == null
                 ? 'Nothing to judge yet: add at least two analysed tracks.'
                 : `${critique.score}% of joins mix · ${clashes} ${clashes === 1 ? 'clash' : 'clashes'}`}
-              {critique.dropped.length ? ` · the bake would drop ${critique.dropped.length}` : ''}
+              {critique.dropped.length ? ` · the tape would leave off ${critique.dropped.length}` : ''}
               {critique.unanalysed.length ? ` · ${critique.unanalysed.length} not analysed` : ''}
             </span>
           )}
@@ -260,8 +260,8 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               size="sm"
               label={
                 settled < trackIds.length
-                  ? `Listening to your cart: ${settled} of ${trackIds.length} tracks done`
-                  : 'Working out the running order'
+                  ? `Listening to your mix: ${settled} of ${trackIds.length} tracks done`
+                  : 'Working out the track order'
               }
               value={settled}
               maxValue={trackIds.length || 1}
@@ -357,7 +357,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
             })}
           </ol>
           <p className="text-xs text-gray-500">
-            Shown in the order the bake would play. Pinned tracks and favourites are never swapped.
+            Shown in the order the tape would play. Pinned tracks and favourites are never swapped.
             When nothing is wrong, Fix my mix swaps every unpinned track for a fresh one.
           </p>
         </ModalBody>

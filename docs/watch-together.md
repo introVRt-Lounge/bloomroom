@@ -1,6 +1,6 @@
 # Watch Together
 
-A browser room for one film or episode. The host controls playback; guests open a link and watch, with no Jellyfin account and no sign-in. Web only: for VRChat, mint a stream link instead.
+A browser room for one film or episode. The host controls playback; guests open a link and watch, with no Jellyfin account and no sign-in. Web only: for VRChat, make a stream link instead.
 
 ## Requirements
 

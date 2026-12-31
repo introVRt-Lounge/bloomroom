@@ -38,7 +38,7 @@ test("shifts one join only and records it that way", async ({ page }) => {
     await page.addInitScript((tracks) => window.localStorage.setItem("listen.mixCart.v1", JSON.stringify(tracks)), cart);
     await page.setViewportSize({ width: 1280, height: 960 });
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: "Review & make link" }).click();
+    await page.getByRole("button", { name: "Review & record" }).click();
 
     const one = page.getByRole("button", { name: "Key shift this join only" });
     await one.evaluate((node) => node.scrollIntoView({ block: "center" }));
@@ -51,8 +51,8 @@ test("shifts one join only and records it that way", async ({ page }) => {
     await undo.evaluate((node) => node.scrollIntoView({ block: "center" }));
     await page.screenshot({ path: "test-results/keyshift-after.png" });
 
-    await page.getByRole("button", { name: "Make link" }).click();
-    await page.getByRole("dialog", { name: "Make link", exact: true }).getByRole("button", { name: "Make link" }).click();
+    await page.getByRole("button", { name: "Record and get link" }).click();
+    await page.getByRole("dialog", { name: "Record and get link", exact: true }).getByRole("button", { name: "Record and get link" }).click();
     await expect.poll(() => recorded.length).toBe(1);
     expect(recorded[0]).toMatchObject({ keyShift: false, joins: [{ from: "b", to: "c", keyShift: true }] });
 });

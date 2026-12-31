@@ -31,7 +31,7 @@ describe("Watch Together prepare progress", () => {
         });
         assert.equal(failed.stage, "failed");
         assert.equal(failed.joinReady, false);
-        assert.equal(failed.label, "Bake failed");
+        assert.equal(failed.label, "Video failed");
         assert.match(failed.error || "", /boom/);
     });
 

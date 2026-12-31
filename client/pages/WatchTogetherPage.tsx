@@ -128,14 +128,14 @@ function WatchTogetherPage() {
         const res = await fetch(`/w/${encodeURIComponent(sessionId)}/session`);
         if (res.status === 404 || res.status === 410) {
           tearDownMedia();
-          throw new Error('Session not found or expired.');
+          throw new Error('Room not found or expired.');
         }
-        if (!res.ok) throw new Error(`Failed to load session (${res.status})`);
+        if (!res.ok) throw new Error(`Failed to load the room (${res.status})`);
         const data: SessionView = await res.json();
         if (!cancelled) setSession(data);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load session');
+          setError(err instanceof Error ? err.message : 'Failed to load the room');
         }
       }
     };
@@ -493,7 +493,7 @@ function WatchTogetherPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hostSecret: hostSecretRef.current }),
     });
-    setError('Session revoked.');
+    setError('Room closed.');
   };
 
   const mediaReady = Boolean(session?.mediaUrl);
@@ -555,7 +555,7 @@ function WatchTogetherPage() {
         {role === 'host' ? 'Host controls' : 'Guest (view only)'} ·{' '}
         {connected ? 'synced' : 'connecting…'}
         {bakeFailed
-          ? ' · bake failed'
+          ? ' · video failed'
           : showPrepare
             ? ` · ${prepareModel.label}`
             : ''}
@@ -641,7 +641,7 @@ function WatchTogetherPage() {
               Resync everyone
             </Button>
             <Button color="danger" variant="flat" onPress={() => void revoke()}>
-              Revoke session
+              Close room
             </Button>
           </>
         )}
@@ -656,8 +656,8 @@ function WatchTogetherPage() {
 
       {bakeFailed && role === 'host' && (
         <p className="mt-3 text-sm text-amber-200/90">
-          Encode workers could not reach Jellyfin for a fresh bake. Revoke this
-          room and Start Watch Together again - we will reuse a finished bake for
+          Encode workers could not reach Jellyfin for a fresh copy. Close this
+          room and Start Watch Together again - we will reuse a finished copy of
           this title when one exists.
         </p>
       )}
@@ -667,7 +667,7 @@ function WatchTogetherPage() {
           <p className="font-medium text-emerald-200">Guest link ready</p>
           <p className="text-xs text-gray-400">
             Share only now that the stream is playable. Guests can watch while the
-            full bake finishes.
+            whole video is ready.
           </p>
           <div className="flex flex-wrap gap-2">
             <input
@@ -677,7 +677,7 @@ function WatchTogetherPage() {
               onClick={(e) => (e.target as HTMLInputElement).select()}
             />
             <Button size="sm" variant="flat" onPress={() => void copyJoinLink()}>
-              {joinCopied ? 'Copied' : 'Copy join link'}
+              {joinCopied ? 'Copied' : 'Copy guest link'}
             </Button>
           </div>
         </div>
@@ -685,7 +685,7 @@ function WatchTogetherPage() {
 
       {role === 'guest' && showPrepare && (
         <p className="text-gray-500 text-sm">
-          Waiting for the host bake to become playable…
+          Waiting for the host’s video to be ready…
         </p>
       )}
 

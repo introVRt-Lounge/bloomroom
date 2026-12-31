@@ -29,7 +29,7 @@ describe("track artist (#279)", () => {
         const entry = { kind: "cart", label: "old", requested: [bad], recorded: [bad], skipped: [] };
         const fixed = repairEntryArtists(entry, () => "Tomcraft");
         assert.equal(fixed.recorded[0].artist, "Tomcraft");
-        assert.equal(fixed.label, "Mix cart: Tomcraft - Loneliness");
+        assert.equal(fixed.label, "Mix: Tomcraft - Loneliness");
         assert.equal(repairEntryArtists(fixed, () => "Tomcraft"), null);
     });
 });
