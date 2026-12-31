@@ -410,6 +410,8 @@ Each line is one [JAMS](https://jams.readthedocs.io) object:
 
 A track carries beats only when its marker grid lies within 25 ms of every
 tracked beat across the whole file; tempo changes get one marker per stretch.
+Each marker sits on a tracked beat where that is enough;
+otherwise its time is settled by least squares, within the same 25 ms.
 Every other track still exports key and tempo. Without a grid, tempo is the mean
 of the beat intervals near the median, left out when under 80% of them agree.
 The command only reads, and logs in under its

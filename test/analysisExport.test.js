@@ -56,6 +56,16 @@ describe("fitFileGrid", () => {
         assert.ok(Math.abs(marker.position - beats[2]) < 0.02);
     });
 
+    it("does not reject a track for one noisy anchor beat", () => {
+        const { beats, bars } = track([120, 256], [124, 384]);
+        const noisy = beats.map((b, i) => (i === 0 ? b + 0.022 : i % 3 === 1 ? b - 0.012 : b));
+        const grid = fitFileGrid(noisy, bars);
+        assert.ok(grid, "a grid exists within tolerance");
+        assert.ok(worstMs(noisy, grid.markers) <= 25);
+        for (const marker of grid.markers.slice(0, -1)) assert.strictEqual(marker.beats_till_next_marker % 4, 0);
+        assert.ok(grid.markers[0].position >= 0);
+    });
+
     it("refuses a gap in the tracked beats", () => {
         const { beats, bars } = track([128, 400]);
         const gappy = beats.map((b, i) => (i < 200 ? b : b + 7.3));
