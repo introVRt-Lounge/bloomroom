@@ -357,15 +357,12 @@ const TAP_HIGH_HZ = 2500;
 /**
  * Copy one prepared track out as three mono channels - low, mid, high - split
  * where the bass swap splits, so it can be drawn from the render's own signal.
- *
- * The branch buffers into fixed frames first: without that, ffmpeg 6.0 can stall
- * for good on a very short crossfade (the 15 ms cut) while the taps are written.
  */
 function tapSteps(i: number): string[] {
     const twice = (filter: string) => `${filter}:poles=2,${filter}:poles=2`;
     const low = `f=${BASS_CROSSOVER_HZ}`;
     return [
-        `[tap${i}]asetnsamples=n=1024:p=0,aresample=${TAP_RATE},aformat=channel_layouts=mono,asplit=3[tl${i}][tm${i}][th${i}]`,
+        `[tap${i}]aresample=${TAP_RATE},aformat=channel_layouts=mono,asplit=3[tl${i}][tm${i}][th${i}]`,
         `[tl${i}]${twice(`lowpass=${low}`)}[bl${i}]`,
         `[tm${i}]${twice(`highpass=${low}`)},${twice(`lowpass=f=${TAP_HIGH_HZ}`)}[bm${i}]`,
         `[th${i}]${twice(`highpass=f=${TAP_HIGH_HZ}`)}[bh${i}]`,
@@ -385,7 +382,7 @@ function curves(incoming: DjInput): string {
 export function buildCrossfadeFilter(
     inputs: DjInput[],
     overlapsMs: number[],
-    opts: { bassSwap?: boolean; tap?: boolean } = {},
+    opts: { bassSwap?: boolean; tapOnly?: boolean } = {},
 ): string {
     if (inputs.length < 2) throw new Error("Crossfade needs at least two tracks");
     const limited = needsLimiter(inputs);
@@ -424,18 +421,18 @@ export function buildCrossfadeFilter(
         const joined = `${parts.map((_, n) => `[s${i}_${n}]`).join("")}concat=n=${parts.length}:v=0:a=1`;
         return [joined, ...stretched(input)].join(",");
     };
-    /** The prepared track, with a copy set aside for drawing when asked. */
-    const source = (input: DjInput, i: number): string => {
-        const chain = prepared(input, i);
-        if (!opts.tap) return chain;
-        steps.push(`${chain},asplit=2[in${i}][tap${i}]`, ...tapSteps(i));
-        return `[in${i}]`;
-    };
+    if (opts.tapOnly) {
+        inputs.forEach((input, i) => {
+            const chain = prepared(input, i);
+            steps.push(`${chain}[tap${i}]`, ...tapSteps(i));
+        });
+        return steps.join(";");
+    }
 
     if (!opts.bassSwap) {
         inputs.forEach((input, i) => {
-            const head = source(input, i);
-            steps.push(`${opts.tap ? `${head}anull` : head}[g${i}]`);
+            const head = prepared(input, i);
+            steps.push(`${head}[g${i}]`);
         });
         let left = "[g0]";
         for (let i = 1; i < inputs.length; i += 1) {
@@ -451,8 +448,8 @@ export function buildCrossfadeFilter(
         // single track owns them, so the low end never doubles or dips.
         const crossover = `${BASS_CROSSOVER_HZ}`;
         inputs.forEach((input, i) => {
-            const head = source(input, i);
-            steps.push(`${head}${opts.tap ? "" : ","}asplit=2[hiRaw${i}][loRaw${i}]`);
+            const head = prepared(input, i);
+            steps.push(`${head},asplit=2[hiRaw${i}][loRaw${i}]`);
             steps.push(
                 `[hiRaw${i}]highpass=f=${crossover}:poles=2,highpass=f=${crossover}:poles=2[hi${i}]`,
             );
@@ -489,31 +486,29 @@ function secondsArg(ms: number): string {
     return String(Math.max(0, Math.round(ms)) / 1000);
 }
 
+function inputArgs(trackPaths: string[], plan: DjMixPlan): string[] {
+    if (trackPaths.length !== plan.inputs.length) {
+        throw new Error("Crossfade plan does not match the track list");
+    }
+    return plan.inputs.flatMap((input, i) => [
+        ...(input.startMs > 0 ? ["-ss", secondsArg(input.startMs)] : []),
+        ...(input.durationMs > 0 ? ["-t", secondsArg(input.durationMs)] : []),
+        "-i",
+        trackPaths[i],
+    ]);
+}
+
 export function buildCrossfadeAudioArgs(opts: {
     trackPaths: string[];
     plan: DjMixPlan;
     outputPath: string;
     bassSwap?: boolean;
-    /** One raw `TAP_RATE` s16le file per track: its low, mid and high bands. */
-    tapPaths?: string[];
 }): string[] {
-    if (opts.trackPaths.length !== opts.plan.inputs.length) {
-        throw new Error("Crossfade plan does not match the track list");
-    }
-    const inputs: string[] = [];
-    opts.plan.inputs.forEach((input, i) => {
-        if (input.startMs > 0) inputs.push("-ss", secondsArg(input.startMs));
-        if (input.durationMs > 0) inputs.push("-t", secondsArg(input.durationMs));
-        inputs.push("-i", opts.trackPaths[i]);
-    });
     return [
         "-y",
-        ...inputs,
+        ...inputArgs(opts.trackPaths, opts.plan),
         "-filter_complex",
-        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, {
-            bassSwap: opts.bassSwap,
-            tap: Boolean(opts.tapPaths),
-        }),
+        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, { bassSwap: opts.bassSwap }),
         "-map",
         "[mix]",
         "-ac",
@@ -526,7 +521,23 @@ export function buildCrossfadeAudioArgs(opts: {
         "pipe:1",
         "-nostats",
         opts.outputPath,
-        ...(opts.tapPaths ?? []).flatMap((file, i) => ["-map", `[peaks${i}]`, "-c:a", "pcm_s16le", "-f", "s16le", file]),
+    ];
+}
+
+/**
+ * One raw `TAP_RATE` s16le file per track, holding its low, mid and high bands
+ * as the mix hears it, for drawing.
+ *
+ * A pass of its own: written alongside the mix, ffmpeg 6.0 can stall on a very
+ * short crossfade, or finish early and leave the incoming track out.
+ */
+export function buildTapArgs(opts: { trackPaths: string[]; plan: DjMixPlan; tapPaths: string[] }): string[] {
+    return [
+        "-y",
+        ...inputArgs(opts.trackPaths, opts.plan),
+        "-filter_complex",
+        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, { tapOnly: true }),
+        ...opts.tapPaths.flatMap((file, i) => ["-map", `[peaks${i}]`, "-c:a", "pcm_s16le", "-f", "s16le", file]),
     ];
 }
 
@@ -582,9 +593,15 @@ export async function crossfadeTrackWavs(opts: {
             plan: opts.plan,
             outputPath: opts.outputPath,
             bassSwap: opts.bassSwap,
-            tapPaths: opts.tapPaths,
         }),
         opts.onProgress,
         opts.signal,
     );
+    if (opts.tapPaths) {
+        await runCrossfade(
+            buildTapArgs({ trackPaths: opts.trackPaths, plan: opts.plan, tapPaths: opts.tapPaths }),
+            undefined,
+            opts.signal,
+        );
+    }
 }

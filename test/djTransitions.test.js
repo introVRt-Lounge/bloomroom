@@ -6,7 +6,7 @@ const path = require("node:path");
 const { describe, it } = require("node:test");
 
 const { arrangeSet } = require("../dist/audio/djArrange");
-const { buildCrossfadeAudioArgs, planDjMix, stretchedMs } = require("../dist/audio/crossfade");
+const { buildCrossfadeAudioArgs, crossfadeTrackWavs, planDjMix, stretchedMs } = require("../dist/audio/crossfade");
 const { joinWindow } = require("../dist/audio/joinAudition");
 
 /** A steady track; `beats` of it tracked, `loud` for every beat unless said. */
@@ -154,26 +154,34 @@ describe("join techniques on tape (#377)", () => {
         }
     });
 
-    it("finishes a cut while the audition draws its waveforms", { skip: !usable }, () => {
+    it("keeps both tracks of a cut in the audition, waveforms and all", { skip: !usable }, async () => {
         const dir = mkdtempSync(path.join(tmpdir(), "transitions-"));
         try {
-            const source = path.join(dir, "tone.mp3");
-            execFileSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=30", "-ac", "2", source]);
-            const mix = planDjMix({
-                tracks: [{ durationMs: 30_000 }, { durationMs: 30_000 }],
-                requestedOverlapMs: 6000,
-                overlapsMs: [15],
-                moves: [{ technique: "cut", why: "" }],
-            });
-            const args = buildCrossfadeAudioArgs({
-                trackPaths: [source, source],
-                plan: joinWindow(mix, 0),
-                outputPath: path.join(dir, "out.wav"),
-                bassSwap: true,
-                tapPaths: [path.join(dir, "a.pcm"), path.join(dir, "b.pcm")],
-            });
-            execFileSync(ffmpeg, args, { stdio: "ignore", timeout: 20_000 });
-            assert.ok(statSync(path.join(dir, "b.pcm")).size > 0);
+            // 48 kHz sources are where one combined render stalled or lost the incoming track.
+            for (const [ext, seconds] of [["mp3", 110], ["flac", 201], ["m4a", 30], ["m4a", 74]]) {
+                const source = path.join(dir, `${seconds}.${ext}`);
+                execFileSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", `anoisesrc=d=${seconds}:r=48000`, "-ac", "2", source]);
+                const mix = planDjMix({
+                    tracks: [{ durationMs: seconds * 1000 }, { durationMs: seconds * 1000 }],
+                    requestedOverlapMs: 6000,
+                    overlapsMs: [15],
+                    moves: [{ technique: "cut", why: "" }],
+                });
+                const plan = joinWindow(mix, 0);
+                const out = path.join(dir, "out.wav");
+                const taps = [path.join(dir, "a.pcm"), path.join(dir, "b.pcm")];
+                await crossfadeTrackWavs({
+                    trackPaths: [source, source],
+                    plan,
+                    outputPath: out,
+                    bassSwap: true,
+                    tapPaths: taps,
+                    signal: AbortSignal.timeout(20_000),
+                });
+                const got = (statSync(out).size - 78) / 176.4;
+                assert.ok(Math.abs(got - plan.totalMs) < 100, `${ext} ${seconds}s: ${got}ms of ${plan.totalMs}ms`);
+                for (const tap of taps) assert.ok(statSync(tap).size > 0);
+            }
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
