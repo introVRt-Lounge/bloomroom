@@ -45,13 +45,11 @@ import {
 import {
     audioJobPublicView,
     configureAudioJobs,
-    createAudioJob,
     getAudioJob,
     getAudioJobFrame,
     getAudioJobPreview,
     loadAudioJobs,
     runningAudioJobs,
-    startAudioJob,
 } from "../audio/audioJobs";
 import { runAlbumBakeJob, audioBakeDir, deleteBakedFile } from "../audio/albumStream";
 import {
@@ -61,7 +59,7 @@ import {
     normalizeMixCount,
     normalizeMixSeed,
 } from "../audio/listenMix";
-import { ALL_KEYS, camelotCode, compatibleKeys, stripKeyShiftBakeKey, wantKeyShift } from "../audio/camelot";
+import { ALL_KEYS, camelotCode, compatibleKeys, wantKeyShift } from "../audio/camelot";
 import { factFilter, withFacts } from "../audio/mixFilters";
 import { createActivity } from "./activity";
 import { runMixBuddy } from "../audio/mixBuddyService";
@@ -106,7 +104,7 @@ import { pipeline } from "stream/promises";
 
 import { parseAlbumListQuery } from "../jellyfin/albumListQuery";
 import { composeBakeKey, findReusableBake } from "../audio/bakeReuse";
-import { parseJoinShifts, stripJoinShiftBakeKey, type JoinShift } from "../audio/joinShifts";
+import { parseJoinShifts, type JoinShift } from "../audio/joinShifts";
 import {
     findTapeByKey,
     findTapeById,
@@ -118,25 +116,24 @@ import {
     recordTape,
     repairLedgerArtists,
 } from "../audio/listenLedger";
-import { visualBakerConfigured, wantVisualBake, withVisualBakeKey } from "../audio/visualBake";
+import { wantVisualBake, withVisualBakeKey } from "../audio/visualBake";
 import {
     crossfadeSecondsFromRequest,
-    stripCrossfadeBakeKey,
     defaultCrossfadeSeconds,
     withCrossfadeBakeKey,
 } from "../audio/crossfade";
-import { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
+import { wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
 import { betterSpot } from "../audio/betterSpot";
-import { stripContinuousBakeKey, wantContinuousMix } from "../audio/djStructure";
-import { buildSet } from "../audio/setPreview";
-import { joinWindow, renderAudition, waveformsPath } from "../audio/joinAudition";
+import { wantContinuousMix } from "../audio/djStructure";
+import { waveformsPath } from "../audio/joinAudition";
+import { auditionedJoin as planJoin, plannedSet as planCart } from "../audio/cartPlan";
+import { startBake } from "../audio/startBake";
 import { joinPicture } from "../audio/joinPicture";
 import { joinVote, saveJoinVote } from "../audio/songStore";
-import { previewInput } from "../audio/setPreviewStore";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { gridStoreStats, readPrewarmState, writePrewarmState } from "../audio/djGridStore";
 import { prewarmLibraryGrids } from "../audio/djPrewarm";
-import { stripSetOrderBakeKey, wantKeepOrder } from "../audio/djSetOrder";
+import { wantKeepOrder } from "../audio/djSetOrder";
 import { existsSync, readFileSync } from "fs";
 import WatchTogetherManager from "../watchTogether/sessionManager";
 import WatchTogetherStore from "../watchTogether/sessionStore";
@@ -145,6 +142,7 @@ import { attachWatchTogetherWs } from "../watchTogether/wsServer";
 import { favouriteVersions, mountSongRoutes, oneVersionEach } from "../audio/songs";
 import { startWorkResolver } from "../audio/workResolver";
 import { startDiscordActivity } from "../discordActivity";
+import { mixLibrary } from "../discordActivity/mixLibrary";
 // SPA deep-link routes below mirror client/App.tsx.
 /** The index's one link to Jellyfin, kept narrow so the builder stays testable. */
 const indexPager: LibraryTrackPager = (libraryId, onPage) =>
@@ -697,7 +695,7 @@ function readBakeTtl(req: express.Request, res: express.Response): number | null
 
 function reuseOrStartBake(
     res: express.Response,
-    bakeKey: string,
+    cartKey: string,
     ttlMs: number,
     label: string,
     visualize = false,
@@ -708,17 +706,7 @@ function reuseOrStartBake(
     keyShift = false,
     joinShifts?: { trackIds: string[]; shifts: JoinShift[] },
 ) {
-    if (visualize && !visualBakerConfigured()) {
-        res.status(503).json({ error: "Visualization baker is not configured" });
-        return;
-    }
-    if ((beatmatch || continuous) && !djAnalyzerConfigured()) {
-        res.status(503).json({
-            error: "DJ analyser is not configured, so tempo matching is unavailable.",
-        });
-        return;
-    }
-    bakeKey = composeBakeKey(bakeKey, {
+    const started = startBake(cartKey, ttlMs, label, {
         visualize,
         crossfadeSeconds,
         beatmatch,
@@ -727,23 +715,21 @@ function reuseOrStartBake(
         keyShift,
         joinShifts,
     });
-    const reused = findReusableBake(ProxyManager.getProxies(), bakeKey);
-    if (reused) {
+    if (started.kind === "refused") {
+        res.status(503).json({ error: started.error });
+    } else if (started.kind === "reused") {
         res.json({
-            jobId: `reuse-${reused.id}`,
-            albumId: bakeKey,
+            jobId: `reuse-${started.proxyId}`,
+            albumId: started.bakeKey,
             status: "ready",
-            proxyId: reused.id,
-            expiresAt: reused.expiresAt(ProxyManager.PROXY_TIMEOUT).toISOString(),
-            statusUrl: `/v/${reused.id}`,
+            proxyId: started.proxyId,
+            expiresAt: started.expiresAt,
+            statusUrl: `/v/${started.proxyId}`,
             reused: true,
         });
-        return;
+    } else {
+        res.status(202).json(started.job);
     }
-    const job = createAudioJob({ albumId: bakeKey, ttlMs });
-    console.log(`${label} bake accepted job=${job.jobId} key=${bakeKey}`);
-    startAudioJob(job.jobId);
-    res.status(202).json(audioJobPublicView(job));
 }
 
 app.post("/albums/:albumId/stream", requireJellyfin, async (req, res) => {
@@ -926,41 +912,8 @@ app.post("/listen/cart/mixbuddy/listen", requireJellyfin, async (req, res) => {
     res.end();
 });
 
-/**
- * The set this cart would bake into with these options (#305): the bake's own
- * planner over stored analysis. Reads no audio.
- */
-/** The posted cart and options, planned as the bake would run them. */
-async function plannedSet(body: Record<string, unknown>) {
-    const trackIds = oneVersionEach(normalizeCartTrackIds(body?.trackIds));
-    if (!trackIds.length) return null;
-    // The same key the bake is filed under, so the implied options match.
-    const bakeKey = composeBakeKey(cartBakeKey(trackIds), {
-        crossfadeSeconds: crossfadeSecondsFromRequest(body.crossfade),
-        beatmatch: wantBeatmatch(body.beatmatch),
-        continuous: wantContinuousMix(body.continuous),
-        keepOrder: wantKeepOrder(body.reorder),
-        keyShift: wantKeyShift(body.keyShift),
-        joinShifts: { trackIds, shifts: parseJoinShifts(body.joins) },
-    });
-    const shifting = stripKeyShiftBakeKey(stripJoinShiftBakeKey(bakeKey).bakeKey);
-    const order = stripSetOrderBakeKey(shifting.bakeKey);
-    const continuous = stripContinuousBakeKey(order.bakeKey);
-    const beat = stripBeatmatchBakeKey(continuous.bakeKey);
-    const fade = stripCrossfadeBakeKey(beat.bakeKey);
-    const tracks = await client.getAudioTracksByIds(trackIds);
-    const inputs = tracks.map(previewInput);
-    const options = {
-        crossfadeMs: fade.crossfadeMs,
-        beatmatch: beat.beatmatch,
-        continuous: continuous.continuous,
-        keepOrder: order.keepOrder,
-        keyShift: shifting.keyShift,
-        joinShifts: parseJoinShifts(body.joins),
-    };
-    const built = buildSet(inputs, options);
-    return { ...built, continuous: continuous.continuous, inputs, options };
-}
+const cartTracks = (ids: string[]) => client.getAudioTracksByIds(ids);
+const plannedSet = (body: Record<string, unknown>) => planCart(body, cartTracks);
 
 app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
     try {
@@ -992,20 +945,8 @@ app.post("/listen/cart/better-spot", requireJellyfin, async (req, res) => {
     }
 });
 
-/** Plan the posted set and render (or reuse) the asked-for join of it. */
-async function auditionedJoin(body: Record<string, unknown>) {
-    const set = await plannedSet(body);
-    const index = Number(body?.join);
-    const window = set?.mix && Number.isInteger(index) ? joinWindow(set.mix, index) : null;
-    if (!set || !window) return null;
-    const file = await renderAudition({
-        itemIds: [set.preview.joins[index].fromId, set.preview.joins[index].toId],
-        window,
-        bassSwap: set.continuous,
-        sourceUrl: (itemId) => client.buildStaticAudioUrl(itemId),
-    });
-    return { set, index, window, file };
-}
+const auditionedJoin = (body: Record<string, unknown>) =>
+    planJoin(body, cartTracks, (itemId) => client.buildStaticAudioUrl(itemId));
 
 function sendJoinFailure(res: express.Response, error: unknown) {
     // ffmpeg quotes its input, and that URL carries the media server's key.
@@ -1711,7 +1652,7 @@ configureAudioJobs({
     recorder: recordTape,
 });
 void loadLedger();
-activityListeners = startDiscordActivity(activity.track);
+activityListeners = startDiscordActivity(activity.track, mixLibrary(client));
 void loadAudioJobs();
 
 // Keep the beat-grid store current. Clearing the backlog took a borrowed GPU;

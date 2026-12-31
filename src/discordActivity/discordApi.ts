@@ -12,13 +12,22 @@ export type DiscordApiConfig = {
     clientSecret: string;
     botToken: string;
     guildId: string;
+    /** Role names or ids whose holders may record the shared mix. */
+    hostRoles?: string[];
+};
+
+export type Member = {
+    /** What the server calls them. */
+    name: string;
+    canHost: boolean;
 };
 
 export type DiscordApi = {
     /** OAuth2 authorization code to the user's access token. */
     exchangeCode(code: string): Promise<string | null>;
     userId(accessToken: string): Promise<string | null>;
-    isGuildMember(accessToken: string): Promise<boolean>;
+    /** Null unless the user is a member of the server. */
+    member(accessToken: string): Promise<Member | null>;
     /** True when Discord says this user is in this running instance of the Activity. */
     isInInstance(instanceId: string, userId: string): Promise<boolean>;
 };
@@ -35,6 +44,25 @@ export function discordApi(cfg: DiscordApiConfig): DiscordApi {
     const get = async (path: string, authorization: string) => {
         const res = await fetch(`${API}${path}`, { headers: { authorization }, timeout: 10_000 });
         return refused(res) ? null : ((await res.json()) as Record<string, unknown>);
+    };
+    let roles: { at: number; ids: Set<string> } | null = null;
+    /** The configured roles as ids; names are looked up, and kept for ten minutes. */
+    const hostRoleIds = async () => {
+        const wanted = (cfg.hostRoles ?? []).map((role) => role.toLowerCase());
+        if (roles && Date.now() - roles.at < 10 * 60 * 1000) return roles.ids;
+        const all = wanted.length
+            ? ((await get(`/guilds/${cfg.guildId}/roles`, `Bot ${cfg.botToken}`)) as unknown as Array<{
+                  id: string;
+                  name: string;
+              }> | null)
+            : [];
+        const ids = new Set(
+            (all ?? [])
+                .filter((r) => wanted.includes(r.id) || wanted.includes(r.name.toLowerCase()))
+                .map((r) => r.id),
+        );
+        if (all) roles = { at: Date.now(), ids };
+        return ids;
     };
     return {
         async exchangeCode(code) {
@@ -57,12 +85,18 @@ export function discordApi(cfg: DiscordApiConfig): DiscordApi {
             const user = await get("/users/@me", `Bearer ${accessToken}`);
             return typeof user?.id === "string" ? user.id : null;
         },
-        async isGuildMember(accessToken) {
-            const member = await get(
-                `/users/@me/guilds/${cfg.guildId}/member`,
-                `Bearer ${accessToken}`,
-            );
-            return member !== null;
+        async member(accessToken) {
+            const member = (await get(`/users/@me/guilds/${cfg.guildId}/member`, `Bearer ${accessToken}`)) as {
+                nick?: string | null;
+                roles?: string[];
+                user?: { global_name?: string | null; username?: string };
+            } | null;
+            if (!member) return null;
+            const allowed = await hostRoleIds();
+            return {
+                name: (member.nick || member.user?.global_name || member.user?.username || "Someone").slice(0, 32),
+                canHost: (member.roles ?? []).some((id) => allowed.has(id)),
+            };
         },
         async isInInstance(instanceId, userId) {
             const instance = await get(

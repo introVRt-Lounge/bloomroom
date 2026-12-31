@@ -6,6 +6,28 @@ the same moment, and anyone can play, pause, seek or jump to a track.
 Built on the [Embedded App SDK](https://docs.discord.com/developers/activities/overview),
 following Discord's starter sample for sign-in.
 
+## Your mix
+
+Under **Your mix**, everyone in the Activity builds one mix together: search the
+library, preview, add and reorder tracks, hear any join and vote on it. Each
+track shows who added it. You can remove your own tracks and the host can remove
+any. A song appears once, whichever version.
+
+The host records it, and it plays in the Activity for everyone. Set
+`DISCORD_ACTIVITY_HOST_ROLE` to the server roles that may host, as names or ids
+separated by commas. Without it nobody can record. The host is whoever with such
+a role has been there longest; a host who drops out keeps the seat for a minute.
+
+The order is kept as people set it, as a DJ mix when the analyser is configured.
+The tape also appears in the web app's tape history. Votes are shown in the room
+only. The mix itself is held in memory: it goes ten minutes after the room
+empties, or when the server restarts, which the update check waits for while
+anyone is in a room with a mix.
+
+Limits: 30 tracks, 10 per person; 20 searches in 10 seconds and 6 previews a
+minute per person; 3 previews at once; one join rendering per room; one recording
+at a time, 5 minutes apart.
+
 ## Choosing the tape
 
 In the tape history, name a tape `discord` (or whatever `DISCORD_ACTIVITY_TAPE`
@@ -23,8 +45,14 @@ routes.
 | `GET /`, `GET /assets/*` | anyone | the Activity page and its licences |
 | `GET /api/config` | anyone | the Discord client id |
 | `POST /api/session` | anyone, answers members only | sign in with a Discord OAuth code |
+| `GET /api/mix/<session>/search?q=` | signed in | music tracks: title, artist, tempo, length, item id |
+| `GET /media/<session>/preview/<item>` | signed in | 30 seconds of a track, passed through the server |
+| `GET /media/<session>/join/<number>?rev=` | signed in | one join of the current mix |
 | `GET /media/<session>/<tape>` | signed in | the tape |
-| `WS /ws/<session>` | signed in | the shared play position |
+| `WS /ws/<session>` | signed in | the shared play position and the shared mix |
+
+A sign-in also reads the name the server shows for you, held in memory to label
+your tracks, and whether you hold a host role.
 
 A session is given only when the user is a member of `DISCORD_GUILD_ID` and
 Discord's activity instance API lists them in the instance they named.
@@ -39,7 +67,8 @@ server keeps an existing session until it lapses.
 ## Deploying
 
 The web app's container needs `DISCORD_ACTIVITY_PORT`, `DISCORD_APP_ID`,
-`DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID`, and a
+`DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID` (and
+`DISCORD_ACTIVITY_HOST_ROLE` for recording), and a
 route from the Activity hostname to that port. Unsigned sign-ins are counted by
 `CF-Connecting-IP`, with an overall cap in case that header is forged.
 

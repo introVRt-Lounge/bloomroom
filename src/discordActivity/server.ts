@@ -18,6 +18,8 @@ import { randomBytes } from "crypto";
 import express from "express";
 import http from "http";
 import path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import { WebSocket, WebSocketServer } from "ws";
 import {
     applyHostCommand,
@@ -26,6 +28,18 @@ import {
     type WatchPlayState,
 } from "../watchTogether/playState";
 import type { DiscordApi } from "./discordApi";
+import { PREVIEW_SECONDS, type MixLibrary, type MixPlanView, type RecordedTape, type Recording } from "./mixLibrary";
+import {
+    addTrack,
+    emptyMix,
+    moveTrack,
+    removeTrack,
+    settleHost,
+    tally,
+    voteJoin,
+    type Mix,
+    type Person,
+} from "./mixRoom";
 import { createSignInLimits, type ProxyVerifier } from "./signInLimits";
 
 export const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
@@ -39,11 +53,31 @@ export const HEARTBEAT_MS = 30_000;
 /** Close code telling the client to sign in again. */
 export const CLOSE_SIGN_IN_AGAIN = 4001;
 
+/** Between one recording starting and the next, over every room. */
+export const RECORD_GAP_MS = 5 * 60 * 1000;
+const RECORD_POLL_MS = 1000;
+const SEARCHES_PER_10_SEC = 20;
+const PREVIEWS_PER_MINUTE = 6;
+const PREVIEWS_AT_ONCE = 3;
+/** A clip of this length at the preview's bitrate. */
+const PREVIEW_BYTES = (PREVIEW_SECONDS * 96_000) / 8;
+
+/** Stop a stream after `max` bytes. */
+async function* firstBytes(body: ReadableStream<Uint8Array>, max: number) {
+    let left = max;
+    for await (const chunk of Readable.fromWeb(body as import("stream/web").ReadableStream)) {
+        yield (chunk as Buffer).subarray(0, left);
+        left -= (chunk as Buffer).length;
+        if (left <= 0) return;
+    }
+}
+
 export type ActivityTape = {
     id: string;
     title: string;
     filePath: string;
-    tracks: Array<{ name: string | null; artist: string | null; startMs: number }>;
+    /** `by` is who added it, on a tape recorded from the shared mix. */
+    tracks: Array<{ name: string | null; artist: string | null; startMs: number; by?: string }>;
     totalMs: number | null;
 };
 
@@ -54,6 +88,9 @@ export type ActivityServerOptions = {
     verifyProxy?: ProxyVerifier;
     /** The one tape on offer right now; null when none is available. */
     tape: () => ActivityTape | null;
+    /** Turns on the shared mix (#422). */
+    library?: MixLibrary;
+    recordPollMs?: number;
     staticDir: string;
     /** Lets the host app count tape downloads as "busy" before it restarts. */
     track?: express.RequestHandler;
@@ -66,12 +103,23 @@ export type ActivityServer = http.Server & {
     playingListeners(): number;
 };
 
-type Session = { userId: string; instanceId: string; expiresAt: number };
+type Session = Person & { instanceId: string; expiresAt: number };
 type Room = {
     tapeId: string;
     state: WatchPlayState;
     sockets: Map<WebSocket, string>;
     emptySince: number | null;
+    /** In the order people arrived. */
+    people: Map<string, Person>;
+    mix: Mix;
+    /** Which of the two the room is listening to. */
+    source: "named" | "mix";
+    recorded: ActivityTape | null;
+    recording: { poll: () => Recording; percent: number; label: string; timer: NodeJS.Timeout } | null;
+    plan: MixPlanView & { rev: number };
+    planning: boolean;
+    /** The join being rendered, if one is. */
+    rendering: string | null;
 };
 
 export function createActivityServer(opts: ActivityServerOptions): ActivityServer {
@@ -95,6 +143,22 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         sessions.delete(token);
         return null;
     };
+
+    let lastRecordAt = -Infinity;
+    const searches = new Map<string, number[]>();
+    const previews = new Map<string, number[]>();
+    const previewing = new Set<string>();
+
+    /** False when this person has had `max` of these inside `windowMs`. */
+    const allow = (log: Map<string, number[]>, userId: string, max: number, windowMs: number) => {
+        const recent = (log.get(userId) ?? []).filter((at) => now() - at < windowMs);
+        if (recent.length >= max) return false;
+        log.set(userId, [...recent, now()]);
+        return true;
+    };
+
+    const roomTape = (room: Room): ActivityTape | null =>
+        room.source === "mix" && room.recorded ? room.recorded : currentTape();
 
     const app = express();
     app.disable("x-powered-by");
@@ -126,7 +190,8 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 res.status(401).json({ error: "Discord did not accept the sign-in." });
                 return;
             }
-            if (!(await opts.api.isGuildMember(accessToken))) {
+            const member = await opts.api.member(accessToken);
+            if (!member) {
                 attempt.failed();
                 res.status(403).json({ error: "Listening is for IntroVRt Lounge members." });
                 return;
@@ -140,7 +205,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 if (session.expiresAt <= at) sessions.delete(token);
             }
             const session = randomBytes(24).toString("base64url");
-            sessions.set(session, { userId, instanceId, expiresAt: at + SESSION_TTL_MS });
+            sessions.set(session, { userId, instanceId, expiresAt: at + SESSION_TTL_MS, ...member });
             // Says whether proxy authentication is reaching us, and nothing about who.
             console.log(`Activity sign-in admitted (proxy signature: ${user ? "yes" : "no"})`);
             res.json({ session, accessToken });
@@ -156,11 +221,13 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     // The tape id keeps a player from reading a replacement file half way through.
     const countAsBusy: express.RequestHandler = opts.track ?? ((_req, _res, next) => next());
     app.get("/media/:session/:tapeId", countAsBusy, (req, res) => {
-        if (!sessionFor(req.params.session)) {
+        const session = sessionFor(req.params.session);
+        if (!session) {
             res.status(401).end();
             return;
         }
-        const tape = currentTape();
+        const recorded = rooms.get(session.instanceId)?.recorded;
+        const tape = recorded?.id === req.params.tapeId ? recorded : currentTape();
         if (!tape || tape.id !== req.params.tapeId) {
             res.status(404).end();
             return;
@@ -171,6 +238,101 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             if (error && !res.headersSent) res.status(404).end();
         });
     });
+
+    const library = opts.library;
+    if (library) {
+        app.get("/api/mix/:session/search", (req, res) => {
+            const session = sessionFor(req.params.session);
+            if (!session) {
+                res.status(401).end();
+                return;
+            }
+            if (!allow(searches, session.userId, SEARCHES_PER_10_SEC, 10_000)) {
+                res.status(429).json({ error: "That is a lot of searching; give it a few seconds." });
+                return;
+            }
+            const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+            res.set("Cache-Control", "no-store");
+            res.json({ tracks: q ? library.search(q).map(({ song: _song, ...track }) => track) : [] });
+        });
+
+        app.get("/media/:session/preview/:itemId", countAsBusy, async (req, res) => {
+            const session = sessionFor(req.params.session);
+            if (!session) {
+                res.status(401).end();
+                return;
+            }
+            if (!library.track(req.params.itemId)) {
+                res.status(404).end();
+                return;
+            }
+            const { userId } = session;
+            if (
+                previewing.has(userId) ||
+                previewing.size >= PREVIEWS_AT_ONCE ||
+                !allow(previews, userId, PREVIEWS_PER_MINUTE, 60_000)
+            ) {
+                res.status(429).end();
+                return;
+            }
+            previewing.add(userId);
+            const hangUp = new AbortController();
+            res.on("close", () => hangUp.abort());
+            try {
+                const body = await library.preview(req.params.itemId, hangUp.signal);
+                if (!body) {
+                    res.status(502).end();
+                    return;
+                }
+                res.type("audio/mpeg").set("Cache-Control", "private, no-store");
+                await pipeline(Readable.from(firstBytes(body, PREVIEW_BYTES)), res);
+            } catch {
+                // The upstream URL carries the media server's key, so nothing is logged from it.
+                if (!res.headersSent) res.status(502).end();
+                else res.destroy();
+            } finally {
+                hangUp.abort();
+                previewing.delete(userId);
+            }
+        });
+
+        app.get("/media/:session/join/:index", countAsBusy, async (req, res) => {
+            const session = sessionFor(req.params.session);
+            const room = session && rooms.get(session.instanceId);
+            if (!room) {
+                res.status(401).end();
+                return;
+            }
+            const index = Number(req.params.index);
+            const ids = room.mix.tracks.map((t) => t.itemId);
+            if (Number(req.query.rev) !== room.mix.rev || !Number.isInteger(index) || index < 0 || index >= ids.length - 1) {
+                res.status(409).end();
+                return;
+            }
+            const wanted = `${room.mix.rev}:${index}`;
+            if (room.rendering && room.rendering !== wanted) {
+                res.status(429).end();
+                return;
+            }
+            room.rendering = wanted;
+            try {
+                const file = await library.join(ids, index);
+                if (!file) {
+                    res.status(404).end();
+                    return;
+                }
+                res.type("audio/wav").set("Cache-Control", "private, no-store");
+                res.sendFile(path.resolve(file), (error) => {
+                    if (error && !res.headersSent) res.status(404).end();
+                });
+            } catch (error) {
+                console.error("Activity join audition failed:", error instanceof Error ? error.message : error);
+                res.status(500).end();
+            } finally {
+                room.rendering = null;
+            }
+        });
+    }
 
     app.use((_req, res) => {
         res.status(404).end();
@@ -214,9 +376,49 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         return true;
     };
 
+    const present = (room: Room): Person[] => {
+        const here = new Set(room.sockets.values());
+        return [...room.people.values()].filter((p) => here.has(p.userId));
+    };
+
+    /** The mix as one person sees it: names, never ids of people. */
+    const publicMix = (room: Room, userId: string) => {
+        const { mix, plan } = room;
+        const host = mix.hostId ? room.people.get(mix.hostId) : undefined;
+        return {
+            rev: mix.rev,
+            totalMs: plan.totalMs,
+            host: host?.name ?? null,
+            youHost: mix.hostId === userId,
+            tracks: mix.tracks.map(({ itemId, name, artist, bpm, runtimeMs, byName, byId }) => ({
+                itemId,
+                name,
+                artist,
+                bpm,
+                runtimeMs,
+                by: byName,
+                mine: byId === userId,
+            })),
+            joins: mix.tracks.slice(1).map((to, i) => {
+                const from = mix.tracks[i];
+                const planned = plan.joins.find((j) => j.fromId === from.itemId && j.toId === to.itemId);
+                return {
+                    // Planned and still missing: the planner could not use one of the two.
+                    label: planned?.label ?? (plan.rev === mix.rev ? "No join for these two" : ""),
+                    weak: planned?.weak ?? false,
+                    ...tally(mix, from.itemId, to.itemId, userId),
+                };
+            }),
+            recording: room.recording && { percent: room.recording.percent, label: room.recording.label },
+            recorded: Boolean(room.recorded),
+            source: room.source,
+        };
+    };
+
     const broadcast = (room: Room) => {
-        const tape = currentTape();
+        const tape = roomTape(room);
         onTape(room, tape);
+        if (library) settleHost(room.mix, present(room), now());
         const message = {
             type: "room",
             tape: publicTape(tape),
@@ -224,7 +426,113 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             serverNowMs: now(),
             listeners: room.sockets.size,
         };
-        for (const ws of room.sockets.keys()) send(ws, message);
+        for (const [ws, userId] of room.sockets) {
+            send(ws, library ? { ...message, mix: publicMix(room, userId) } : message);
+        }
+    };
+
+    /** Work out the joins of the current order; one at a time, latest order last. */
+    const replan = async (room: Room) => {
+        if (!library || room.planning) return;
+        room.planning = true;
+        try {
+            while (room.plan.rev !== room.mix.rev) {
+                const rev = room.mix.rev;
+                const ids = room.mix.tracks.map((t) => t.itemId);
+                const planned = ids.length
+                    ? await library.plan(ids).catch((error) => {
+                          console.error("Activity mix plan failed:", error instanceof Error ? error.name : "error");
+                          return { totalMs: 0, joins: [] };
+                      })
+                    : { totalMs: 0, joins: [] };
+                room.plan = { ...planned, rev };
+                broadcast(room);
+            }
+        } finally {
+            room.planning = false;
+        }
+    };
+
+    const finishRecording = (room: Room, tape: RecordedTape, names: Map<string, string>) => {
+        room.recorded = {
+            id: tape.id,
+            filePath: tape.filePath,
+            title: "Your mix",
+            totalMs: tape.totalMs,
+            tracks: tape.tracks.map(({ itemId, name, artist, startMs }) => ({
+                name,
+                artist,
+                startMs,
+                by: names.get(itemId),
+            })),
+        };
+        room.source = "mix";
+    };
+
+    const notice = (ws: WebSocket, text: string) => send(ws, { type: "notice", text });
+
+    const record = (room: Room, ws: WebSocket, userId: string) => {
+        if (!library) return;
+        if (room.mix.hostId !== userId) return notice(ws, "Only the host can record.");
+        if (room.recording) return;
+        if (room.mix.tracks.length < 2) return notice(ws, "Add at least two tracks first.");
+        const busy = [...rooms.values()].some((other) => other.recording);
+        const wait = lastRecordAt + RECORD_GAP_MS - now();
+        if (busy) return notice(ws, "Another mix is being recorded; try again when it is done.");
+        const names = new Map(room.mix.tracks.map((t) => [t.itemId, t.byName]));
+        // Too soon for a new encode still allows a tape that already exists.
+        const started = library.record(room.mix.tracks.map((t) => t.itemId), wait <= 0);
+        if ("error" in started) return notice(ws, "This mix cannot be recorded here yet.");
+        if ("resting" in started) {
+            return notice(ws, `Recording is resting; try again in ${Math.ceil(wait / 60_000)} min.`);
+        }
+        const first = started.poll();
+        if (first.state === "ready") {
+            finishRecording(room, first.tape, names);
+            return broadcast(room);
+        }
+        if (wait <= 0) lastRecordAt = now();
+        const timer = setInterval(() => {
+            const at = started.poll();
+            if (at.state === "working") {
+                if (room.recording) Object.assign(room.recording, { percent: at.percent, label: at.label });
+            } else {
+                clearInterval(timer);
+                room.recording = null;
+                if (at.state === "ready") finishRecording(room, at.tape, names);
+                else for (const socket of room.sockets.keys()) notice(socket, "The recording did not finish. Try again.");
+            }
+            broadcast(room);
+        }, opts.recordPollMs ?? RECORD_POLL_MS);
+        timer.unref();
+        room.recording = { poll: started.poll, percent: 0, label: "Starting", timer };
+        broadcast(room);
+    };
+
+    /** A message about the shared mix. */
+    const onMix = (room: Room, ws: WebSocket, who: Person, message: Record<string, unknown>) => {
+        if (!library) return;
+        const { type } = message;
+        const id = typeof message.itemId === "string" ? message.itemId : "";
+        if (type === "record") return record(room, ws, who.userId);
+        if (type === "listen") {
+            room.source = message.source === "mix" && room.recorded ? "mix" : "named";
+            return broadcast(room);
+        }
+        if (type === "vote") {
+            const refused = voteJoin(room.mix, who, String(message.fromId), String(message.toId), message.vote);
+            return refused ? notice(ws, refused) : broadcast(room);
+        }
+        if (room.recording) return notice(ws, "The mix is locked while it records.");
+        let refused: string | null;
+        if (type === "add") {
+            const track = library.track(id);
+            refused = track ? addTrack(room.mix, who, track) : "That track is not in the library.";
+        } else if (type === "remove") refused = removeTrack(room.mix, who, id);
+        else refused = moveTrack(room.mix, id, message.by);
+        if (refused) return notice(ws, refused);
+        broadcast(room);
+        void replan(room);
     };
 
     const leave = (instanceId: string, room: Room, ws: WebSocket) => {
@@ -255,6 +563,14 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 state: initialPlayState(now()),
                 sockets: new Map(),
                 emptySince: null,
+                people: new Map(),
+                mix: emptyMix(),
+                source: "named",
+                recorded: null,
+                recording: null,
+                plan: { rev: 0, totalMs: 0, joins: [] },
+                planning: false,
+                rendering: null,
             };
             rooms.set(instanceId, room);
         }
@@ -266,6 +582,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             old.terminate();
         }
         joined.sockets.set(ws, userId);
+        joined.people.set(userId, { userId, name: session.name, canHost: session.canHost });
         joined.emptySince = null;
         alive.add(ws);
         tokens.set(ws, token);
@@ -281,7 +598,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 ws.close(CLOSE_SIGN_IN_AGAIN, "sign in again");
                 return;
             }
-            let message: { type?: unknown; positionSec?: unknown; t0?: unknown };
+            let message: { type?: unknown; positionSec?: unknown; t0?: unknown } & Record<string, unknown>;
             try {
                 message = JSON.parse(String(raw));
             } catch {
@@ -292,6 +609,10 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 return;
             }
             const type = message?.type;
+            if (["add", "remove", "move", "vote", "record", "listen"].includes(type as string)) {
+                onMix(joined, ws, session, message);
+                return;
+            }
             if (type !== "play" && type !== "pause" && type !== "seek") return;
             const command = {
                 type,
@@ -300,7 +621,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                     : {}),
             } as HostCommand;
             // A command aimed at a tape that has just been replaced is dropped.
-            if (onTape(joined, currentTape())) {
+            if (onTape(joined, roomTape(joined))) {
                 broadcast(joined);
                 return;
             }
@@ -316,7 +637,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     const heartbeat = setInterval(() => {
         for (const [instanceId, room] of rooms) {
             if (room.emptySince !== null) {
-                if (now() - room.emptySince > EMPTY_ROOM_MS) rooms.delete(instanceId);
+                if (!room.recording && now() - room.emptySince > EMPTY_ROOM_MS) rooms.delete(instanceId);
                 continue;
             }
             for (const ws of [...room.sockets.keys()]) {
@@ -332,14 +653,22 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 }
             }
             // A new tape is announced without waiting for someone to press something.
-            if (room.sockets.size && onTape(room, currentTape())) broadcast(room);
+            // Or a host's grace has run out.
+            const host = library && settleHost(room.mix, present(room), now());
+            if (room.sockets.size && (onTape(room, roomTape(room)) || host)) broadcast(room);
         }
     }, opts.heartbeatMs ?? HEARTBEAT_MS);
     heartbeat.unref();
-    server.on("close", () => clearInterval(heartbeat));
+    server.on("close", () => {
+        clearInterval(heartbeat);
+        for (const room of rooms.values()) if (room.recording) clearInterval(room.recording.timer);
+    });
 
     server.playingListeners = () =>
-        [...rooms.values()].reduce((sum, room) => sum + (room.state.paused ? 0 : room.sockets.size), 0);
+        [...rooms.values()].reduce(
+            (sum, room) => sum + (!room.state.paused || room.mix.tracks.length ? room.sockets.size : 0),
+            0,
+        );
 
     return server;
 }
