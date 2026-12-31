@@ -75,3 +75,20 @@ test("a host link opened elsewhere shows no player, and offers the ways out", as
     await expect(page.getByText(/undefined/)).toHaveCount(0);
     await expect(page.locator("video")).toHaveCount(1);
 });
+
+test("empty Tapes offers a way to start", async ({ page }) => {
+    await installStubs(page);
+    await page.route("**/listen/ledger/recent*", (route) => route.fulfill({ json: { tapes: [] } }));
+    await page.goto(`/listen/${LIBRARY_ID}/tapes`);
+    await expect(page.getByRole("button", { name: "Build a mix" })).toBeVisible();
+    await shot(page, "5-empty-tapes");
+    await page.getByRole("button", { name: "Build a mix" }).press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/listen/${LIBRARY_ID}/mix$`));
+});
+
+test("a host link to a room that has gone says there is no room", async ({ page }) => {
+    await installStubs(page);
+    await page.route("**/w/gone/session", (route) => route.fulfill({ status: 404, json: {} }));
+    await page.goto("/w/gone/host");
+    await expect(page.getByRole("heading", { name: "No room here" })).toBeVisible();
+});

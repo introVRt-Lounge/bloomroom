@@ -561,7 +561,7 @@ function WatchTogetherPage() {
       <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
         <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
         <h1 className="text-2xl sm:text-3xl font-bold mb-2">
-          {notHost ? 'Not the host here' : 'No room here'}
+          {notHost && session ? 'Not the host here' : 'No room here'}
         </h1>
         <p className="mb-4" role="alert">
           {error}

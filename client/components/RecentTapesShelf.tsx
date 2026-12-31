@@ -153,7 +153,14 @@ function RecentTapesShelf() {
   useEffect(load, [load, cart.recorded]);
 
   if (tapes.length === 0 && !namedOnly) {
-    return <p className="text-sm text-gray-400">No tapes yet. Every tape you record from a mix is kept here.</p>;
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-sm text-gray-400">No tapes yet. Every tape you record from a mix is kept here.</p>
+        <Button color="primary" onPress={() => navigate(`/listen/${libraryId}/mix`)}>
+          Build a mix
+        </Button>
+      </div>
+    );
   }
 
   // A killed, expired or failed tape is hidden until asked for, never removed.
