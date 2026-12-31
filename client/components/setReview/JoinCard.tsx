@@ -18,7 +18,7 @@ function place(ms: number, section: string | null): string {
 }
 
 /** What happens between two tracks, from the plan the bake will run. */
-function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, children }: {
+function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, onBridge, children }: {
   join: PreviewJoin;
   from: PreviewTrack;
   to: PreviewTrack;
@@ -28,6 +28,8 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
   onRemove: (itemId: string) => void;
   /** Absent when there is nowhere else for either track to go. */
   onBetterSpot?: () => void;
+  /** Absent when the cart cannot take another track. */
+  onBridge?: () => void;
   /** The audition controls. */
   children?: React.ReactNode;
 }) {
@@ -93,6 +95,11 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
       {onBetterSpot && (join.verdict === 'clash' || join.verdict === 'workable') && (
         <Button className="mr-2 mt-2" size="sm" variant="flat" onPress={onBetterSpot}>
           Find a better spot
+        </Button>
+      )}
+      {onBridge && (join.verdict === 'clash' || join.verdict === 'workable') && (
+        <Button className="mr-2 mt-2" size="sm" variant="flat" onPress={onBridge}>
+          Add a bridge song
         </Button>
       )}
       {risky && (

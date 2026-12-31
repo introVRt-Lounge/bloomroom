@@ -876,6 +876,7 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
                     fix: req.body?.fix === true,
                     replace: trackIds.includes(req.body?.replace) ? req.body.replace : undefined,
                     force: req.body?.force === true,
+                    bridgeAfter: trackIds.includes(req.body?.bridgeAfter) ? req.body.bridgeAfter : undefined,
                 },
                 (unindexed) => client.getAudioTracksByIds(unindexed),
             ),
