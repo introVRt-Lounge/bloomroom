@@ -77,7 +77,7 @@ export type BeatGrid = {
 export function fitBeatGrid(
     beats: number[],
     /** `from`/`to` (exclusive) fit exactly that run; `around` fits either side of a beat. */
-    opts: { around?: number; span?: number; from?: number; to?: number } = {},
+    opts: { around?: number; span?: number; from?: number; to?: number; min?: number } = {},
 ): BeatGrid | null {
     let from = Math.max(0, Math.round(opts.from ?? 0));
     let to = Math.min(beats.length, Math.round(opts.to ?? beats.length));
@@ -91,7 +91,7 @@ export function fitBeatGrid(
         }
     }
     const count = to - from;
-    if (count < 8) return null;
+    if (count < (opts.min ?? 8)) return null;
     let sumIndex = 0;
     let sumTime = 0;
     for (let i = from; i < to; i += 1) {
@@ -180,7 +180,12 @@ export function joinGrid(
         return wide;
     }
     // The tempo moves somewhere in that run: the join only needs its own beats.
-    const narrow = fitBeatGrid(beats, { from: start, to: Math.min(high, start + lengthBeats + 1) });
+    // A single bar is five beats, which is enough to place a bar loop.
+    const narrow = fitBeatGrid(beats, {
+        from: start,
+        to: Math.min(high, start + lengthBeats + 1),
+        min: Math.min(8, lengthBeats + 1),
+    });
     const usual = medianInterval(beats, 1, beats.length);
     if (
         narrow &&

@@ -55,10 +55,11 @@ test("calls a clashing join a clash and a matching one smooth", () => {
     assert.equal(bad.score, 0);
 });
 
-test("reports the track the bake would drop for its tempo", () => {
+test("keeps a track whose tempo nothing else reaches, and calls its join a clash (#377)", () => {
     const c = critiqueMix([track("a", 124, "A minor"), track("b", 126, "A minor"), track("c", 170, "A minor")]);
-    assert.deepEqual(c.dropped.map((d) => d.itemId), ["c"]);
-    assert.ok(!c.order.includes("c"));
+    assert.deepEqual(c.dropped, []);
+    assert.ok(c.order.includes("c"));
+    assert.ok(c.joins.some((j) => j.verdict === "clash"));
 });
 
 test("swaps the unpinned clashing track and says why", () => {
@@ -105,11 +106,10 @@ test("tries the other side of a clash when nothing fits in the blamed slot", () 
     assert.equal(fix.critique.score, 100);
 });
 
-test("says how long each track is likely to play, and what to do about a drop", () => {
+test("says how long each track is likely to play", () => {
     const c = critiqueMix([track("a", 124, "A minor"), track("b", 126, "A minor"), track("c", 170, "A minor")]);
-    assert.ok(c.playMs.a > 0 && c.playMs.a <= 200_000);
-    assert.equal(c.playMs.c, undefined);
-    assert.match(c.dropped[0].advice, /170 BPM/);
+    assert.ok(c.playMs.a > 0 && c.playMs.a <= 240_000);
+    assert.ok(c.playMs.c > 0);
 });
 
 test("drops a second version and a vanished track, as the bake does", () => {

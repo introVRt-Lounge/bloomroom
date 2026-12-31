@@ -9,6 +9,7 @@
 import type { DjTrackReport } from "./djAnalyze";
 import { TRANSITION_BEATS } from "./djAnalyze";
 import { planKeyShifts, transposeKey } from "./camelot";
+import { chooseTransitions } from "./djTransitions";
 import { chooseSetOrder, selectIncompatibleTracks, type OrderableTrack } from "./djSetOrder";
 import { describeUnfitReason, planDjSet, planUntilFit, type DjSetPlan } from "./djSetPlan";
 import type { TrackSections } from "./djSections";
@@ -32,6 +33,8 @@ export type ArrangeOptions = {
     /** A continuous mix drops, reorders and cues; anything else plays as handed. */
     continuous: boolean;
     keepOrder: boolean;
+    /** A hand-built mix: nothing is dropped, and joins change technique instead (#377). */
+    keepAll?: boolean;
     /** Beatmatched without being continuous still needs tempo ratios. */
     beatmatch?: boolean;
     /** Move a clashing track one semitone, once order and drops are settled (#289). */
@@ -85,7 +88,7 @@ export function arrangeSet(items: ArrangeItem[], opts: ArrangeOptions): ArrangeR
     };
 
     // A tempo nothing else can reach is not something ordering can place better.
-    if (opts.continuous && order.length > 2) {
+    if (opts.continuous && !opts.keepAll && order.length > 2) {
         const out = new Set(selectIncompatibleTracks(items.map((item) => ({ bpm: item.report?.medianBpm ?? null }))));
         for (const at of out) {
             dropped.push({
@@ -104,7 +107,8 @@ export function arrangeSet(items: ArrangeItem[], opts: ArrangeOptions): ArrangeR
                   { transitionBeats: TRANSITION_BEATS, cues: opts.continuous },
               )
             : null;
-    let set = !opts.continuous
+    const keepAll = opts.continuous && Boolean(opts.keepAll);
+    let set = !opts.continuous || keepAll
         ? plan()
         : planUntilFit(plan, (indexes, unfit) => {
               const out = new Set(indexes);
@@ -135,6 +139,13 @@ export function arrangeSet(items: ArrangeItem[], opts: ArrangeOptions): ArrangeR
                 { transitionBeats: TRANSITION_BEATS, cues: opts.continuous },
             );
         }
+    }
+    if (set && keepAll) {
+        set = chooseTransitions(
+            set,
+            order.map((at) => items[at].report),
+            order.map((at) => items[at].name),
+        );
     }
     return { order, dropped, set, shifts, notes };
 }

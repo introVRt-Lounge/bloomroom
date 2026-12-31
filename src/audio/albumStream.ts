@@ -565,6 +565,8 @@ export async function runAlbumBakeJob(
         keepOrder: running.keepOrder,
         beatmatch: wantsAnalysis,
         keyShift: shifting.keyShift,
+        // Picked track by track, so every one goes on the tape (#377).
+        keepAll: parseCartBakeKey(fade.bakeKey) != null,
       },
     );
     for (const note of arranged.notes) console.log(`DJ order job=${job.jobId} ${note}`);
@@ -625,6 +627,10 @@ export async function runAlbumBakeJob(
                 ? set.joins.map((join) =>
                     join.overlapMs > 0 ? join.overlapMs : fade.crossfadeMs,
                   )
+                : undefined,
+            moves:
+              set && continuous.continuous
+                ? set.joins.map((join) => join.move)
                 : undefined,
           })
         : null;
