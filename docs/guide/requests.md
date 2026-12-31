@@ -10,3 +10,13 @@ Set these in `.env`, and add each name to the `environment:` list of the `bloomr
 | Albums | `LIDARR_URL`, `LIDARR_API_KEY` | [Album requests](../album-requests.md) |
 
 Requests record who asked, using Discord identity from Cloudflare Access. Without that sign-in in front, asking is refused.
+
+## How long requests are kept
+
+The server deletes a request and its channel messages 30 days after the title arrives, or after 180 days if it never does. A Watch Together record goes 7 days after the session ends.
+
+To delete one member's request and Watch Together records now, run this in the server's container with their Discord user ID:
+
+```sh
+node dist/forgetCli.js 123456789012345678
+```
