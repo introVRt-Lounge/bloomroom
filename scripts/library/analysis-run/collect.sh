@@ -9,7 +9,10 @@ phase=$1 vm=$2 key=$3 session=$4 job=$5 total=$6
 here=$(cd "$(dirname "$0")" && pwd)
 state=${DJ_RUN_STATE:-$HOME/dj263}
 keep=${DJ_RUN_RESULTS:-/mnt/drives/backup2_1tb/vrchat-jellyfin-analysis}
-mkdir -p "$state/batches" "$keep"
+# A second copy, on another physical disk.
+copy=${DJ_RUN_COPY:-/mnt/drives/backup_2tb/vrchat-jellyfin-analysis}
+mkdir -p "$state/batches" "$keep" "$copy"
+touch "$state/sections.sent"
 cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
 
@@ -17,6 +20,17 @@ while true; do
     rsync -a --exclude '*.part' --exclude '*.part.npy' --exclude '*.err' -e "ssh -i $key -o ConnectTimeout=15" \
         "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" \
         "$vm:run/manifest.jsonl" "$keep/" 2>>"$state/collect.log" || true
+    rsync -a "$keep/" "$copy/" 2>>"$state/collect.log" || true
+    # SongFormer maps, to where bakes read them (#256).
+    if [ -d "$keep/sections/songformer" ]; then
+        (cd "$keep/sections/songformer" && find . -name '*.jams' -printf '%f\n') | sort >"$state/sections.now"
+        comm -23 "$state/sections.now" "$state/sections.sent" >"$state/sections.new"
+        if [ -s "$state/sections.new" ] &&
+            tar -C "$keep/sections/songformer" -cf - -T "$state/sections.new" |
+                docker exec -i vrchat-jellyfin sh -c 'mkdir -p /data/dj-sections && tar -xof - -C /data/dj-sections'; then
+            sort -u -o "$state/sections.sent" "$state/sections.sent" "$state/sections.new"
+        fi
+    fi
     # A batch is only removed once imported, so a failed import is retried.
     batch="$state/batches/$(date +%s).jsonl"
     if [ -d "$keep/grids" ]; then

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Where the vocals are, for electronic-leaning tracks (#263): Demucs separates the
-vocal stem, and only its level is kept, so joins can avoid vocal over vocal.
+Where the vocals are, for electronic-leaning tracks (#263), so joins can avoid
+vocal over vocal. Demucs separates four stems; the level of each is kept.
 
     vocals.py manifest.jsonl --data /data
 
-One NumPy float16 array per track, rows of (vocal RMS, mix RMS), 10 per second.
+One NumPy float16 array per track, rows of (vocals, mix, drums, bass, other)
+RMS, 10 per second.
 """
 
 import argparse
@@ -45,7 +46,7 @@ def main():
     with open(args.manifest, encoding="utf-8") as handle:
         rows = [row for row in map(json.loads, handle) if row["rank"] == 0]
     model = get_model("htdemucs").cuda().eval()
-    vocal = model.sources.index("vocals")
+    order = [model.sources.index(name) for name in ("vocals", "drums", "bass", "other")]
 
     while True:
         waiting, worked = False, False
@@ -69,9 +70,9 @@ def main():
                 mean, std = mix.mean(), mix.std() + 1e-8
                 with torch.no_grad():
                     stems = apply_model(model, ((mix - mean) / std)[None].cuda(), split=True, overlap=0.1)[0]
-                stem = stems[vocal].cpu() * std + mean
+                vocals, *rest = [levels(stems[i].cpu() * std + mean) for i in order]
                 part = out / f"{item}.part.npy"
-                np.save(part, torch.stack([levels(stem), levels(mix)], dim=1).numpy().astype(np.float16))
+                np.save(part, torch.stack([vocals, levels(mix), *rest], dim=1).numpy().astype(np.float16))
                 os.replace(part, result)
             except torch.cuda.OutOfMemoryError:
                 torch.cuda.empty_cache()
