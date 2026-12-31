@@ -298,7 +298,7 @@ function MixCartPanel() {
         aria-label="Mix cart"
         className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
-        <div className="mx-auto flex max-w-5xl items-center gap-3">
+        <div className="flex w-full items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="lounge-eyebrow">Mix cart</p>
             <p className="truncate text-sm text-gray-300" data-testid="mix-cart-summary">
@@ -327,7 +327,10 @@ function MixCartPanel() {
         </div>
       </aside>
 
-      <Modal isOpen={editorOpen} onClose={() => setEditorOpen(false)} size="5xl" scrollBehavior="inside">
+      <Modal isOpen={editorOpen} onClose={() => setEditorOpen(false)} size="5xl"
+        scrollBehavior="inside"
+        classNames={{ base: 'w-[96vw] max-w-[96vw]' }}
+      >
         <ModalContent>
           <ModalHeader className="flex-col items-start gap-1">
             <span className="lounge-title">Review &amp; record</span>

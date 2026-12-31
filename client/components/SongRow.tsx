@@ -89,13 +89,34 @@ function SongRow(props: Props) {
         {props.isPlaying ? <ForwardIcon className={icon} /> : <PlayIcon className={icon} />}
       </Button>
       <span className="min-w-0 grow basis-3/5 sm:basis-0">
-        <span className="block truncate">
-          {row.name || 'Untitled'}
-          {row.favorite && <span className="ml-2 text-amber-300" title="Favourite in Jellyfin">★</span>}
-          {level === 1 && row.songFavourite && count > 1 && (
-            <span className="ml-2 text-xs text-amber-300">favourite version</span>
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 truncate">
+            {row.name || 'Untitled'}
+            {row.favorite && <span className="ml-2 text-amber-300" title="Favourite in Jellyfin">★</span>}
+            {level === 1 && row.songFavourite && count > 1 && (
+              <span className="ml-2 text-xs text-amber-300">favourite version</span>
+            )}
+            {level === 2 && props.isMatch && <span className="ml-2 text-xs text-sky-300">matches</span>}
+          </span>
+          {level === 1 && count > 1 && (
+            // Negative margins: a target a controller can hit that adds no height to the row.
+            <button
+              type="button"
+              className={`${quest ? '-my-3 h-11 min-w-14' : '-my-2 h-9 min-w-11'} group flex shrink-0 items-center justify-center`}
+              aria-expanded={expanded}
+              aria-label={`${count} versions of ${row.name || 'this song'}`}
+              title={`${count} versions`}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onToggle();
+              }}
+            >
+              <span className="flex items-center gap-0.5 rounded-full bg-gray-800 px-1.5 text-xs leading-5 text-gray-300 group-hover:bg-gray-700">
+                {expanded ? <ChevronDownIcon className="h-3 w-3" /> : <ChevronRightIcon className="h-3 w-3" />}
+                {count}
+              </span>
+            </button>
           )}
-          {level === 2 && props.isMatch && <span className="ml-2 text-xs text-sky-300">matches</span>}
         </span>
         {/* No room for columns on a phone. */}
         <span className="block truncate text-xs text-gray-400 sm:hidden">
@@ -115,21 +136,6 @@ function SongRow(props: Props) {
           </span>
         ) : null}
       </span>
-      {level === 1 && count > 1 && (
-        <Button
-          size={size}
-          variant="flat"
-          className="shrink-0"
-          aria-expanded={expanded}
-          aria-label={`${count} versions of ${row.name || 'this song'}`}
-          startContent={
-            expanded ? <ChevronDownIcon className={icon} /> : <ChevronRightIcon className={icon} />
-          }
-          onPress={props.onToggle}
-        >
-          {count} versions
-        </Button>
-      )}
       <span className="hidden shrink-0 gap-1 lg:flex">
         {shown.slice(0, 2).map((g) => (
           <Chip key={g} size="sm" variant="flat" className="cursor-pointer" onClick={() => props.onGenre(g)}>

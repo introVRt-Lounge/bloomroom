@@ -33,7 +33,7 @@ function Trend({ label, values, names, format, colour }: {
   return (
     <figure>
       <figcaption className="text-xs text-gray-400">{label}</figcaption>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full" role="img" aria-label={`${label}: ${values.map((v, i) => `${names[i]} ${v == null ? 'unknown' : format(v)}`).join(', ')}`}>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full max-w-3xl" role="img" aria-label={`${label}: ${values.map((v, i) => `${names[i]} ${v == null ? 'unknown' : format(v)}`).join(', ')}`}>
         <path d={path} fill="none" stroke={colour} strokeWidth="2" />
         {values.map((v, i) =>
           v == null ? null : (

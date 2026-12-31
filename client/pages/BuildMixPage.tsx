@@ -584,7 +584,7 @@ function BuildMixPage() {
   );
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto">
+    <div className="w-full p-4 sm:p-8">
       <Button variant="ghost" className="mb-4" onPress={() => navigate(`/listen/${libraryId}`)}>
         ← Albums
       </Button>
