@@ -22,6 +22,7 @@ import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { formatRuntime } from '../formatRuntime';
 import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
+import type { SectionMark } from '../../src/audio/sectionMarks';
 import { isQuestBrowser } from '../questBrowser';
 import { useMixCart } from '../MixCartContext';
 import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
@@ -372,6 +373,25 @@ function BuildMixPage() {
     },
     [stop],
   );
+
+  // Keyed by track, so a seek within it keeps its buttons.
+  const playingId = playing?.itemId;
+  const [sections, setSections] = useState<{ itemId: string; marks: SectionMark[] }>({ itemId: '', marks: [] });
+  useEffect(() => {
+    if (!playingId) return;
+    let cancelled = false;
+    apiFetch(`/tracks/${playingId}/sections`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { sections?: SectionMark[] } | null) => {
+        if (!cancelled) setSections({ itemId: playingId, marks: data?.sections ?? [] });
+      })
+      // The buttons are a shortcut; the seek bar still works without them.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [playingId]);
+  const marks = sections.itemId === playingId ? sections.marks : [];
 
   /** Play from the Wadsworth point, or stop if this row is already playing. */
   const preview = useCallback(
@@ -784,6 +804,26 @@ function BuildMixPage() {
               <span className="w-10 tabular-nums text-gray-400">
                 {formatRuntime(playing.runtimeTicks)}
               </span>
+            </div>
+          )}
+          {playing && marks.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Jump to section">
+              {marks.map((mark, i) => {
+                const current = position >= mark.start - 0.5 && !(position >= (marks[i + 1]?.start ?? Infinity) - 0.5);
+                return (
+                  <Button
+                    key={mark.start}
+                    size={quest ? 'lg' : 'sm'}
+                    variant={current ? 'solid' : 'flat'}
+                    color={current ? 'primary' : 'default'}
+                    aria-pressed={current}
+                    onPress={() => playFrom(playing, mark.start)}
+                  >
+                    <span className="capitalize">{mark.label}</span>
+                    <span className="text-xs tabular-nums opacity-70">{clock(mark.start)}</span>
+                  </Button>
+                );
+              })}
             </div>
           )}
           {previewError && (

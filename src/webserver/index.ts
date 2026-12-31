@@ -91,6 +91,9 @@ import {
     startTrackIndexRebuild,
     type LibraryTrackPager,
 } from "../audio/trackIndexBuild";
+import { sectionMarks } from "../audio/sectionMarks";
+import { readSections } from "../audio/djSections";
+import { sourceStamp } from "../audio/djGridStore";
 import { PREVIEW_BITRATE, previewStartSeconds, secondsToTicks } from "../audio/trackPreview";
 import { mergeGenreNames } from "../audio/genreName";
 import { startPrewarmSchedule } from "../audio/djPrewarmSchedule";
@@ -409,6 +412,22 @@ app.get("/music/:libraryId/index", requireJellyfin, (req, res) => {
 app.post("/music/:libraryId/index", requireJellyfin, (req, res) => {
     const progress = startTrackIndexRebuild(req.params.libraryId, indexPager);
     res.status(202).json({ ...indexState(req.params.libraryId), building: true, scanned: progress.scanned });
+});
+
+/** Where this track's sections begin; empty until it has been analysed. */
+app.get("/tracks/:trackId/sections", requireJellyfin, async (req, res) => {
+    try {
+        const audio = await client.getAudioTrack(req.params.trackId);
+        if (!audio) {
+            res.status(404).json({ error: "Track not found" });
+            return;
+        }
+        const stamp = sourceStamp({ runtimeTicks: audio.track.runtimeTicks });
+        res.json({ sections: sectionMarks(readSections(req.params.trackId, stamp)?.sections ?? []) });
+    } catch (error) {
+        logJellyfinError("Error reading track sections:", error);
+        res.status(500).json({ error: "Failed to read sections" });
+    }
 });
 
 /**
