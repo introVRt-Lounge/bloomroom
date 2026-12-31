@@ -54,7 +54,7 @@ import {
     normalizeMixCount,
     normalizeMixSeed,
 } from "../audio/listenMix";
-import { ALL_KEYS, camelotCode, compatibleKeys, wantKeyShift } from "../audio/camelot";
+import { ALL_KEYS, camelotCode, compatibleKeys, stripKeyShiftBakeKey, wantKeyShift } from "../audio/camelot";
 import { factFilter, withFacts } from "../audio/mixFilters";
 import { createActivity } from "./activity";
 import { runMixBuddy } from "../audio/mixBuddyService";
@@ -109,15 +109,18 @@ import {
 import { visualBakerConfigured, wantVisualBake, withVisualBakeKey } from "../audio/visualBake";
 import {
     crossfadeSecondsFromRequest,
+    stripCrossfadeBakeKey,
     defaultCrossfadeSeconds,
     withCrossfadeBakeKey,
 } from "../audio/crossfade";
-import { wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
-import { wantContinuousMix } from "../audio/djStructure";
+import { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
+import { stripContinuousBakeKey, wantContinuousMix } from "../audio/djStructure";
+import { previewSet } from "../audio/setPreview";
+import { previewInput } from "../audio/setPreviewStore";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { gridStoreStats, readPrewarmState, writePrewarmState } from "../audio/djGridStore";
 import { prewarmLibraryGrids } from "../audio/djPrewarm";
-import { wantKeepOrder } from "../audio/djSetOrder";
+import { stripSetOrderBakeKey, wantKeepOrder } from "../audio/djSetOrder";
 import { existsSync } from "fs";
 import WatchTogetherManager from "../watchTogether/sessionManager";
 import WatchTogetherStore from "../watchTogether/sessionStore";
@@ -845,6 +848,46 @@ app.post("/listen/cart/mixbuddy/listen", requireJellyfin, async (req, res) => {
         console.error("Mix buddy could not listen:", error);
     }
     res.end();
+});
+
+/**
+ * The set this cart would bake into with these options (#305): the bake's own
+ * planner over stored analysis. Reads no audio.
+ */
+app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
+    const trackIds = oneVersionEach(normalizeCartTrackIds(req.body?.trackIds));
+    if (!trackIds.length) {
+        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        return;
+    }
+    try {
+        // The same key the bake is filed under, so the implied options match.
+        const bakeKey = composeBakeKey(cartBakeKey(trackIds), {
+            crossfadeSeconds: crossfadeSecondsFromRequest(req.body?.crossfade),
+            beatmatch: wantBeatmatch(req.body?.beatmatch),
+            continuous: wantContinuousMix(req.body?.continuous),
+            keepOrder: wantKeepOrder(req.body?.reorder),
+            keyShift: wantKeyShift(req.body?.keyShift),
+        });
+        const shifting = stripKeyShiftBakeKey(bakeKey);
+        const order = stripSetOrderBakeKey(shifting.bakeKey);
+        const continuous = stripContinuousBakeKey(order.bakeKey);
+        const beat = stripBeatmatchBakeKey(continuous.bakeKey);
+        const fade = stripCrossfadeBakeKey(beat.bakeKey);
+        const tracks = await client.getAudioTracksByIds(trackIds);
+        res.json(
+            previewSet(tracks.map(previewInput), {
+                crossfadeMs: fade.crossfadeMs,
+                beatmatch: beat.beatmatch,
+                continuous: continuous.continuous,
+                keepOrder: order.keepOrder,
+                keyShift: shifting.keyShift,
+            }),
+        );
+    } catch (error) {
+        logJellyfinError("Error planning a mix cart:", error);
+        res.status(500).json({ error: "Could not plan this set" });
+    }
 });
 
 /**

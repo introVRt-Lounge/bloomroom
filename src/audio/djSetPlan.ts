@@ -290,10 +290,10 @@ export function describeExemptFit(plan: DjSetPlan): string | null {
  * stretched afresh, so it can hold rows that passed the first time. `drop`
  * removes those indexes from whatever `plan` reads.
  */
-export async function planUntilFit(
+export function planUntilFit(
     plan: () => DjSetPlan | null,
-    drop: (indexes: number[], set: DjSetPlan) => Promise<void>,
-): Promise<DjSetPlan | null> {
+    drop: (indexes: number[], set: DjSetPlan) => void,
+): DjSetPlan | null {
     let set = plan();
     while (set) {
         const indexes = selectUnfitRows(set);
@@ -302,7 +302,7 @@ export async function planUntilFit(
             console.warn("DJ drop: no track in the set fits; keeping them rather than baking nothing");
             break;
         }
-        await drop(indexes, set);
+        drop(indexes, set);
         set = plan();
     }
     return set;

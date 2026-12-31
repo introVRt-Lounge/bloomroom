@@ -30,29 +30,20 @@ import {
 } from "./crossfade";
 import { stripBeatmatchBakeKey } from "./beatmatch";
 import { stripContinuousBakeKey } from "./djStructure";
-import { planKeyShifts, stripKeyShiftBakeKey, transposeKey } from "./camelot";
-import { readGrids, writeGrid, sourceStamp } from "./djGridStore";
+import { stripKeyShiftBakeKey } from "./camelot";
+import { readGrids, writeGrid, writeMeasurement, sourceStamp } from "./djGridStore";
+import { arrangeSet } from "./djArrange";
 import {
   analyzeTracksDj,
   djAnalyzerConfigured,
-  TRANSITION_BEATS,
   type DjTrackReport,
 } from "./djAnalyze";
 import {
   describeDjSet,
   describeExemptFit,
-  describeUnfitReason,
-  planDjSet,
-  planUntilFit,
 } from "./djSetPlan";
 import { readSections, type TrackSections } from "./djSections";
-import {
-  chooseSetOrder,
-  describeSetOrder,
-  selectIncompatibleTracks,
-  stripSetOrderBakeKey,
-  type OrderableTrack,
-} from "./djSetOrder";
+import { stripSetOrderBakeKey } from "./djSetOrder";
 import {
   setAudioJobTimeline,
   setAudioJobTracks,
@@ -367,6 +358,17 @@ export async function runAlbumBakeJob(
       durationsMs.push(durationMs);
       const loudness =
         fade.crossfadeMs > 0 ? await probeTrackLoudness(dest) : null;
+      try {
+        writeMeasurement(track.itemId, sourceStamp(track), {
+          headSilenceMs: Math.round(silence.headSilenceSec * 1000),
+          tailSilenceMs: Math.round(silence.tailSilenceSec * 1000),
+          integratedLufs: loudness?.integratedLufs ?? null,
+          truePeakDb: loudness?.truePeakDb ?? null,
+        });
+      } catch (err) {
+        // A store write must never cost us a bake.
+        console.warn(`Could not store the loudness of ${track.itemId}:`, err instanceof Error ? err.message : err);
+      }
       analysis.push({
         durationMs,
         headSilenceMs: Math.round(silence.headSilenceSec * 1000),
@@ -484,188 +486,54 @@ export async function runAlbumBakeJob(
       });
     }
 
-    // Arrange the running order before planning the joins: the analysis knows
-    // which pairs mix, so a clashing selection gets rearranged rather than
-    // played as handed and flagged afterwards. Reusable because dropping an
-    // unfit track (#242) can put two tracks that were never meant to be
-    // adjacent next to each other - same-artist, same-song, or just a worse
-    // pair than the ones the drop removed - so the survivors need the same
-    // pass run again, not just a gap closed over.
-    const reorderForBestFit = async (): Promise<void> => {
-      if (
-        !(
-          continuous.continuous &&
-          !running.keepOrder &&
-          reports.length === analysis.length &&
-          analysis.length > 2
-        )
-      ) {
-        return;
-      }
-      const orderable: OrderableTrack[] = analysis.map((row, i) => {
-        // Order by the median interval, not by a fitted grid.
-        //
-        // A least-squares fit over the whole track is the right tool for
-        // beat matching and the wrong one here. Beat trackers drop beats
-        // through breakdowns and quiet passages; every dropped beat puts a
-        // discontinuity in the index-to-time mapping, which tilts the slope
-        // and reports the tempo LOW. Measured over 7,758 analysed tracks:
-        // 791 of them - 10.2% - come out more than 5% under, the worst by
-        // 45 BPM, and a mid-track window does not rescue it because the gaps
-        // are spread through the track rather than sitting at the edges.
-        //
-        // The median interval is immune: a dropped beat is one long interval
-        // among hundreds. On the 3,093 tracks where the fit IS trustworthy
-        // the two agree to 1.26 BPM at the median and 3.3 at p99, and
-        // tempoScore compares ratios with a tolerance, so that is noise.
-        //
-        // This does not contradict the fitting done for joins. There the
-        // requirement is telling 137.886 from 135.778 well enough that a
-        // 32-beat transition does not flam, which the 10 ms grid defeats -
-        // so djSetPlan fits locally around each cue and rejects the join
-        // when residualRmsMs says the fit cannot be trusted. Ordering has no
-        // such precision requirement and no such guard.
-        return {
-          bpm: reports[i]?.medianBpm ?? null,
-          key: reports[i]?.key ?? null,
-          loudnessLufs: row.integratedLufs ?? null,
-          artist: kept[i]?.artist ?? null,
-          name: kept[i]?.name ?? null,
-        };
-      });
-      const chosen = chooseSetOrder(orderable);
-      console.log(
-        `DJ order job=${job.jobId} ${describeSetOrder(orderable, chosen)}`,
-      );
-      if (chosen.changed) {
-        const take = <T>(rows: T[]): T[] => chosen.order.map((at) => rows[at]);
-        const reordered = {
-          kept: take(kept),
-          keptSourceIndexes: take(keptSourceIndexes),
-          trackPaths: take(trackPaths),
-          durationsMs: take(durationsMs),
-          analysis: take(analysis),
-          reports: take(reports),
-          // Covers only exist on the per-track and visual paths.
-          imagePaths:
-            imagePaths.length === analysis.length
-              ? take(imagePaths)
-              : imagePaths,
-        };
-        kept.splice(0, kept.length, ...reordered.kept);
-        keptSourceIndexes.splice(
-          0,
-          keptSourceIndexes.length,
-          ...reordered.keptSourceIndexes,
-        );
-        trackPaths.splice(0, trackPaths.length, ...reordered.trackPaths);
-        durationsMs.splice(0, durationsMs.length, ...reordered.durationsMs);
-        analysis.splice(0, analysis.length, ...reordered.analysis);
-        reports.splice(0, reports.length, ...reordered.reports);
-        imagePaths.splice(0, imagePaths.length, ...reordered.imagePaths);
-        await setAudioJobTracks(
-          job.jobId,
-          joinProgressTracks(source.tracks, keptSourceIndexes, {
-            trackIndex: 0,
-            trackPercent: 0,
-          }),
-        );
-      }
-    };
-    // A track whose tempo cannot bridge to a single other candidate is not
-    // something ordering can fix by placing it better (#242): the real case
-    // that found this was six housemates at 120-130.435 BPM and one at
-    // 142.857, scoring a flat 0 against every one of them. Checked before the
-    // first reorder, so chooseSetOrder never has to make the best of a track
-    // that was never going to fit anywhere in this pool.
-    if (continuous.continuous && reports.length === analysis.length && analysis.length > 2) {
-      const dropAt = selectIncompatibleTracks(
-        reports.map((report) => ({ bpm: report?.medianBpm ?? null })),
-      );
-      if (dropAt.length) {
-        const dropSet = new Set(dropAt);
-        dropAt.forEach((i) => {
-          const reason = `tempo (${reports[i]?.medianBpm ?? "?"} BPM) does not bridge to any other track in the pool`;
-          console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
-          drop(kept[i], reason);
-          stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
-        });
-        const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
-        const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
-        kept.splice(0, kept.length, ...take(kept));
-        keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
-        trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
-        durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
-        analysis.splice(0, analysis.length, ...take(analysis));
-        reports.splice(0, reports.length, ...take(reports));
-        if (imagePaths.length === surviveIndexes.length + dropAt.length) {
-          imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
-        }
-        await setAudioJobTracks(
-          job.jobId,
-          joinProgressTracks(source.tracks, keptSourceIndexes, {
-            trackIndex: 0,
-            trackPercent: 0,
-          }),
-        );
-      }
+    // Drop what cannot mix, arrange the rest and plan the joins. The review
+    // screen and Mix Buddy run the same function, so they describe this bake.
+    const arranged = arrangeSet(
+      kept.map((track, i) => ({
+        report: reports.length === kept.length ? reports[i] : null,
+        loudnessLufs: analysis[i].integratedLufs ?? null,
+        artist: track.artist,
+        name: track.name,
+      })),
+      {
+        continuous: continuous.continuous,
+        keepOrder: running.keepOrder,
+        beatmatch: wantsAnalysis,
+        keyShift: shifting.keyShift,
+      },
+    );
+    for (const note of arranged.notes) console.log(`DJ order job=${job.jobId} ${note}`);
+    for (const { index, reason } of arranged.dropped) {
+      console.log(`DJ drop job=${job.jobId} track="${kept[index]?.name || "?"}" ${reason}`);
+      drop(kept[index], reason);
+      stages[keptSourceIndexes[index]] = { stage: "skipped", percent: 100 };
     }
-    await reorderForBestFit();
-    const planSet = () =>
-      wantsAnalysis && reports.length === analysis.length && analysis.length > 1
-        ? planDjSet(reports, {
-            transitionBeats: TRANSITION_BEATS,
-            cues: continuous.continuous,
-          })
-        : null;
-    let set = !continuous.continuous
-      ? planSet()
-      : await planUntilFit(planSet, async (dropAt, unfit) => {
-          const dropSet = new Set(dropAt);
-          dropAt.forEach((i) => {
-            const reason = describeUnfitReason(unfit.rows[i], i === unfit.rows.length - 1, i === 0);
-            console.log(`DJ drop job=${job.jobId} track="${kept[i]?.name || "?"}" ${reason}`);
-            drop(kept[i], reason);
-            stages[keptSourceIndexes[i]] = { stage: "skipped", percent: 100 };
-          });
-          const surviveIndexes = kept.map((_, i) => i).filter((i) => !dropSet.has(i));
-          const take = <T>(rows: T[]): T[] => surviveIndexes.map((at) => rows[at]);
-          kept.splice(0, kept.length, ...take(kept));
-          keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
-          trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
-          durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
-          analysis.splice(0, analysis.length, ...take(analysis));
-          reports.splice(0, reports.length, ...take(reports));
-          if (imagePaths.length === surviveIndexes.length + dropAt.length) {
-            imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
-          }
-          await setAudioJobTracks(
-            job.jobId,
-            joinProgressTracks(source.tracks, keptSourceIndexes, {
-              trackIndex: 0,
-              trackPercent: 0,
-            }),
-          );
-          // The survivors may now sit next to a track they were never ordered
-          // against - the ones that used to separate them are gone.
-          await reorderForBestFit();
-        });
-    // After the order and the drops are settled: a shift only ever answers the
-    // neighbour a track ends up with.
+    if (arranged.order.some((at, i) => at !== i) || arranged.dropped.length) {
+      const take = <T>(rows: T[]): T[] => arranged.order.map((at) => rows[at]);
+      // Covers only exist on the per-track and visual paths.
+      if (imagePaths.length === kept.length) imagePaths.splice(0, imagePaths.length, ...take(imagePaths));
+      if (reports.length === kept.length) reports.splice(0, reports.length, ...take(reports));
+      kept.splice(0, kept.length, ...take(kept));
+      keptSourceIndexes.splice(0, keptSourceIndexes.length, ...take(keptSourceIndexes));
+      trackPaths.splice(0, trackPaths.length, ...take(trackPaths));
+      durationsMs.splice(0, durationsMs.length, ...take(durationsMs));
+      analysis.splice(0, analysis.length, ...take(analysis));
+      await setAudioJobTracks(
+        job.jobId,
+        joinProgressTracks(source.tracks, keptSourceIndexes, {
+          trackIndex: 0,
+          trackPercent: 0,
+        }),
+      );
+    }
     let shifted = 0;
-    if (set && shifting.keyShift) {
-      planKeyShifts(reports.map((report) => report?.key)).forEach((shift, i) => {
-        const report = reports[i];
-        if (!shift || !report) return;
-        const key = transposeKey(report.key, shift);
-        console.log(`DJ key shift job=${job.jobId} track="${kept[i]?.name || "?"}" ${report.key} -> ${key}`);
-        analysis[i].keyShift = shift;
-        reports[i] = { ...report, key };
-        shifted += 1;
-      });
-      // Joins judge keys, so plan again on the keys as they will sound.
-      if (shifted) set = planSet();
-    }
+    arranged.shifts.forEach((shift, i) => {
+      if (!shift) return;
+      console.log(`DJ key shift job=${job.jobId} track="${kept[i]?.name || "?"}" ${shift > 0 ? "+" : ""}${shift} semitone`);
+      analysis[i].keyShift = shift;
+      shifted += 1;
+    });
+    const set = arranged.set;
     if (set) {
       set.rows.forEach((row, i) => {
         if (!row.track) return;

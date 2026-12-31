@@ -26,6 +26,8 @@ interface AlbumMintModalProps {
   /** Merged into the bake POST body — the mix cart sends its running order here. */
   bakeBody?: Record<string, unknown>;
   /** Running order to show before the bake reports its own track rows. */
+  /** Set when the caller has already shown what these options do; no toggles. */
+  fixedOptions?: { crossfade: boolean; beatmatch: boolean; continuous: boolean; reorder: boolean; keyShift: boolean };
   initialTracks?: BakeTrack[];
 }
 
@@ -84,6 +86,7 @@ function AlbumMintModal({
   previewPath,
   bakeBody,
   initialTracks,
+  fixedOptions,
 }: AlbumMintModalProps) {
   const [generatedUrl, setGeneratedUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -182,11 +185,11 @@ function AlbumMintModal({
     setMixCanExtend(false);
     setMixCount(20);
     setVisualize(false);
-    setCrossfade(false);
-    setBeatmatch(false);
-    setContinuous(false);
-    setReorder(true);
-    setKeyShift(false);
+    setCrossfade(fixedOptions?.crossfade ?? false);
+    setBeatmatch(fixedOptions?.beatmatch ?? false);
+    setContinuous(fixedOptions?.continuous ?? false);
+    setReorder(fixedOptions?.reorder ?? true);
+    setKeyShift(fixedOptions?.keyShift ?? false);
     setProxyId('');
     setRevoked(false);
     let cancelled = false;
@@ -355,7 +358,7 @@ function AlbumMintModal({
           >
             Add visualizations to this bake
           </Checkbox>
-          {(mixTracks.length || trackCount) > 1 && (
+          {!fixedOptions && (mixTracks.length || trackCount) > 1 && (
             <Checkbox
               isSelected={crossfade}
               onValueChange={setCrossfade}
@@ -365,7 +368,7 @@ function AlbumMintModal({
               DJ join: crossfade tracks into one continuous set
             </Checkbox>
           )}
-          {(mixTracks.length || trackCount) > 1 && crossfade && (
+          {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
             <Checkbox
               isSelected={beatmatch}
               onValueChange={setBeatmatch}
@@ -376,7 +379,7 @@ function AlbumMintModal({
               Beat-match tempos before the join
             </Checkbox>
           )}
-          {(mixTracks.length || trackCount) > 1 && crossfade && (
+          {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
             <Checkbox
               isSelected={continuous}
               onValueChange={setContinuous}
@@ -387,7 +390,7 @@ function AlbumMintModal({
               Continuous mix: cut intros and outros, switch on a phrase
             </Checkbox>
           )}
-          {(mixTracks.length || trackCount) > 2 && crossfade && continuous && (
+          {!fixedOptions && (mixTracks.length || trackCount) > 2 && crossfade && continuous && (
             <Checkbox
               isSelected={reorder}
               onValueChange={setReorder}
@@ -398,7 +401,7 @@ function AlbumMintModal({
               Let the mix choose the running order from key and tempo
             </Checkbox>
           )}
-          {(mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
+          {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
             <Checkbox
               isSelected={keyShift}
               onValueChange={setKeyShift}

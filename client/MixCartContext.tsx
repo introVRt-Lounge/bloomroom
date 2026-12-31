@@ -44,6 +44,8 @@ export type MixCart = {
   remove: (itemId: string) => void;
   move: (from: number, to: number) => void;
   togglePin: (itemId: string) => void;
+  /** Take the library's current artist names; not an edit, so not undoable. */
+  refreshArtists: (rows: Array<{ itemId: string; artist: string | null }>) => void;
   /** Swap in a whole new running order as one undoable step. */
   replace: (tracks: MixCartTrack[], action: string) => void;
   clear: () => void;
@@ -228,6 +230,20 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
     };
   }, [unknown]);
 
+  const refreshArtists = useCallback((rows: Array<{ itemId: string; artist: string | null }>) => {
+    const artists = new Map(rows.map((row) => [row.itemId, row.artist]));
+    setTracks((current) => {
+      let changed = false;
+      const next = current.map((track) => {
+        const artist = artists.get(track.itemId);
+        if (!artist || artist === track.artist) return track;
+        changed = true;
+        return { ...track, artist };
+      });
+      return changed ? next : current;
+    });
+  }, []);
+
   const value = useMemo<MixCart>(() => {
     const totalTicks = tracks.reduce(
       (sum, track) => sum + (typeof track.runtimeTicks === 'number' ? track.runtimeTicks : 0),
@@ -263,6 +279,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
             track.itemId === itemId ? { ...track, pinned: !track.pinned } : track,
           ),
         ),
+      refreshArtists,
       replace: (next: MixCartTrack[], action: string) => mutate(action, () => next),
       clear: () => mutate('Cleared the cart', () => []),
       undo: () => {
@@ -273,7 +290,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       canUndo: undoState != null,
       lastAction: undoState?.action ?? null,
     };
-  }, [tracks, addMany, mutate, undoState]);
+  }, [tracks, addMany, mutate, refreshArtists, undoState]);
 
   return <MixCartContext.Provider value={value}>{children}</MixCartContext.Provider>;
 }

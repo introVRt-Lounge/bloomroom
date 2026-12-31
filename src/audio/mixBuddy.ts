@@ -9,16 +9,14 @@
 
 import type { DjTrackReport } from "./djAnalyze";
 import { camelotCode, compatibleKeys, keyRelation, planKeyShifts, type KeyRelation } from "./camelot";
+import { arrangeSet } from "./djArrange";
 import {
     artistParts,
-    chooseSetOrder,
     normalizeTitle,
-    selectIncompatibleTracks,
     tempoScore,
     transitionScore,
     type OrderableTrack,
 } from "./djSetOrder";
-import { describeUnfitReason, planDjSet, selectUnfitRows } from "./djSetPlan";
 import type { TrackSections } from "./djSections";
 
 export type BuddyTrack = {
@@ -147,11 +145,6 @@ export function judgeJoin(from: BuddyTrack, to: BuddyTrack): BuddyJoin {
     return { ...join, advice: joinAdvice(join, from, to) };
 }
 
-function arrange(tracks: BuddyTrack[], keepOrder: boolean): BuddyTrack[] {
-    if (keepOrder) return tracks;
-    return chooseSetOrder(tracks.map(orderable)).order.map((at) => tracks[at]);
-}
-
 export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } = {}): Critique {
     const keepOrder = Boolean(opts.keepOrder);
     const dropped: Critique["dropped"] = [];
@@ -178,27 +171,15 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
         return true;
     });
 
-    if (kept.length > 2) {
-        const out = new Set(selectIncompatibleTracks(kept.map(orderable)));
-        for (const at of out) {
-            const reason = `tempo (${kept[at].report?.medianBpm} BPM) does not bridge to any other track`;
-            dropped.push({ itemId: kept[at].itemId, reason, advice: dropAdvice(reason, kept[at]) });
-        }
-        kept = kept.filter((_, i) => !out.has(i));
+    // The bake's own drops and running order, for a continuous mix.
+    const arranged = arrangeSet(
+        kept.map((t) => ({ ...orderable(t), report: t.report })),
+        { continuous: true, keepOrder },
+    );
+    for (const { index, reason } of arranged.dropped) {
+        dropped.push({ itemId: kept[index].itemId, reason, advice: dropAdvice(reason, kept[index]) });
     }
-    kept = arrange(kept, keepOrder);
-
-    // Unanalysed tracks have no rows to judge; the bake analyses them first.
-    while (kept.length > 1) {
-        const plan = planDjSet(kept.map((t) => t.report));
-        const unfit = selectUnfitRows(plan);
-        if (!unfit.length || unfit.length === plan.rows.length) break;
-        for (const at of unfit) {
-            const reason = describeUnfitReason(plan.rows[at], at === plan.rows.length - 1, at === 0);
-            dropped.push({ itemId: kept[at].itemId, reason, advice: dropAdvice(reason, kept[at]) });
-        }
-        kept = arrange(kept.filter((_, i) => !unfit.includes(i)), keepOrder);
-    }
+    kept = arranged.order.map((at) => kept[at]);
 
     // What the bake's Key shift switch would do with this order. Verdicts stay
     // as the bake sounds with it off, which is how it opens.
@@ -212,7 +193,7 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
     });
     // A lone track is not planned: it plays whole.
     const playMs: Critique["playMs"] = {};
-    const plan = kept.length > 1 ? planDjSet(kept.map((t) => t.report)) : null;
+    const plan = arranged.set;
     kept.forEach((t, i) => {
         const row = plan?.rows[i].track;
         if (row?.playMs) playMs[t.itemId] = Math.round(row.playMs / row.tempoRatio);
