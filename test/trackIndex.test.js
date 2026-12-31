@@ -387,3 +387,15 @@ describe("the migration actually finishes", () => {
         assert.equal(row.recordedAt, "2026-12-23T00:00:00.000Z");
     });
 });
+
+describe("index version (#279)", () => {
+    it("is outdated until marked current", () => {
+        const index = require("../dist/audio/trackIndex");
+        index.closeTrackIndex();
+        index.openTrackIndex(":memory:");
+        assert.equal(index.trackIndexOutdated(), true);
+        index.markTrackIndexCurrent();
+        assert.equal(index.trackIndexOutdated(), false);
+        index.closeTrackIndex();
+    });
+});

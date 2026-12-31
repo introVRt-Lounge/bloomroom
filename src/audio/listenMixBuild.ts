@@ -43,7 +43,7 @@ export async function buildAlbumListenMix(
     const seedTracks: MixTrack[] = album.tracks.map((track) => ({
         itemId: track.itemId,
         name: track.name,
-        artist: album.album.artist,
+        artist: track.artist,
         artistMbid: album.musicBrainzArtistId,
         albumId,
         runtimeTicks: track.runtimeTicks,

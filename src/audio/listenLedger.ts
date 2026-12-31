@@ -18,6 +18,7 @@ import { stripCrossfadeBakeKey } from "./crossfade";
 import { parseCartBakeKey } from "./listenCart";
 import { parseGenreMixBakeKey, parseMixBakeKey } from "./listenMix";
 import { stripVisualBakeKey } from "./visualBake";
+import { isVariousArtists } from "../jellyfin/albumCatalog";
 import type { AudioJobRecord, AudioJobTrack } from "./audioJobs";
 import type { MixTimeline } from "./mixTimeline";
 
@@ -125,6 +126,34 @@ export function entryLabel(kind: LedgerEntry["kind"], tracks: LedgerTrack[]): st
     const tail = rest > 0 ? ` +${rest}` : "";
     const base = KIND_LABEL[kind];
     return name ? `${base}: ${name}${tail}` : base;
+}
+
+/**
+ * Tapes recorded before #279 stored the album artist, so compilation tracks
+ * read "Various Artists". Returns the corrected row, or null if it was fine.
+ */
+export function repairEntryArtists(
+    entry: LedgerEntry,
+    artistFor: (itemId: string) => string | null,
+): LedgerEntry | null {
+    let changed = false;
+    const fix = <T extends { itemId: string; artist: string | null }>(track: T): T => {
+        if (!isVariousArtists(track.artist)) return track;
+        const artist = artistFor(track.itemId);
+        if (isVariousArtists(artist)) return track;
+        changed = true;
+        return { ...track, artist };
+    };
+    const requested = entry.requested.map(fix);
+    const repaired: LedgerEntry = {
+        ...entry,
+        requested,
+        recorded: entry.recorded.map(fix),
+        skipped: entry.skipped.map(fix),
+        timeline: entry.timeline && { ...entry.timeline, tracks: entry.timeline.tracks.map(fix) },
+    };
+    if (!changed) return null;
+    return { ...repaired, label: entryLabel(entry.kind, requested) };
 }
 
 /** Build a history row from a finished job. */
@@ -256,6 +285,18 @@ export async function loadLedger(): Promise<void> {
             err && typeof err === "object" && "code" in err ? (err as { code?: string }).code : "";
         if (code !== "ENOENT") console.warn("Listen ledger load failed:", err);
     }
+}
+
+export async function repairLedgerArtists(artistFor: (itemId: string) => string | null): Promise<number> {
+    let repaired = 0;
+    for (const entry of entries.values()) {
+        const fixed = repairEntryArtists(entry, artistFor);
+        if (!fixed) continue;
+        entries.set(fixed.id, fixed);
+        repaired += 1;
+    }
+    if (repaired) await persist().catch((err) => console.warn("Listen ledger write failed:", err));
+    return repaired;
 }
 
 export async function recordTape(job: AudioJobRecord): Promise<LedgerEntry> {

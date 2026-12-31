@@ -99,10 +99,18 @@ export function sameSong(a: OrderableTrack, b: OrderableTrack): boolean {
     return Boolean(left) && left === right;
 }
 
+/** A collaboration counts for each artist on it. */
+function artistParts(artist: string | null): string[] {
+    return (artist || "")
+        .toLowerCase()
+        .split(/[,;]|\s(?:feat\.?|ft\.|featuring)\s/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+}
+
 export function sameArtist(a: OrderableTrack, b: OrderableTrack): boolean {
-    const left = (a.artist || "").trim().toLowerCase();
-    const right = (b.artist || "").trim().toLowerCase();
-    return Boolean(left) && left === right;
+    const right = new Set(artistParts(b.artist));
+    return artistParts(a.artist).some((part) => right.has(part));
 }
 
 /**

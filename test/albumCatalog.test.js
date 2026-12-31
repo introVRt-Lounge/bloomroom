@@ -70,6 +70,7 @@ describe("album catalog mapping", () => {
                 index: 1,
                 disc: 2,
                 runtimeTicks: 180_000_000,
+                artist: null,
             },
         );
     });

@@ -22,6 +22,7 @@ type AlbumDetails = {
     index: number | null;
     disc: number | null;
     runtimeTicks: number | null;
+    artist: string | null;
   }>;
   runtimeTicks: number;
 };
@@ -133,7 +134,7 @@ function AlbumPage() {
                   tracks.map((track) => ({
                     itemId: track.itemId,
                     name: track.name,
-                    artist: album.artist,
+                    artist: track.artist,
                     albumId: album.itemId,
                     runtimeTicks: track.runtimeTicks,
                   })),
@@ -154,6 +155,9 @@ function AlbumPage() {
                 <span>
                   {discs.size > 1 && track.disc ? `${track.disc}.` : ''}
                   {track.index ?? i + 1}. {track.name || 'Untitled'}
+                  {track.artist && track.artist !== album.artist && (
+                    <span className="text-gray-400"> · {track.artist}</span>
+                  )}
                 </span>
                 <span className="flex items-center gap-3 shrink-0">
                   <span className="text-gray-400">{formatRuntime(track.runtimeTicks)}</span>
@@ -165,7 +169,7 @@ function AlbumPage() {
                       cart.add({
                         itemId: track.itemId,
                         name: track.name,
-                        artist: album.artist,
+                        artist: track.artist,
                         albumId: album.itemId,
                         runtimeTicks: track.runtimeTicks,
                       })

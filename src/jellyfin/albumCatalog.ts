@@ -21,6 +21,8 @@ export type TrackLike = {
     IndexNumber?: number | null;
     ParentIndexNumber?: number | null;
     RunTimeTicks?: number | null;
+    AlbumArtist?: string | null;
+    Artists?: string[] | null;
 };
 
 export type AlbumListItem = {
@@ -41,7 +43,32 @@ export type AlbumTrack = {
     index: number | null;
     disc: number | null;
     runtimeTicks: number | null;
+    /** The track's own artist, never the compilation placeholder. */
+    artist: string | null;
 };
+
+const VARIOUS = /^various(\s+artists)?$/i;
+
+export function isVariousArtists(name: string | null | undefined): boolean {
+    return VARIOUS.test((name || "").trim());
+}
+
+/**
+ * Who performs a track (#279). The track's own artists win; the album artist
+ * only fills in when the track names nobody. Albums still group by
+ * `albumArtistName`.
+ */
+export function trackArtistName(item: {
+    AlbumArtist?: string | null;
+    Artists?: string[] | null;
+}): string | null {
+    const own = (item.Artists || [])
+        .map((a) => (a || "").trim())
+        .filter((a) => a && !isVariousArtists(a));
+    if (own.length) return own.join(", ");
+    const albumArtist = (item.AlbumArtist || "").trim();
+    return albumArtist && !isVariousArtists(albumArtist) ? albumArtist : null;
+}
 
 export function albumArtistName(item: {
     AlbumArtist?: string | null;
@@ -84,6 +111,7 @@ export function mapAlbumTrack(item: TrackLike): AlbumTrack | null {
         index: typeof item.IndexNumber === "number" ? item.IndexNumber : null,
         disc: typeof item.ParentIndexNumber === "number" ? item.ParentIndexNumber : null,
         runtimeTicks: typeof item.RunTimeTicks === "number" ? item.RunTimeTicks : null,
+        artist: trackArtistName(item),
     };
 }
 
