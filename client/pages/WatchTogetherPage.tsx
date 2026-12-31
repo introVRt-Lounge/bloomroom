@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { Button } from '@heroui/react';
 import Hls from 'hls.js';
 import WatchPreparePie, {
@@ -61,6 +61,8 @@ function WatchTogetherPage() {
   const seekDebounceRef = useRef<number | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  /** A host link opened in a browser that does not hold the host's key. */
+  const [notHost, setNotHost] = useState(false);
   const [session, setSession] = useState<SessionView | null>(null);
   const [role, setRole] = useState<'host' | 'guest'>(isHostRoute ? 'host' : 'guest');
   const [connected, setConnected] = useState(false);
@@ -116,7 +118,8 @@ function WatchTogetherPage() {
       }
     }
     if (!hostSecretRef.current) {
-      setError('Missing host secret. Open the host URL from the create response.');
+      setNotHost(true);
+      setError('This browser is not set up as the host. Open the host link you got when you started the room.');
     }
   }, [isHostRoute, sessionId, searchParams]);
 
@@ -412,7 +415,11 @@ function WatchTogetherPage() {
       }
       if (msg.type === 'error') {
         const code = String(msg.code || 'error');
-        setError(code);
+        setError(
+          code === 'REVOKED' || code === 'EXPIRED' || code === 'NOT_FOUND'
+            ? 'This room has closed.'
+            : code,
+        );
         if (code === 'REVOKED' || code === 'EXPIRED' || code === 'NOT_FOUND') {
           tearDownMedia();
           ws.close();
@@ -547,6 +554,32 @@ function WatchTogetherPage() {
     window.setTimeout(() => setJoinCopied(false), 2500);
   };
 
+  // No room to show, or not this browser's to host: say why and offer the way out,
+  // with no player or loading ring under it.
+  if (notHost || (error && !session)) {
+    return (
+      <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
+        <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
+        <h1 className="text-2xl sm:text-3xl font-bold mb-2">
+          {notHost ? 'Not the host here' : 'No room here'}
+        </h1>
+        <p className="mb-4" role="alert">
+          {error}
+        </p>
+        <div className="flex flex-wrap gap-x-6">
+          {notHost && session && (
+            <Link to={`/w/${sessionId}`} className="inline-flex min-h-12 items-center font-semibold underline">
+              Watch as a guest
+            </Link>
+          )}
+          <Link to="/" className="inline-flex min-h-12 items-center font-semibold underline">
+            Back to Watch
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
       <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
@@ -560,12 +593,15 @@ function WatchTogetherPage() {
             ? ` · ${prepareModel.label}`
             : ''}
         {finishing ? ' · finishing encode…' : ''}
-        {session ? ` · ${session.participantCount} watching` : ''}
+        {typeof session?.participantCount === 'number' ? ` · ${session.participantCount} watching` : ''}
       </p>
 
       {error && error !== prepareModel.error && error !== prepareModel.label && (
         <div className="text-red-400 mb-4" role="alert">
-          {error}
+          {error}{' '}
+          <Link to="/" className="inline-flex min-h-12 items-center font-semibold underline">
+            Back to Watch
+          </Link>
         </div>
       )}
 
