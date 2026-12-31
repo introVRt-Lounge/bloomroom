@@ -136,3 +136,28 @@ describe("toJams section maps", () => {
         assert.ok(!toJams(grid, "/m/a.mp3").annotations.some((a) => a.namespace === "segment_open"));
     });
 });
+
+describe("toJams cue points", () => {
+    const { beats, bars } = track([128, 400]);
+    const grid = {
+        itemId: "abc", analyzerVersion: "v1", analyzedAt: "2026-12-30T00:00:00.000Z",
+        beats, barPositions: bars, beatsPerBar: 4, key: "A minor", durationSec: 190, medianBpm: 128,
+    };
+    const map = {
+        model: "scale", version: "r1",
+        sections: [
+            { start: 0, end: 30, label: "intro" },
+            { start: 30, end: 90, label: "chorus" },
+            { start: 90, end: 150, label: "verse" },
+            { start: 150, end: 190, label: "outro" },
+        ],
+    };
+
+    it("marks mix in, drop and mix out on downbeats, under the map's model", () => {
+        const found = toJams(grid, "/m/a.mp3", map).annotations.find((a) => a.namespace === "tag_open");
+        assert.strictEqual(found.annotation_metadata.annotation_tools, "scale");
+        assert.deepStrictEqual(found.data.map((c) => c.value), ["mix in", "drop", "mix out"]);
+        for (const cue of found.data) assert.strictEqual(grid.barPositions[beats.indexOf(cue.time)], 1);
+        assert.ok(Math.abs(found.data[1].time - 30) < 2 && Math.abs(found.data[2].time - 150) < 2);
+    });
+});
