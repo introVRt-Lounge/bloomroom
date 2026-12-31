@@ -209,6 +209,14 @@ instead of re-encoding.
 | `POST /listen/ledger/:id/name` | `{ "name": "afterparty" }` to name, `{ "name": "" }` to clear |
 | `GET /listen/ledger/recent?named=true` | Named sets only |
 
+### Frames from the render (#342)
+
+While visuals render, the server keeps an evenly spread set of the preview frames (48 to 160,
+at least two a track once there are enough) and lists them as `frames` on
+`GET /albums/jobs/:jobId`; each is at `/albums/jobs/:jobId/frames/:n.jpg`. The record window
+shows them as a strip beside the link. Memory only, for the last four renders: a restart
+loses them.
+
 ### Seeing a join while you hear it (#331)
 
 `POST /listen/cart/join-picture` takes the same body as `join-preview` and returns both

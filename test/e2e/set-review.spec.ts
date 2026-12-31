@@ -66,7 +66,7 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await page.route("**/albums/jobs/j", (route) =>
         route.fulfill({
             json: painted
-                ? { status: "ready", proxyId: "cap-abc", jobId: "j" }
+                ? { status: "ready", proxyId: "cap-abc", jobId: "j", frames: [1, 3] }
                 : {
                       status: "baking",
                       jobId: "j",
@@ -79,6 +79,12 @@ test("shows the mix, the join and what is left off, and records the order shown"
         route.fulfill({
             contentType: "image/svg+xml",
             body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#7a1fa2"/></svg>',
+        }),
+    );
+    await page.route("**/albums/jobs/j/frames/*", (route) =>
+        route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#1f7a3a"/></svg>',
         }),
     );
     await page.addInitScript((tracks) => {
@@ -145,6 +151,16 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect(page.getByAltText("Latest frame of your video as it renders")).toBeVisible();
     painted = true;
     await expect(page.getByAltText("Latest frame of your video as it renders")).toBeHidden();
+    // The frames stay beside the link, open large, and survive closing the window.
+    await expect(page.getByLabel("Album stream URL")).toBeVisible();
+    await page.getByRole("button", { name: "Enlarge frame 2" }).click();
+    await expect(page.getByAltText("Frame 2 of 2, large")).toBeVisible();
+    await page.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByTestId("frame-strip")).toBeHidden();
+    await page.getByRole("button", { name: /Review & record/ }).click();
+    await page.getByRole("button", { name: "Record this tape" }).click();
+    await expect(page.getByTestId("frame-strip")).toBeVisible();
+    await expect(page.getByLabel("Album stream URL")).toBeVisible();
     expect(posted[0]).toMatchObject({ trackIds: ["t2", "t1"], continuous: true, reorder: false });
     expect(bakeRequests).toEqual([]);
 });

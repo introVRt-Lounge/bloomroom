@@ -51,7 +51,7 @@ import {
   setAudioJobWarning,
   updateAudioJobProgress,
   setAudioJobPreview,
-  clearAudioJobPreview,
+  finishAudioJobPreview,
   type AudioJobRecord,
   type AudioJobResult,
   type AudioJobTrack,
@@ -707,7 +707,7 @@ export async function runAlbumBakeJob(
           `Visuals were skipped - no visual baker answered. The mix is complete with cover art instead. (${detail})`,
         );
       } finally {
-        clearAudioJobPreview(job.jobId);
+        finishAudioJobPreview(job.jobId, painted);
       }
       if (painted) {
         const proxy = ProxyManager.createProxy(
