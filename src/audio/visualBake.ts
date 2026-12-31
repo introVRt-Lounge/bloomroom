@@ -5,6 +5,7 @@
  * studio service (LUMIBAKE_BAKE_URL) or a ring (LUMIBAKE_BAKE_URLS).
  */
 
+import { parseFfmpegProgressLine } from "./ffmpegProgress";
 import { spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { createReadStream, createWriteStream } from "fs";
@@ -162,32 +163,65 @@ function isWholeJpeg(data: Buffer): boolean {
     return data.length > 4 && data.readUInt16BE(0) === 0xffd8 && data.readUInt16BE(data.length - 2) === 0xffd9;
 }
 
+/** How far into the audio a render has got, from ffmpeg `-progress` output. */
+export type PaintListener = (paintedMs: number) => void;
+
+export function latestProgressMs(text: string): number | null {
+    const lines = text.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const tick = parseFfmpegProgressLine(lines[i]);
+        if (tick?.outTimeMs != null) return tick.outTimeMs;
+    }
+    return null;
+}
+
 /**
- * Ask for a frame while a render runs. Decoration only: a baker without the
- * endpoint, a half-written file or a slow answer just means no new picture.
+ * Ask for a frame and the position while a render runs. Neither is essential: a
+ * baker without an endpoint, a half-written file or a slow answer just means
+ * nothing new to show.
  */
 async function whileWatching<T>(
-    read: () => Promise<Buffer | null>,
-    onFrame: FrameListener | undefined,
+    looks: Array<() => Promise<void>>,
     everyMs: number,
     render: () => Promise<T>,
 ): Promise<T> {
-    if (!onFrame) return render();
     let done = false;
-    let timer: NodeJS.Timeout | undefined;
-    const look = async () => {
-        const frame = await read().catch(() => null);
-        if (done) return;
-        if (frame && isWholeJpeg(frame)) onFrame(frame);
-        timer = setTimeout(look, everyMs);
-    };
-    timer = setTimeout(look, everyMs);
+    const timers: NodeJS.Timeout[] = [];
+    looks.forEach((look, i) => {
+        const tick = async () => {
+            await look().catch(() => undefined);
+            if (!done) timers[i] = setTimeout(tick, everyMs);
+        };
+        timers[i] = setTimeout(tick, everyMs);
+    });
     try {
         return await render();
     } finally {
         done = true;
-        if (timer) clearTimeout(timer);
+        timers.forEach(clearTimeout);
     }
+}
+
+function watchers(
+    opts: { onFrame?: FrameListener; onProgress?: PaintListener },
+    readFrame: () => Promise<Buffer | null>,
+    readProgress: () => Promise<string | null>,
+    finished: () => boolean,
+): Array<() => Promise<void>> {
+    const looks: Array<() => Promise<void>> = [];
+    if (opts.onFrame) {
+        looks.push(async () => {
+            const frame = await readFrame();
+            if (!finished() && frame && isWholeJpeg(frame)) opts.onFrame!(frame);
+        });
+    }
+    if (opts.onProgress) {
+        looks.push(async () => {
+            const painted = latestProgressMs((await readProgress()) || "");
+            if (!finished() && painted != null) opts.onProgress!(painted);
+        });
+    }
+    return looks;
 }
 
 async function bakeVisualMp4Local(opts: {
@@ -195,21 +229,23 @@ async function bakeVisualMp4Local(opts: {
     playlistPath: string;
     outputPath: string;
     onFrame?: FrameListener;
+    onProgress?: PaintListener;
     previewEveryMs?: number;
 }): Promise<void> {
     const bin = (process.env.LUMIBAKE_BIN || "").trim();
     const previewPath = path.join(path.dirname(opts.outputPath), "visual-preview.jpg");
+    const progressPath = path.join(path.dirname(opts.outputPath), "visual-progress.txt");
+    let done = false;
     await whileWatching(
-        () => readFile(previewPath),
-        opts.onFrame,
+        watchers(opts, () => readFile(previewPath), () => readFile(progressPath, "utf8"), () => done),
         opts.previewEveryMs ?? PREVIEW_EVERY_MS,
         () =>
-            runProcess(
-                bin,
-                [opts.audioPath, opts.outputPath, "1280", "720", opts.playlistPath],
-                "lumibake failed",
-                opts.onFrame ? { LUMIBAKE_PREVIEW_PATH: previewPath } : undefined,
-            ),
+            runProcess(bin, [opts.audioPath, opts.outputPath, "1280", "720", opts.playlistPath], "lumibake failed", {
+                ...(opts.onFrame ? { LUMIBAKE_PREVIEW_PATH: previewPath } : {}),
+                ...(opts.onProgress ? { LUMIBAKE_PROGRESS_PATH: progressPath } : {}),
+            }).finally(() => {
+                done = true;
+            }),
     );
 }
 
@@ -228,6 +264,7 @@ async function bakeVisualMp4Remote(opts: {
     outputPath: string;
     base: string;
     onFrame?: FrameListener;
+    onProgress?: PaintListener;
     previewEveryMs?: number;
 }): Promise<void> {
     const base = opts.base;
@@ -291,14 +328,21 @@ async function bakeVisualMp4Remote(opts: {
     // Names this render so a shared baker never answers with another's frames.
     const bakeId = randomUUID();
     headers["X-Bake-Id"] = bakeId;
-    const readFrame = async () => {
-        const reply = await nodeFetch(`${base}/preview.jpg`, {
+    const ask = async (endpoint: string) => {
+        const reply = await nodeFetch(`${base}/${endpoint}`, {
             headers: { "X-Bake-Id": bakeId, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             timeout: 4000,
         });
-        return reply.ok ? reply.buffer() : null;
+        return reply.ok ? reply : null;
     };
-    await whileWatching(readFrame, opts.onFrame, opts.previewEveryMs ?? PREVIEW_EVERY_MS, async () => {
+    let done = false;
+    const looks = watchers(
+        opts,
+        async () => (await ask("preview.jpg"))?.buffer() ?? null,
+        async () => (await ask("progress"))?.text() ?? null,
+        () => done,
+    );
+    await whileWatching(looks, opts.previewEveryMs ?? PREVIEW_EVERY_MS, async () => {
     const response = await nodeFetch(`${base}/bake`, {
         method: "POST",
         headers,
@@ -317,6 +361,8 @@ async function bakeVisualMp4Remote(opts: {
     await pipeline(response.body, createWriteStream(opts.outputPath));
     const written = await stat(opts.outputPath);
     if (written.size < 32) throw new Error("Visualization baker returned an empty MP4");
+    }).finally(() => {
+        done = true;
     });
 }
 
@@ -325,6 +371,7 @@ export async function bakeVisualMp4(opts: {
     playlistPath: string;
     outputPath: string;
     onFrame?: FrameListener;
+    onProgress?: PaintListener;
     previewEveryMs?: number;
 }): Promise<void> {
     if ((process.env.LUMIBAKE_BIN || "").trim()) {

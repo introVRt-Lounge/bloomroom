@@ -55,10 +55,12 @@ import {
   updateAudioJobProgress,
   setAudioJobPreview,
   finishAudioJobPreview,
+  type AudioJobProgress,
   type AudioJobRecord,
   type AudioJobResult,
   type AudioJobTrack,
 } from "./audioJobs";
+import { BakeStageTracker, type BakeStageId } from "./bakeStages";
 import { buildMixTimeline, type TimelineDrop } from "./mixTimeline";
 import {
   joinProgressTracks,
@@ -222,7 +224,27 @@ export async function runAlbumBakeJob(
       percent: 0,
     }));
   await setAudioJobTracks(job.jobId, trackRows(source.tracks, stages));
-  await updateAudioJobProgress(job.jobId, {
+  const runtimeSec = (track: MixTrack) => (track.runtimeTicks || 0) / 10_000_000;
+  const mixes = fade.crossfadeMs > 0 && source.tracks.length > 1;
+  const bake = new BakeStageTracker(
+    [
+      { id: "prepare" as const, label: "Fetch and check tracks", unit: "tracks" as const },
+      ...(wantsAnalysis ? [{ id: "grids" as const, label: "Read beat grids", unit: "tracks" as const }] : []),
+      ...(mixes ? [{ id: "mix" as const, label: "Mix into one set", unit: "tracks" as const }] : []),
+      visual.visualize
+        ? { id: "paint" as const, label: "Paint MilkDrop visuals", unit: "time" as const }
+        : { id: "video" as const, label: "Build the video", unit: "time" as const },
+    ],
+    source.tracks.reduce((sum, track) => sum + runtimeSec(track), 0),
+  );
+  const note = (progress: AudioJobProgress, tracks?: AudioJobTrack[]) =>
+    updateAudioJobProgress(job.jobId, { ...progress, stages: bake.snapshot(), etaAt: bake.eta() }, tracks);
+  const saveRates = async () => {
+    // Losing a measurement costs an estimate later, never a bake.
+    await bake.save().catch((err) => console.warn("Could not save bake rates:", err instanceof Error ? err.message : err));
+  };
+  bake.start("prepare", source.tracks.length);
+  await note({
     phase: "prepare",
     percent: 1,
     label: visual.visualize ? "Preparing tracks" : "Fetching cover art",
@@ -284,6 +306,12 @@ export async function runAlbumBakeJob(
     const analysis: DjTrackAnalysis[] = [];
     const reports: Array<(DjTrackReport & { sections?: TrackSections | null }) | null> = [];
     const total = source.tracks.length;
+    const sourceSec = source.tracks.reduce((sum, track) => sum + runtimeSec(track), 0);
+    let readSec = 0;
+    const prepared = (i: number) => {
+      readSec += runtimeSec(source.tracks[i]);
+      bake.progress("prepare", i + 1, total, sourceSec > 0 ? readSec / sourceSec : (i + 1) / total);
+    };
     for (let i = 0; i < total; i++) {
       const track = source.tracks[i];
       const raw = path.join(workDir, `raw-${String(i + 1).padStart(3, "0")}`);
@@ -292,8 +320,7 @@ export async function runAlbumBakeJob(
         `track-${String(i + 1).padStart(3, "0")}.wav`,
       );
       stages[i] = { stage: "downloading", percent: 10 };
-      await updateAudioJobProgress(
-        job.jobId,
+      await note(
         {
           phase: "prepare",
           percent: preparePercent(i, total),
@@ -307,8 +334,8 @@ export async function runAlbumBakeJob(
         console.warn(`Left out job=${job.jobId} track="${track.name || "?"}" item=${track.itemId}: ${reason}`);
         stages[i] = { stage: "skipped", percent: 100 };
         drop(track, reason);
-        await updateAudioJobProgress(
-          job.jobId,
+        prepared(i);
+        await note(
           {
             phase: "prepare",
             percent: preparePercent(i + 1, total),
@@ -325,8 +352,7 @@ export async function runAlbumBakeJob(
         silence = await withRetries(async () => {
           await downloadToFile(() => client.buildStaticAudioUrl(track.itemId), raw);
           stages[i] = { stage: "checking", percent: 40 };
-          await updateAudioJobProgress(
-            job.jobId,
+          await note(
             {
               phase: "prepare",
               percent: preparePercent(i + 0.4, total),
@@ -349,8 +375,7 @@ export async function runAlbumBakeJob(
         continue;
       }
       stages[i] = { stage: "normalizing", percent: 70 };
-      await updateAudioJobProgress(
-        job.jobId,
+      await note(
         {
           phase: "prepare",
           percent: preparePercent(i + 0.7, total),
@@ -400,8 +425,8 @@ export async function runAlbumBakeJob(
         integratedLufs: loudness?.integratedLufs ?? null,
         truePeakDb: loudness?.truePeakDb ?? null,
       });
-      await updateAudioJobProgress(
-        job.jobId,
+      prepared(i);
+      await note(
         {
           phase: "prepare",
           percent: preparePercent(i + 1, total),
@@ -423,11 +448,13 @@ export async function runAlbumBakeJob(
     );
 
     const outputPath = path.join(bakeRoot, `${job.jobId}.mp4`);
+    bake.finish("prepare");
     if (wantsAnalysis && trackPaths.length) {
       // One pass for the set, spread across the ring. Serially against a
       // single host, a twenty track mix is about twenty minutes before
       // the bake starts.
-      await updateAudioJobProgress(job.jobId, {
+      bake.start("grids");
+      await note({
         phase: "prepare",
         percent: 48,
         label: `Reading beat grids for ${trackPaths.length} tracks`,
@@ -454,6 +481,8 @@ export async function runAlbumBakeJob(
         );
       }
       if (pending.length) {
+        bake.size("grids", pending.reduce((sum, slot) => sum + durationsMs[slot] / 1000, 0));
+        bake.progress("grids", 0, pending.length);
         // A miss must not be worse than a cold start. The ring being
         // down with 19 of 20 grids in hand used to fail the whole
         // bake, while 20 of 20 succeeded - exactly backwards. The
@@ -463,7 +492,8 @@ export async function runAlbumBakeJob(
             pending.map((slot) => trackPaths[slot]),
             {
               onDone: (done, count) => {
-                void updateAudioJobProgress(job.jobId, {
+                bake.progress("grids", done, count);
+                void note({
                   phase: "prepare",
                   percent: 48 + Math.round((done / count) * 2),
                   label: `Read ${done} of ${count} beat grids`,
@@ -498,6 +528,9 @@ export async function runAlbumBakeJob(
         }
       }
       reports.splice(0, reports.length, ...analysed);
+      // Nothing to analyse is not a step, and its pace would be a fiction.
+      if (pending.length) bake.finish("grids");
+      else bake.drop("grids");
     }
 
     // Section records travel on the report, so every reorder and drop below
@@ -589,6 +622,9 @@ export async function runAlbumBakeJob(
         : null;
     /** Crossfaded sets compress the timeline, so screen time per track shrinks. */
     const timelineMs = plan ? plan.stillDurationsMs : durationsMs;
+    const mixMs = plan ? plan.totalMs : durationsMs.reduce((sum, ms) => sum + ms, 0);
+    bake.mixLength(mixMs / 1000);
+    if (!plan) bake.drop("mix");
     await setAudioJobTimeline(
       job.jobId,
       buildMixTimeline({ tracks: kept, plan, durationsMs, rows: set?.rows, dropped }),
@@ -599,22 +635,26 @@ export async function runAlbumBakeJob(
     const reportJoin = (
       info: { percent: number; trackIndex: number; trackPercent: number },
       verb: string,
+      stage: BakeStageId,
+      doneMs: number,
     ) => {
+      const share = mixMs > 0 ? doneMs / mixMs : 0;
+      if (stage === "mix") bake.progress(stage, info.trackIndex, kept.length, share);
+      else bake.progress(stage, Math.round(doneMs), Math.round(mixMs), share);
       const now = Date.now();
       if (now - lastJoinUpdate < 400 && info.percent < 99) return;
       lastJoinUpdate = now;
       const current = kept[info.trackIndex];
-      const sourceIndex = keptSourceIndexes[info.trackIndex] ?? info.trackIndex;
       joinWrite = joinWrite
         .then(() =>
-          updateAudioJobProgress(
-            job.jobId,
+          note(
             {
               phase: "join",
               percent: info.percent,
-              label: `${verb} track ${sourceIndex + 1} of ${source.tracks.length}: ${current?.name || "Untitled"} · ${info.trackPercent}%`,
-              current: sourceIndex + 1,
-              total: source.tracks.length,
+              // Played position out of what is in the mix, so it only counts up.
+              label: `${verb} track ${info.trackIndex + 1} of ${kept.length}: ${current?.name || "Untitled"} · ${info.trackPercent}%`,
+              current: info.trackIndex + 1,
+              total: kept.length,
             },
             joinProgressTracks(source.tracks, keptSourceIndexes, info),
           ),
@@ -624,7 +664,8 @@ export async function runAlbumBakeJob(
 
     let mixedAudioPath: string | null = null;
     if (plan) {
-      await updateAudioJobProgress(job.jobId, {
+      bake.start("mix", kept.length);
+      await note({
         phase: "join",
         percent: CROSSFADE_PERCENT_FLOOR,
         label:
@@ -659,10 +700,13 @@ export async function runAlbumBakeJob(
               trackPercent: at.trackPercent,
             },
             "Crossfading",
+            "mix",
+            outTimeMs,
           );
         },
       });
       await joinWrite;
+      bake.finish("mix");
       // The mixed WAV replaces the per-track WAVs; a 100 track set would
       // otherwise hold both copies on disk at once.
       await Promise.all(
@@ -671,7 +715,8 @@ export async function runAlbumBakeJob(
     }
 
     if (visual.visualize) {
-      await updateAudioJobProgress(job.jobId, {
+      bake.start("paint");
+      await note({
         phase: "join",
         percent: plan ? CROSSFADE_PERCENT_CEILING : 70,
         label: "Joining audio for MilkDrop visuals",
@@ -695,7 +740,7 @@ export async function runAlbumBakeJob(
         ),
         "utf8",
       );
-      await updateAudioJobProgress(job.jobId, {
+      await note({
         phase: "join",
         percent: 80,
         label: "Painting MilkDrop visuals",
@@ -709,6 +754,17 @@ export async function runAlbumBakeJob(
           playlistPath,
           outputPath,
           onFrame: (jpeg) => setAudioJobPreview(job.jobId, jpeg),
+          onProgress: (paintedMs) => {
+            const done = Math.min(paintedMs, mixMs);
+            bake.progress("paint", Math.round(done), Math.round(mixMs));
+            void note({
+              phase: "join",
+              percent: 80,
+              label: "Painting MilkDrop visuals",
+              current: kept.length,
+              total: kept.length,
+            });
+          },
         });
       } catch (err) {
         // The visual bakers run on separate GPU hosts that are not always
@@ -717,6 +773,8 @@ export async function runAlbumBakeJob(
         // failed is the wrong trade. Fall through to the cover-art render
         // and say plainly what was dropped.
         painted = false;
+        bake.finish("paint", { learn: false });
+        bake.add("video", "Build the video with cover art instead", "time", mixMs / 1000);
         // A half-written MP4 must not be what the next render appends to.
         await unlink(outputPath).catch(() => undefined);
         const detail = err instanceof Error ? err.message : String(err);
@@ -731,6 +789,8 @@ export async function runAlbumBakeJob(
         finishAudioJobPreview(job.jobId, painted);
       }
       if (painted) {
+        bake.finish("paint");
+        await saveRates();
         const proxy = ProxyManager.createProxy(
           job.albumId,
           { bakedFilePath: outputPath },
@@ -743,6 +803,7 @@ export async function runAlbumBakeJob(
         };
       }
     }
+    bake.start("video");
     if (plan && mixedAudioPath) {
       await bakeStillsOverAudioMp4({
         imagePath: coverPath,
@@ -754,7 +815,7 @@ export async function runAlbumBakeJob(
         workDir,
         percentFrom: CROSSFADE_PERCENT_CEILING,
         percentTo: 99,
-        onProgress: (info) => reportJoin(info, "Baking"),
+        onProgress: (info) => reportJoin(info, "Baking", "video", info.outTimeMs),
       });
     } else {
       await bakeAlbumMp4({
@@ -765,10 +826,12 @@ export async function runAlbumBakeJob(
         audioBitrate: audioBitrate(),
         workDir,
         durationsMs,
-        onProgress: (info) => reportJoin(info, "Joining"),
+        onProgress: (info) => reportJoin(info, "Joining", "video", info.outTimeMs),
       });
     }
     await joinWrite;
+    bake.finish("video");
+    await saveRates();
 
     const proxy = ProxyManager.createProxy(
       job.albumId,

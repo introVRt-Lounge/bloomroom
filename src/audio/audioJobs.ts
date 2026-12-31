@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
+import type { BakeStage } from "./bakeStages";
 import type { MixTimeline } from "./mixTimeline";
 
 export type AudioJobStatus = "queued" | "baking" | "ready" | "failed";
@@ -23,6 +24,10 @@ export interface AudioJobProgress {
     label: string;
     current?: number;
     total?: number;
+    /** Each step of this bake, with its own count where it has one. */
+    stages?: BakeStage[];
+    /** When the job should finish, from measured rates; absent until that can be said. */
+    etaAt?: string;
 }
 
 export interface AudioJobResult {
