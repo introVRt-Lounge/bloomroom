@@ -52,11 +52,10 @@ function LibrariesPage() {
 
   const brandHeader = (
     <header className="mb-8 sm:mb-10">
-      <p className="lounge-eyebrow mb-2">{site.brandName}</p>
       <h1 className="lounge-title text-2xl sm:text-4xl font-bold mb-2">
-        {site.productName}
+        {site.tagline}
       </h1>
-      <p className="lounge-sub">{site.tagline}</p>
+      <p className="lounge-sub text-gray-400">{site.intro}</p>
     </header>
   );
 

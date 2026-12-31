@@ -222,7 +222,7 @@ function JoinPictureView({ picture, audio }: {
       <DeckName deck={picture.decks[0]} index={0} />
       {/* pan-y: a swipe up or down still scrolls the page on a touch screen. */}
       <div
-        className="relative my-1 cursor-pointer touch-pan-y select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#39ff14]"
+        className="relative my-1 cursor-pointer touch-pan-y select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5EEAB0]"
         role="slider"
         tabIndex={0}
         aria-label="Position in the join. Space plays or pauses."
@@ -264,7 +264,7 @@ function JoinPictureView({ picture, audio }: {
         <div
           ref={headRef}
           data-testid="join-playhead"
-          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-[#39ff14] shadow-[0_0_6px_#39ff14]"
+          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-[#5EEAB0] shadow-[0_0_6px_#5EEAB0]"
         />
       </div>
       <DeckName deck={picture.decks[1]} index={1} />

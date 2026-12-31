@@ -1,6 +1,8 @@
 /** Client-side mirror of public /config (types + fetch). */
 
-export type UiTheme = 'default' | 'lounge';
+import { BRAND } from '../src/brand';
+
+export type UiTheme = 'default' | 'lounge' | 'bloomroom';
 
 export type SiteId = 'lounge' | 'friendplay';
 
@@ -21,9 +23,10 @@ export interface StreamDurationOption {
 
 export interface UiConfig {
   siteId: SiteId;
-  brandName: string;
+  communityName: string;
   productName: string;
   tagline: string;
+  intro: string;
   playTogetherLabel: string;
   publicOrigin: string;
   features: SiteFeatures;
@@ -53,13 +56,14 @@ const DEFAULT_FEATURES: SiteFeatures = {
 
 export const DEFAULT_UI_CONFIG: UiConfig = {
   siteId: 'lounge',
-  brandName: 'IntroVRt Lounge',
-  productName: 'VRChat Jellyfin',
-  tagline: 'Pick a library, mint a stream URL, paste it into VRChat.',
+  communityName: '',
+  productName: BRAND.name,
+  tagline: BRAND.tagline,
+  intro: 'Pick a library, mint a stream URL, paste it into VRChat.',
   playTogetherLabel: 'Watch Together',
   publicOrigin: 'https://vrchat.introvrtlounge.com',
   features: DEFAULT_FEATURES,
-  theme: 'default',
+  theme: 'bloomroom',
   discord: null,
   movieRequestsEnabled: false,
   albumRequestsEnabled: false,
@@ -96,7 +100,8 @@ export async function fetchUiConfig(): Promise<UiConfig> {
     const res = await fetch('/config');
     if (!res.ok) return DEFAULT_UI_CONFIG;
     const data = (await res.json()) as Partial<UiConfig>;
-    const theme: UiTheme = data.theme === 'lounge' ? 'lounge' : 'default';
+    const theme: UiTheme =
+      data.theme === 'lounge' || data.theme === 'default' ? data.theme : 'bloomroom';
     const guildId = data.discord?.guildId?.trim() || '';
     const channelId = data.discord?.channelId?.trim() || '';
     const discord = guildId && channelId ? { guildId, channelId } : null;
@@ -120,10 +125,8 @@ export async function fetchUiConfig(): Promise<UiConfig> {
     const siteId: SiteId = data.siteId === 'friendplay' ? 'friendplay' : 'lounge';
     return {
       siteId,
-      brandName:
-        typeof data.brandName === 'string' && data.brandName.trim()
-          ? data.brandName
-          : DEFAULT_UI_CONFIG.brandName,
+      communityName:
+        typeof data.communityName === 'string' ? data.communityName.trim() : '',
       productName:
         typeof data.productName === 'string' && data.productName.trim()
           ? data.productName
@@ -132,6 +135,10 @@ export async function fetchUiConfig(): Promise<UiConfig> {
         typeof data.tagline === 'string' && data.tagline.trim()
           ? data.tagline
           : DEFAULT_UI_CONFIG.tagline,
+      intro:
+        typeof data.intro === 'string' && data.intro.trim()
+          ? data.intro
+          : DEFAULT_UI_CONFIG.intro,
       playTogetherLabel:
         typeof data.playTogetherLabel === 'string' && data.playTogetherLabel.trim()
           ? data.playTogetherLabel
@@ -164,11 +171,7 @@ export async function fetchUiConfig(): Promise<UiConfig> {
 export function applyUiTheme(theme: UiTheme): void {
   const root = document.documentElement;
   root.classList.add('dark');
-  if (theme === 'lounge') {
-    root.classList.add('theme-lounge');
-    root.dataset.theme = 'lounge';
-  } else {
-    root.classList.remove('theme-lounge');
-    root.dataset.theme = 'default';
-  }
+  root.classList.toggle('theme-lounge', theme === 'lounge');
+  root.classList.toggle('theme-bloomroom', theme === 'bloomroom');
+  root.dataset.theme = theme;
 }

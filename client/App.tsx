@@ -12,6 +12,8 @@ import AlbumPage from './pages/AlbumPage';
 import WatchTogetherPage from './pages/WatchTogetherPage';
 import { SiteConfigProvider } from './SiteConfigContext';
 import { MixCartProvider } from './MixCartContext';
+import BrandBar from './components/BrandBar';
+import { siteTitle } from '../src/brand';
 import { applyUiTheme, fetchUiConfig, type UiConfig } from './uiConfig';
 
 function App() {
@@ -22,7 +24,7 @@ function App() {
     fetchUiConfig().then((cfg) => {
       if (cancelled) return;
       applyUiTheme(cfg.theme);
-      document.title = `${cfg.productName} · ${cfg.brandName}`;
+      document.title = siteTitle(cfg.productName, cfg.communityName);
       setConfig(cfg);
     });
     return () => {
@@ -30,7 +32,7 @@ function App() {
     };
   }, []);
 
-  // Avoid a flash of default chrome before lounge tokens apply.
+  // Wait for the site profile so its name and theme never flash.
   if (!config) {
     return (
       <div
@@ -48,6 +50,7 @@ function App() {
     <SiteConfigProvider value={config}>
       <MixCartProvider>
         <div className="app-shell min-h-screen bg-gray-900 text-white">
+          <BrandBar />
           <Routes>
             <Route path="/" element={<LibrariesPage />} />
             <Route path="/library/:libraryId" element={<LibraryPage />} />

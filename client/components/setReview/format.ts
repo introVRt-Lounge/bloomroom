@@ -28,7 +28,7 @@ export function sectionColour(label: string): string {
 }
 
 export const VERDICT_COLOUR: Record<string, string> = {
-  smooth: '#39ff14',
+  smooth: '#5EEAB0',
   workable: '#facc15',
   clash: '#ff4d6d',
   unknown: '#8b95b0',

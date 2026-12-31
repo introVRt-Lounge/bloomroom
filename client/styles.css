@@ -5,6 +5,31 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * Bloomroom colours (#349). Pages are written with Tailwind's gray and indigo
+ * scales, so the theme re-points those rather than touching every class.
+ */
+html.theme-bloomroom {
+  --color-gray-100: #effff8;
+  --color-gray-200: #ddf0e8;
+  --color-gray-300: #c9e4da;
+  --color-gray-400: #a9cfc2;
+  --color-gray-500: #8cb5a7;
+  --color-gray-600: #2b6356;
+  --color-gray-700: #1c4a41;
+  --color-gray-800: #12342e;
+  --color-gray-900: #071c19;
+  --color-indigo-200: #c4e1ff;
+  --color-indigo-300: #6eb8ff;
+  --lounge-accent: #5eeab0;
+  --lounge-violet: #6eb8ff;
+}
+
+html.theme-bloomroom body {
+  background-color: #071c19;
+  color: #effff8;
+}
+
+/*
  * IntroVRt Lounge cyberpunk skin.
  * Applied when html.theme-lounge is set from GET /config (UI_THEME=lounge).
  */

@@ -19,14 +19,14 @@ describe("siteProfile", () => {
     it("maps friendplay host to Play Together only", () => {
         const site = resolveSiteProfile("friendplay.heavygee.dev");
         assert.equal(site.id, "friendplay");
-        assert.equal(site.brandName, "FriendPlay");
-        assert.equal(site.productName, "Play Together");
+        assert.equal(site.communityName, "");
+        assert.equal(site.productName, "Bloomroom");
         assert.equal(site.features.vrchatMint, false);
         assert.equal(site.features.listen, false);
         assert.equal(site.features.playTogether, true);
         assert.equal(site.features.discordEmbed, false);
         assert.equal(site.discordGuildId, "1287753541661757550");
-        assert.equal(site.playTogetherLabel, "Play Together");
+        assert.equal(site.playTogetherLabel, "Watch Together");
     });
 
     it("strips port and prefers X-Forwarded-Host", () => {
@@ -54,10 +54,10 @@ describe("siteProfile", () => {
             },
         });
         assert.equal(cfg.siteId, "friendplay");
-        assert.equal(cfg.theme, "default");
+        assert.equal(cfg.theme, "bloomroom");
         assert.equal(cfg.discord, null);
         assert.equal(cfg.features.listen, false);
         assert.equal(cfg.youtubePasteEnabled, false);
-        assert.equal(cfg.playTogetherLabel, "Play Together");
+        assert.equal(cfg.playTogetherLabel, "Watch Together");
     });
 });

@@ -548,7 +548,7 @@ function WatchTogetherPage() {
   };
 
   return (
-    <div className="p-4 sm:p-8 max-w-4xl mx-auto">
+    <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
       <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
       <h1 className="text-2xl sm:text-3xl font-bold mb-2">{session?.title || 'Loading…'}</h1>
       <p className="text-gray-400 mb-4 text-sm">

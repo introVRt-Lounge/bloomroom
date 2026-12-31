@@ -55,7 +55,7 @@ export async function installStubs(page: Page, options: StubOptions = {}): Promi
 
         if (path === "/config") {
             return json(route, {
-                theme: "lounge",
+                theme: "bloomroom",
                 streamUrlDurations: [{ id: "24h", label: "24 hours", hours: 24, extended: false }],
                 streamUrlDefaultHours: 24,
                 streamUrlExtendedRoleGated: false,
