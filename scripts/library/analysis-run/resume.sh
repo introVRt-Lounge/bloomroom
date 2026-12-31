@@ -46,5 +46,14 @@ if [ "$left" -gt 0 ]; then
 elif [ "$gpus" -ge 2 ]; then
     songformer=1,0
 fi
+# Once no grids are left, the first card goes to the raw outputs still missing
+# (backfill.py). SongFormer keeps off it while it has records to redo; the beat
+# pass also waits there for audio a later fetch brings.
+backfill=
+if [ "$left" -eq 0 ] && [ "$gpus" -ge 2 ]; then
+    backfill=0
+    [ -z "$(python3 backfill.py sections manifest.jsonl --data /data | head -c 1)" ] || songformer=1
+fi
 ./start-sections.sh $songformer 6
+[ -z "$backfill" ] || ./start-backfill.sh $backfill
 nohup ./queue.sh $gpu >>/data/logs/queue.log 2>&1 &
