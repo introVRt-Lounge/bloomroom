@@ -28,6 +28,14 @@ so two stacks sharing one would collect each other's mixes.
 1. Set environment variables
 2. Deploy with Docker Compose
 
+Only the variables listed under `environment:` in a compose file reach the
+container. Optional features (requests, visual baker, object storage, pre-warm)
+need their variables added there.
+
+`docker-compose.yml` expects an existing external network called `traefik_net`
+and carries Traefik labels for the maintainers' hostname; change or remove both.
+The README has a minimal compose file without them.
+
 Service runs on port 4000.
 
 ## Updates that wait until nobody is using it
