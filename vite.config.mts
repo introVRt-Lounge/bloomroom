@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import license from "rollup-plugin-license";
 import { fileURLToPath } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
 
 /**
  * Cloudflare Access + Vite's crossorigin=anonymous on scripts means Access
@@ -19,10 +20,33 @@ function stripCrossorigin(): Plugin {
     };
 }
 
+/**
+ * Signed-out pages (/share, /w/*) sit behind the same Access rules as the rest
+ * of the app, which do not open image files. Carry the tab icon and the share
+ * card's logo inside the HTML so those pages show them without a new open path.
+ */
+function inlineBrandImages(): Plugin {
+    return {
+        name: "inline-brand-images",
+        apply: "build",
+        closeBundle() {
+            const out = (file: string) => fileURLToPath(new URL(`./dist/client/${file}`, import.meta.url));
+            for (const page of ["index.html", "share.html"]) {
+                let html = readFileSync(out(page), "utf8");
+                for (const image of ["favicon.svg", "logo-dark.svg"]) {
+                    const data = `data:image/svg+xml;base64,${readFileSync(out(image)).toString("base64")}`;
+                    html = html.replaceAll(`"/assets/${image}"`, `"${data}"`);
+                }
+                writeFileSync(out(page), html);
+            }
+        },
+    };
+}
+
 export default defineConfig({
     root: "client",
     base: "/assets",
-    plugins: [react(), tailwindcss(), stripCrossorigin()],
+    plugins: [react(), tailwindcss(), stripCrossorigin(), inlineBrandImages()],
     build: {
         target: "esnext",
         outDir: "../dist/client",

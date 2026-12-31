@@ -212,13 +212,13 @@ app.get("/icon-512.png", (_req, res) => {
 
 const brandPages = new Map<string, string>();
 
-function sendBrandPage(res: express.Response, file: string, site: SiteProfile): void {
+function sendBrandPage(req: express.Request, res: express.Response, file: string, site: SiteProfile): void {
     let html = brandPages.get(file);
     if (html === undefined) {
         html = readFileSync(path.join("dist/client", file), "utf8");
         brandPages.set(file, html);
     }
-    res.type("html").send(renderBrandHtml(html, site));
+    res.type("html").send(renderBrandHtml(html, site, req.path));
 }
 
 // Public announce card for Discord link previews (Access Bypass).
@@ -227,10 +227,10 @@ app.get("/share", (req, res) => {
     const site = resolveSiteProfileFromHeaders(req.headers);
     res.setHeader("Cache-Control", "public, max-age=300");
     if (site.id !== "lounge") {
-        sendBrandPage(res, "index.html", site);
+        sendBrandPage(req, res, "index.html", site);
         return;
     }
-    sendBrandPage(res, "share.html", site);
+    sendBrandPage(req, res, "share.html", site);
 });
 
 // SPA shell. Preview bots get the share card so OG tags are server-rendered without the React tree.
@@ -238,10 +238,10 @@ app.get("/", (req, res) => {
     const site = resolveSiteProfileFromHeaders(req.headers);
     if (site.id === "lounge" && isLinkPreviewBot(req.get("user-agent"))) {
         res.setHeader("Cache-Control", "public, max-age=300");
-        sendBrandPage(res, "share.html", site);
+        sendBrandPage(req, res, "share.html", site);
         return;
     }
-    sendBrandPage(res, "index.html", site);
+    sendBrandPage(req, res, "index.html", site);
 });
 
 app.get("/healthz", (_req, res) => {
@@ -1537,7 +1537,7 @@ async function refreshOutdatedIndex(): Promise<void> {
 
 /** Hard refresh / deep link into React Router (must be after all API routes). */
 function sendSpaShell(req: express.Request, res: express.Response) {
-    sendBrandPage(res, "index.html", resolveSiteProfileFromHeaders(req.headers));
+    sendBrandPage(req, res, "index.html", resolveSiteProfileFromHeaders(req.headers));
 }
 
 app.get("/library/:libraryId", sendSpaShell);

@@ -71,6 +71,26 @@ describe("Open Graph announce assets", () => {
         }
     });
 
+    it("names the page served as og:url", () => {
+        const site = resolveSiteProfile("friendplay.heavygee.dev");
+        const page = renderBrandHtml(indexHtml, site, "/w/abc/host");
+        assert.ok(page.includes('property="og:url" content="https://friendplay.heavygee.dev/w/abc/host"'));
+    });
+
+    it("builds pages that need no image file for the logo or tab icon", () => {
+        for (const name of ["index.html", "share.html"]) {
+            const built = fs.readFileSync(path.join(__dirname, "../dist/client", name), "utf8");
+            assert.ok(!built.includes("/assets/favicon.svg"), name);
+            assert.ok(!built.includes("/assets/logo-dark.svg"), name);
+            assert.ok(built.includes("data:image/svg+xml;base64,"), name);
+        }
+    });
+
+    it("keeps the header logo inside the bundle", () => {
+        const bundle = fs.readFileSync(path.join(__dirname, "../dist/client/index.js"), "utf8");
+        assert.ok(!bundle.includes("/assets/logo-dark.svg"));
+    });
+
     it("names the hosting community only where there is one", () => {
         const title = (host) =>
             renderBrandHtml(indexHtml, resolveSiteProfile(host)).match(/<title>(.*)<\/title>/)[1];
