@@ -96,7 +96,7 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
             </Button>
           )}
           <Button size="sm" variant="flat" onPress={onSwap}>
-            Swap these two
+            Play these two the other way round
           </Button>
           <Button size="sm" variant="flat" onPress={() => onRemove(from.itemId)}>
             Remove {from.name || 'the first'}

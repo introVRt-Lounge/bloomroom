@@ -1,0 +1,73 @@
+import { expect, test, type Page } from "@playwright/test";
+import { installStubs, LIBRARY_ID, SAMPLE_TRACKS } from "./stubs";
+
+/** A move that makes joins worse is shown before it happens, and can be taken back (#360). */
+const NAMES = ["Emerald", "Hack the Planet", "Sunrise"];
+const BEST = ["a", "b", "c"];
+
+async function open(page: Page) {
+    await installStubs(page);
+    // Only neighbours in the best order blend; everything else fights.
+    await page.route("**/listen/cart/plan", (route) => {
+        const { trackIds, reorder } = route.request().postDataJSON() as { trackIds: string[]; reorder: boolean };
+        const ids = reorder ? BEST : trackIds;
+        const good = (x: string, y: string) => BEST.indexOf(y) - BEST.indexOf(x) === 1;
+        route.fulfill({
+            json: {
+                totalMs: 500_000,
+                tracks: ids.map((itemId, i) => ({
+                    itemId, name: NAMES[BEST.indexOf(itemId)], artist: "Someone", startMs: i * 165_000,
+                    endMs: i * 165_000 + 180_000, cueInMs: 0, cueOutMs: 180_000, runtimeMs: 300_000, tempoRatio: 1,
+                    playedBpm: 126, camelot: "8A", keyShift: 0, analysed: true, sections: [],
+                })),
+                joins: ids.slice(1).map((toId, i) => ({
+                    fromId: ids[i], toId, startMs: 165_000 * (i + 1), overlapMs: 15_000, overlapBeats: 32,
+                    keyRelation: good(ids[i], toId) ? "same" : "clash", fromCamelot: "8A",
+                    toCamelot: good(ids[i], toId) ? "8A" : "3B", fromBpm: 126, toBpm: 126, toSourceBpm: 126,
+                    bassSwap: true, tempoGapPct: 0, stretchPct: 0, verdict: good(ids[i], toId) ? "smooth" : "clash",
+                    summary: good(ids[i], toId) ? "Smooth: same key, beats locked." : "Risky: keys that fight, beats locked.",
+                    warnings: [],
+                })),
+                dropped: [], unanalysed: [], unmeasured: [],
+            },
+        });
+    });
+    const cart = BEST.map((itemId, i) => ({ ...SAMPLE_TRACKS[0], itemId, name: NAMES[i], song: null, runtimeTicks: 3_000_000_000 }));
+    await page.addInitScript((tracks) => window.localStorage.setItem("listen.mixCart.v1", JSON.stringify(tracks)), cart);
+    await page.goto(`/listen/${LIBRARY_ID}`);
+    await page.getByRole("button", { name: /Review & record/ }).click();
+}
+
+const order = (page: Page) => page.locator("ol li span.truncate.text-gray-100").allTextContents();
+
+test("warns before a move makes joins worse, and takes it back", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("order-help")).toContainText("The mix chose this order");
+
+    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Check this move" });
+    await expect(ask).toContainText("makes the mix worse");
+    await expect(ask).toContainText("Sunrise → Emerald: Risky");
+    expect(await order(page)).toEqual(NAMES);
+    await page.screenshot({ path: "test-results/move-ask.png" });
+
+    await ask.getByRole("button", { name: "Cancel move" }).click();
+    expect(await order(page)).toEqual(NAMES);
+
+    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
+    await ask.getByRole("button", { name: "Move it anyway" }).click();
+    await expect.poll(() => order(page)).toEqual(["Sunrise", "Emerald", "Hack the Planet"]);
+    await expect(page.getByTestId("order-help")).toContainText("This is your order");
+    await page.screenshot({ path: "test-results/move-done.png" });
+
+    await page.getByRole("button", { name: "Undo move" }).click();
+    await expect.poll(() => order(page)).toEqual(NAMES);
+});
+
+test("restores the best order without swapping or removing a track", async ({ page }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
+    await page.getByRole("button", { name: "Move it anyway" }).click();
+    await page.getByRole("button", { name: "Restore the best order" }).click();
+    await expect.poll(() => order(page)).toEqual(NAMES);
+});
