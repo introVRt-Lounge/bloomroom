@@ -224,6 +224,16 @@ def claim(path: Path) -> bool:
         return False
 
 
+def save_arrays(path, arrays):
+    """An .npz that is either whole or absent."""
+    import numpy
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f"{path.stem}.part.npz")
+    numpy.savez_compressed(part, **arrays)
+    os.replace(part, path)
+
+
 def out_of_memory(data, item):
     """Count one more failure to fit, across workers and restarts."""
     tries = data / "oom" / item
@@ -257,6 +267,8 @@ def grids(args):
                 continue
             try:
                 report = analyser.analyse(data / "audio" / item)
+                if analyser.RAW:
+                    save_arrays(data / "raw" / "beat-this" / f"{item}.npz", analyser.RAW)
                 write_atomic(result, json.dumps({"itemId": item, "runtimeTicks": row["runtimeTicks"], "report": report}))
                 print(f"ok {item}", flush=True)
             except Exception as exc:  # one bad file must not end a long run

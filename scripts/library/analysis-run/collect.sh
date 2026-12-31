@@ -16,8 +16,8 @@ cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
 
 while true; do
-    rsync -a --exclude '*.part' --exclude '*.part.npy' --exclude '*.err' -e "ssh -i $key -o ConnectTimeout=15" \
-        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" \
+    rsync -a --exclude '*.part' --exclude '*.part.npy' --exclude '*.part.npz' --exclude '*.err' -e "ssh -i $key -o ConnectTimeout=15" \
+        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" "$vm:/data/raw" \
         "$vm:run/manifest.jsonl" "$keep/" 2>>"$state/collect.log" || true
     rsync -a "$keep/" "$copy/" 2>>"$state/collect.log" || true
     # Section maps into the app: SongFormer where bakes read them (#256), SCALE

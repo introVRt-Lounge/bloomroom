@@ -67,6 +67,7 @@ def sharp(label):
 
 def add_keys(rows, data, out, current):
     import madmom
+    import numpy
     from madmom.features.key import CNNKeyRecognitionProcessor, key_prediction_to_label
 
     recognise = CNNKeyRecognitionProcessor()
@@ -89,7 +90,12 @@ def add_keys(rows, data, out, current):
             if "madmomKey" not in record:
                 current.value = item.encode()
                 try:
-                    label = key_prediction_to_label(recognise(str(data / "audio" / item)))
+                    probabilities = recognise(str(data / "audio" / item))
+                    label = key_prediction_to_label(probabilities)
+                    raw = data / "raw" / "cnnkey"
+                    raw.mkdir(parents=True, exist_ok=True)
+                    numpy.save(raw / f"{item}.part.npy", numpy.asarray(probabilities, dtype=numpy.float16))
+                    os.replace(raw / f"{item}.part.npy", raw / f"{item}.npy")
                     record["madmomKey"] = {"key": sharp(label), "analyzer": analyzer}
                     part = out / f"{item}.part"
                     part.write_text(json.dumps(record))

@@ -27,8 +27,8 @@ UNIT
     exit
 fi
 # A power cut can leave empty files, and a kill leaves partial ones: both get redone.
-find /data/audio /data/grids /data/extras /data/sections /data/embeddings /data/vocals \
-    -type f \( -empty -o -name '*.part' -o -name '*.part.npy' \) -delete 2>/dev/null || true
+find /data/audio /data/grids /data/extras /data/sections /data/embeddings /data/vocals /data/raw \
+    -type f \( -empty -o -name '*.part' -o -name '*.part.npy' -o -name '*.part.npz' \) -delete 2>/dev/null || true
 pkill -KILL -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)' || true
 ./start-fetch.sh
 gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)

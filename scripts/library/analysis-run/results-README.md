@@ -11,6 +11,11 @@ The id changes if a file is moved or renamed.
 | `sections/songformer/<id>.jams` | JAMS, namespace `segment_open` | SongFormer, pinned revision inside |
 | `sections/scale/<id>.jams` | JAMS, namespace `segment_open` | SCALE v1.0.0, audio only |
 | `embeddings/muq-large-msd-iter-l10-1s/<id>.npy` | NumPy float16, seconds x 1024: MuQ hidden layer 10, 1 s means | OpenMuQ/MuQ-large-msd-iter |
+| `raw/beat-this/<id>.npz` | float16 `beatLogits`, `downbeatLogits` at 50 frames a second, and `keyProbabilities` (24 classes) | beat-this, madmom |
+| `raw/cnnkey/<id>.npy` | float16 probabilities over 24 keys, where the key pass ran on its own | madmom |
+| `raw/songformer/<id>.npz` | float16 `function_logits` (frames x 128) and `boundary_logits` at 8.333 frames a second | SongFormer |
+| `raw/scale/<id>.npz` | float16 `function_logits` and `boundary_logits` | SCALE |
+| `embeddings/musicfm-msd-l10-1s/<id>.npy` | NumPy float16, MusicFM hidden layer 10, 1 s means | MusicFM |
 | `extras/<id>.json` | `madmomKey` (the key to use, #277), Essentia keys (`edma`, `bgate`), EBU R128 loudness, Chromaprint | madmom, Essentia, ffmpeg, fpcalc |
 | `vocals/htdemucs/<id>.npy` | NumPy float16, rows of (vocals, mix, drums, bass, other) RMS, 10 per second; electronic-leaning tracks | Demucs htdemucs |
 
