@@ -39,6 +39,7 @@ flowchart LR
 
 | Read | For |
 | --- | --- |
+| [How-to site](https://introvrt-lounge.github.io/bloomroom/) | set up and use, step by step |
 | [Architecture](docs/architecture.md) | system, bake, analysis and mix planning diagrams |
 | [Dependencies](docs/dependencies.md) | what is inside the images, what you run yourself, and versions |
 | [Discord Activity](docs/discord-activity.md) | prototype: play one recorded tape together inside Discord |
