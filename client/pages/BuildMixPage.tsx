@@ -10,8 +10,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Autocomplete,
-  AutocompleteItem,
   Button,
   Input,
   Progress,
@@ -26,6 +24,7 @@ import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
 import { isQuestBrowser } from '../questBrowser';
 import { useMixCart } from '../MixCartContext';
+import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
 import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
 import MixCartPanel from '../components/MixCartPanel';
 import VolumeControl from '../components/VolumeControl';
@@ -118,7 +117,7 @@ function BuildMixPage() {
   const [rows, setRows] = useState<IndexedRow[]>([]);
   const [total, setTotal] = useState(0);
   const [index, setIndex] = useState<IndexInfo | null>(null);
-  const [genres, setGenres] = useState<Array<{ genre: string; tracks: number }>>([]);
+  const [genres, setGenres] = useState<GenreCount[]>([]);
   const [keys, setKeys] = useState<KeyOption[]>([]);
   const chosenKey = keys.find((k) => k.key === keyParam);
   // Old links may spell it differently ("house"); show the merged spelling.
@@ -278,11 +277,8 @@ function BuildMixPage() {
 
   useEffect(() => {
     if (!libraryId) return;
-    apiFetch(`/music/${libraryId}/index/genres`)
-      .then((response) => response.json())
-      .then((data: { genres?: Array<{ genre: string; tracks: number }> }) =>
-        setGenres(Array.isArray(data.genres) ? data.genres : []),
-      )
+    fetchGenres(libraryId)
+      .then(setGenres)
       .catch((err) => {
         setGenres([]);
         setLoadError(`Could not load genres. ${failureReason(err)}`);
@@ -611,22 +607,14 @@ function BuildMixPage() {
       <div className="flex flex-col gap-4 lg:flex-row">
         {/* Facet column: 828 genres needs typing, not a dropdown. */}
         <aside className="w-full shrink-0 lg:w-64">
-          <Autocomplete
+          <GenrePicker
             label="Genre"
             placeholder="Any genre"
-            aria-label="Filter by genre"
-            defaultItems={genres}
-            selectedKey={genre || null}
-            onSelectionChange={(key) => patchParams({ genre: key ? String(key) : '' })}
-            allowsCustomValue={false}
-          >
-            {(item: { genre: string; tracks: number }) => (
-              <AutocompleteItem key={item.genre} textValue={item.genre}>
-                {item.genre}
-                <span className="ml-2 text-xs text-gray-500">{item.tracks}</span>
-              </AutocompleteItem>
-            )}
-          </Autocomplete>
+            ariaLabel="Filter by genre"
+            genres={genres}
+            value={genre}
+            onChange={(g) => patchParams({ genre: g })}
+          />
 
           <Select
             label="BPM"

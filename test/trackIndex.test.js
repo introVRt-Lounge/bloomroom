@@ -251,8 +251,12 @@ describe("build-a-mix surface", () => {
     });
 
     it("gives 828 genres a text box instead of a dropdown", () => {
-        assert.match(page, /Autocomplete/);
-        assert.match(page, /\/index\/genres/);
+        const picker = read("client/components/GenrePicker.tsx");
+        assert.match(picker, /Autocomplete/);
+        assert.match(picker, /\/index\/genres/);
+        // Albums and Build a mix offer the same genres from the same picker.
+        assert.match(page, /<GenrePicker/);
+        assert.match(read("client/pages/ListenLibraryPage.tsx"), /<GenrePicker/);
         assert.match(server, /app\.get\("\/music\/:libraryId\/index\/genres"/);
     });
 
