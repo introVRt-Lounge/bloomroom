@@ -29,17 +29,21 @@ The website is protected by Cloudflare Access with Discord sign-in. Our sign-in 
 
 The website itself uses your Discord ID and your roles. Cloudflare keeps a record of sign-ins and of signed-in users.
 
+### The shared mix in the Activity
+
+While you make a mix together, the service holds your Discord ID, your server nickname or display name, whether your role lets you record, the tracks you added and your votes on joins, and counts your searches and previews to limit them. Other people in the room see your name beside your tracks. This stays in memory and is dropped when the room has been empty for 10 minutes, or when the service restarts. A recorded mix becomes a tape; the saved tape history holds its tracks, without the names of who added them.
+
 ### Tapes
 
 A tape records the tracks in it, when it was made, the name someone gave it, and its link. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
 
 ### Requests for movies, albums or songs
 
-We save your **Discord user ID**, what you asked for and when, so we can tell you when it arrives. A message mentioning you and the title is posted in a channel of our Discord server. These records and messages are **kept until we remove them**.
+We save your **Discord user ID**, what you asked for and when, so we can tell you when it arrives. A message mentioning you and the title is posted in a channel of our Discord server. The record and its messages are deleted **30 days after the title arrives**, or after **180 days** if it never does.
 
 ### Watch Together
 
-When you start a session we save your **Discord user ID** with the title and the session settings, so that you stay its host. The record is **kept after the session ends, until we remove it**. Guests join with a link and give no name or account.
+When you start a session we save your **Discord user ID** with the title and the session settings, so that you stay its host. The record is deleted **7 days after the session ends**. Guests join with a link and give no name or account.
 
 ### Links you share
 
@@ -72,10 +76,9 @@ We may also disclose data where the law requires it. We do not sell data, use it
 
 Ask us at **[privacy@introvrtlounge.com](mailto:privacy@introvrtlounge.com)**. Tell us your Discord user ID. We answer within 30 days.
 
-We remove by hand:
+We delete your request records, the request messages mentioning you and your Watch Together records with a command we run for you. We remove by hand:
 
-- your movie, album and song request records, and the request messages mentioning you;
-- your ID on Watch Together sessions;
+- any older request messages the command cannot reach;
 - your name on tapes, and names you typed for tapes;
 - your entry in the website's sign-in user list.
 

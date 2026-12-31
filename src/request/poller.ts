@@ -13,7 +13,7 @@ export type MovieReadyDiscordPost = (opts: {
     discordUserId: string;
     title: string;
     year: number | null;
-}) => Promise<void>;
+}) => Promise<string | null | void>;
 
 /**
  * One poll pass: mark available when Radarr has the file, Discord-ping once,
@@ -42,12 +42,13 @@ export async function advanceMovieRequestPoll(opts: {
         }
         if (current.status === "available") {
             if (!current.discordReadyPostedAt) {
-                await postReady({
+                const messageId = await postReady({
                     webhookUrl: opts.webhookUrl,
                     discordUserId: current.discordUserId,
                     title: current.title,
                     year: current.year,
                 });
+                opts.store.addMessage(current.id, messageId);
                 const posted = opts.store.markDiscordReadyPosted(current.id);
                 if (posted) current = posted;
             }

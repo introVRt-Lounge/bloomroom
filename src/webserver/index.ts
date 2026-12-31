@@ -1,5 +1,6 @@
 // src/webserver/index.ts
 
+import { startRetention } from "../request/retention";
 import { joinFailureReason, redact } from "../audio/joinFailure";
 import express from "express";
 import http from "http";
@@ -1583,6 +1584,8 @@ void sweepBakeDir(
     }
 });
 WatchTogetherManager.init(WatchTogetherStore.fromEnv());
+// Deferred, so the listeners that clean up ended sessions are registered first.
+startRetention();
 WatchTogetherManager.setPrepareLookup((fanoutJobId) => {
     if (!fanoutJobId) return null;
     const job = getFanoutJob(fanoutJobId);
