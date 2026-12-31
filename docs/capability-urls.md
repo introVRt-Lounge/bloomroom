@@ -80,11 +80,11 @@ outstanding TTL has passed, then it is empty and can go.
 ```
 PROXY_STORE_PATH=/data/proxies.json
 AUDIO_BAKE_DIR=/bakes
-AUDIO_BAKE_HOST_DIR=/mnt/drives/backup2_1tb/vrchat-jellyfin-bakes
+AUDIO_BAKE_HOST_DIR=/path/to/bakes
 PROXY_TTL_MS=86400000
 PROXY_TTL_MAX_MS=2592000000
 # Optional: restrict extended durations to these Discord role IDs
-# STREAM_URL_EXTENDED_ROLE_IDS=1104016475150352565
+# STREAM_URL_EXTENDED_ROLE_IDS=<discord-role-id>
 DISCORD_GUILD_ID=
 JELLYFIN_AUTH_RETRIES=30
 JELLYFIN_AUTH_RETRY_MS=5000

@@ -1,6 +1,6 @@
 # Movie requests
 
-On **Movies** libraries, after a library search finishes, a quiet **Request** control appears at the **bottom of the results** (after Load more) - never under the search box.
+The **Requests** page has a movie request box and the list of wanted movies. On **Movies** libraries, after a library search finishes, a quiet **Request** control appears at the **bottom of the results** (after Load more) - never under the search box.
 
 ## Flow
 
@@ -16,7 +16,9 @@ The panel only shows once a search query is active and the search is not in flig
 
 Requestrr stays the Discord slash-command front door. This path talks to **Radarr** directly.
 
-## Env (all required to enable)
+## Env
+
+`RADARR_URL`, `RADARR_API_KEY` and `DISCORD_REQUEST_READY_WEBHOOK_URL` are required to enable the feature; the rest have defaults. With the bundled compose files, add them under `environment:`; they pass through only the variables listed there.
 
 | Variable | Purpose |
 |----------|---------|
@@ -28,7 +30,7 @@ Requestrr stays the Discord slash-command front door. This path talks to **Radar
 | `MOVIE_REQUEST_STORE_PATH` | Pending JSON store (default beside proxies.json) |
 | `MOVIE_REQUEST_POLL_MS` | Poll interval (default 60000) |
 
-Secrets must not be committed. On this estate they live in `~/.config/vrchat-jellyfin/movie-request.env` and are mounted via compose `env_file`.
+Keep secrets out of git. The friendplay host profile (`src/webserver/siteProfile.ts`) has requests turned off.
 
 ## Identity
 
@@ -37,5 +39,5 @@ Requester Discord snowflake comes from Cloudflare Access JWT claim `custom.id`, 
 ## Auth lifecycle
 
 - Access JWT: short-lived; user re-auths via Access login when expired. No app-side refresh.
-- Webhook URL: long-lived secret; rotate in Discord channel integrations if leaked, then update `movie-request.env` and recreate the container.
+- Webhook URL: long-lived secret; rotate in Discord channel integrations if leaked, then update the environment and recreate the container.
 - Radarr API key: rotate in Radarr UI; update env the same way.

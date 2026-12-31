@@ -23,11 +23,10 @@ with a note from its authors about the training data.
 
 ## Using it
 
-The mint modal shows **DJ join: crossfade tracks into one continuous set** for
-any bake with more than one track, including the
-[mix cart](listen-mix-cart.md). The ordered track list is whatever the bake
-already uses - cart order, album order, Instant Mix order, or genre radio
-order.
+Album and radio bakes show a **DJ join** checkbox. The [mix cart](listen-mix-cart.md)
+picks a style on its review screen instead: DJ mix (the default), Matched fades,
+Crossfade or Straight cuts. The ordered track list is whatever the bake already uses:
+cart order, album order, Instant Mix order, or genre radio order.
 
 The bake routes take the same option:
 
@@ -85,6 +84,7 @@ baker. The analysis is not ours:
 | Job | Library |
 |---|---|
 | Beats and downbeats | [madmom](https://github.com/CPJKU/madmom) `DBNDownBeatTrackingProcessor` (RNN + DBN) |
+| Beats, alternative | [beat-this](https://github.com/CPJKU/beat_this), with `DJ_ANALYZE_TRACKER=beat-this` on a GPU host; not in the published image |
 | Key | [madmom](https://github.com/CPJKU/madmom) `CNNKeyRecognitionProcessor`, mapped to the Camelot wheel |
 | Per-beat loudness | librosa `feature.rms` |
 | Time stretch | the `rubberband` filter, already in the bundled ffmpeg |
@@ -305,13 +305,16 @@ that order and the bake job unwraps it in reverse.
 | `DJ_ANALYZE_URL` | - | DJ analyser base URL; required by `beatmatch` and `continuous` |
 | `DJ_ANALYZE_URLS` | - | Comma-separated ring, tried in order like `LUMIBAKE_BAKE_URLS` |
 | `DJ_ANALYZE_TOKEN` | - | Bearer token shared with the analyser |
-| `DJ_ANALYZE_CONCURRENCY` | 2 per healthy host | Tracks analysed at once, capped at 12 |
+| `DJ_ANALYZE_CONCURRENCY` | 2 per healthy host | Tracks analysed at once, capped at 48 |
 | `DJ_GRID_STORE_PATH` | `dj-grids.db` beside `PROXY_STORE_PATH` | Where analysed beat grids are kept |
 | `DJ_SECTIONS_DIR` | `dj-sections/` beside the grid store | Where section records are read from (non-commercial, see above) |
 | `AUDIO_BAKE_DIR` | beside `PROXY_STORE_PATH` | Where finished MP4s land. An hour of visuals is ~1.7 GB, so point this at a disk with room (#217) |
 | `LUMIBAKE_BAKE_URLS` | - | Comma-separated ring of visual bakers |
-| `LUMIBAKE_PROBE_OFF` | unset | Set to disable preset screening in the baker |
+| `LUMIBAKE_PROBE_OFF` (set on the baker host) | unset | Set to disable preset screening in the baker |
 | `LUMIBAKE_PROBE_LUMA_MAX` / `_CLIP_MAX` / `_CHROMA_MAX` | `150` / `0.20` / `20` | Preset rejection thresholds, tunable without a rebuild |
+
+With the bundled compose files, only the three `DJ_ANALYZE_URL`, `_URLS` and `_TOKEN`
+variables reach the app; add any other under `environment:`.
 
 The analyser ships as its own image, published alongside the app image on
 every push to master. Running one takes no Python setup at all:
@@ -335,7 +338,7 @@ To add a second host, run the command above on it and list both in
 `DJ_ANALYZE_URLS`:
 
 ```
-DJ_ANALYZE_URLS=http://dj-analyze:8768,http://192.168.86.79:8768
+DJ_ANALYZE_URLS=http://dj-analyze:8768,http://<second-host>:8768
 ```
 
 Building madmom from source still works if you would rather not use Docker:
@@ -402,7 +405,7 @@ seconds per minute of audio, because the RNN already uses the cores. Three
 analyser hosts turn that twenty minute wait into roughly seven.
 
 `DJ_ANALYZE_CONCURRENCY` overrides the default of two per healthy host, capped
-at twelve.
+at 48.
 
 Beat matching and the continuous mix add one analyser call per track - about a
 minute per track the first time, then cached.
@@ -453,7 +456,7 @@ LAME file. FLAC needs no shift
 
 ## Analysing a whole library at once
 
-The nightly pre-warm keeps up with new arrivals. A backlog of thousands of
+With `DJ_PREWARM_SCHEDULE=1`, a nightly pre-warm (`DJ_PREWARM_AT`, default 04:30; `DJ_PREWARM_GENRES`) keeps up with new arrivals. A backlog of thousands of
 tracks wants a throwaway machine with a GPU instead, and
 `scripts/library/analysis-run/` is that run ([#263](https://github.com/introVRt-Lounge/bloomroom/issues/263)):
 
@@ -476,11 +479,12 @@ the app makes itself. `provision-sections.sh` builds the section models.
 The GPU can be taken back at any point. On the hypervisor:
 
 ```bash
-/root/dj263 release   # stops the run, leaves the RTX 5090 free
-/root/dj263 resume    # attaches it again; the run carries on
+scripts/library/analysis-run/5090.sh release   # stops the run, frees the GPU
+scripts/library/analysis-run/5090.sh resume    # attaches it again; the run carries on
 ```
 
-(`5090.sh` in the folder above.) Nothing resumes on its own after a release.
+The script carries one host's VM id and PCI address; edit them for yours.
+Nothing resumes on its own after a release.
 Results are renamed into place whole and SCALE keeps its features on disk, so a
 stop costs only the tracks in flight.
 
@@ -495,6 +499,11 @@ mixes transpose rarely, mostly by one semitone
 ([Kim et al. 2020](https://arxiv.org/abs/2008.10267)). The keys are detected
 ([about one in three is wrong](#how-often-the-key-is-right)), so listen before
 you trust it.
+
+On the mix cart review screen a single clashing join also offers **Key shift this
+join only**, with an undo; **Key shift the whole mix** is the option above. The
+single-join choice travels as `joins: [{from, to, keyShift: true}]` and lasts for
+the whole incoming track, so the join after it is heard in the new key too.
 
 ## Bake time
 
@@ -570,6 +579,5 @@ still confined to the configured directory.
 
 | | |
 |---|---|
-| #218 | A live frame from the renderer while a visual bake runs. Six minutes of blank progress bar is how two unusable presets reached a finished hour-long mix before anyone saw them |
-| #219 | Publishing HLS to OCI as the bake renders, which would remove the local gigabyte file and make the partial playable - subsuming both #217 and #218 |
+| #219 | Publishing HLS to OCI as the bake renders, which would remove the local gigabyte file and make the partial playable - subsuming #217 |
 | heavygee/lumibake#56 | The Windows baker round-trips every frame through system memory. At 1280x720 that is 64% of the frame loop plus a CPU core in libswscale; the Linux path already keeps it on the GPU. Worth roughly 3x Windows throughput |

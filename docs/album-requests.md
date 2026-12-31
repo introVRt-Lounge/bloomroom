@@ -1,6 +1,6 @@
 # Album requests
 
-On a Listen library, after a search finishes, a quiet **Request** control appears under the results. Empty search is the usual path: the library has nothing, so the desk can still queue the album.
+The **Requests** page has an album request box and the list of wanted albums. On a Listen library, after a search finishes, a quiet **Request** control appears under the results. Empty search is the usual path: the library has nothing, so the desk can still queue the album.
 
 ## Flow
 
@@ -33,7 +33,9 @@ On **Build a mix**, a text search with no filters that matches nothing offers **
 
 The browser never talks to the acquisition backend or MusicBrainz. Version lookup and fetch go through `/api/track-versions*`. Lookup, queue ETA, ready state, covers, and toast ack go through `/api/album-requests*`. Responses carry album title, artist, year, a same-origin cover path, and a human ETA. They do not carry acquisition hostnames, API keys, indexer names, download-client names, or filesystem paths.
 
-## Env (required to enable)
+## Env
+
+`LIDARR_URL` and `LIDARR_API_KEY` are required to enable the feature; the rest have defaults. With the bundled compose files, add them under `environment:`; they pass through only the variables listed there.
 
 | Variable | Purpose |
 |----------|---------|
@@ -47,7 +49,7 @@ The browser never talks to the acquisition backend or MusicBrainz. Version looku
 
 Movie and TV acquisition announcements still use `DISCORD_REQUEST_READY_WEBHOOK_URL`. Listen album requests do not.
 
-Secrets stay in the estate env file. Do not commit them. Do not put the acquisition API on a public hostname for this desk.
+Keep secrets out of git. Do not put the acquisition API on a public hostname for this desk.
 
 ## Identity
 

@@ -1,5 +1,7 @@
 # Listen brainstorm
 
+> **Historical brainstorm.** Much of this has since shipped, including mix building, DJ joins, album requests and YouTube lookups. The [README](../README.md) lists what exists.
+
 Listen today is a paste desk: latest 20 albums, search the rest, bake one album into one still-art H.264/AAC MP4, mint a capability URL (`/v/<id>`). VRChat video players take one pasted URL. Unity wants a direct MP4. AVPro can also play YouTube watch URLs, HLS, and untrusted hosts when the guest enabled that setting. Each guest may load one new video URL every five seconds, globally.
 
 This doc is the map. Pick paths. Do not treat the whole list as one milestone.

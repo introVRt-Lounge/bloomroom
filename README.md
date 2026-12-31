@@ -13,30 +13,47 @@ Films, shows and music, enjoyed together: in VRChat or in the browser.
 
 Bloomroom began as a fork of [orcachillin/vrchat-jellyfin](https://github.com/orcachillin/vrchat-jellyfin) and has since grown far beyond it.
 
-> [!NOTE]
->
-> ### What ships today
->
-> Browse Jellyfin libraries in a HeroUI web UI, pick subtitles, and mint a **capability stream URL** (`/v/<id>`) you paste into VRChat / ChilloutVR / Resonite. Artwork is proxied through this app (`/img/...`) so browsers never see Jellyfin hostnames or API keys. Optional Widgetbot event chat (env `DISCORD_GUILD_ID` + `DISCORD_CHANNEL_ID`) and a Lounge cyberpunk skin (`UI_THEME=lounge`) are configured at runtime via `GET /config`. Optional **movie requests** from the Movies library (Radarr + Discord channel webhook) — see [docs/movie-requests.md](docs/movie-requests.md). Optional **album requests** from an empty Listen search — see [docs/album-requests.md](docs/album-requests.md). Listen search can also copy a YouTube watch URL, and can acquire into a private library inbox — see [docs/youtube-listen.md](docs/youtube-listen.md).
->
-> **Listen:** open the Listen tab, pick a music library if there is more than one, then search or pick from the 20 newest albums and **Make link**. Search matches album, artist, or track title. Clone albums collapse to the longest copy. From the album page you can bake one track or an Instant Mix radio. Radio shuffles that album with local tracks from ListenBrainz similar artists, the same similarity source Jellyfin's ListenBrainz plugin uses. The mix modal lists the tracks and asks whether to add another 20, up to 100. Bake uses the shuffled list on screen. A still-valid bake remints the same capability URL. Empty Listen search can queue a missing album and show a coming-soon ETA. Search can also copy a YouTube watch URL for AVPro, or acquire the audio into the library inbox. The library page does not load the whole catalog. After a container restart, Listen and Watch keep the loading state and retry catalog requests until Jellyfin authentication is ready. The server joins tracks into one still-art H.264/AAC MP4 and mints the same kind of `/v/<id>` URL. VRChat video players take one pasted URL, so the album has to be one file before it goes in-world. A **mix cart** assembles a hand-picked set instead: add tracks from an album or from track search, drag the running order, then bake that order into one stream. The cart shows track count and total duration, travels in a `?cart=` link, and takes a pasted tracklist — `POST /listen/cart/resolve` matches written lines to library tracks and reports what is missing, so a script or agent can go from a text set list to one VRChat URL. See [docs/listen-mix-cart.md](docs/listen-mix-cart.md). Later Listen directions live in [docs/listen-brainstorm.md](docs/listen-brainstorm.md).
->
-> ### Still aspirational
->
-> Jellyfin cast / Chromecast-style remote control of the in-world player is **not** implemented. Seeking and splash/instruction streams are also open.
+## What you can do
 
-handles requesting media from jellyfin in a format that can be played in VRChat, as well as proxying stream and image URLs so Jellyfin API keys never reach the browser
+The header has three places, **Watch**, **Listen** and **Requests** (a bottom bar on phones). A host profile shows only what it offers.
 
+- **Watch.** Browse Jellyfin films and shows by library, pick subtitles, and use **Make link** to get a stream link (`/v/<id>`) to paste into VRChat, ChilloutVR or Resonite.
+- **Watch Together.** A browser room where one host controls playback for everyone. Needs object storage; see [docs/watch-together.md](docs/watch-together.md).
+- **Listen.** Bake an album, a track, a radio or your own running order into one MP4 with a single link, with optional MilkDrop visuals. Listen has **Albums**, **Mix** (build a mix, genre radio, paste a tracklist) and **Tapes** (recent bakes). See [docs/listen-mix-cart.md](docs/listen-mix-cart.md).
+- **Mix.** Crossfaded, beat matched or continuous DJ sets, with a review screen before anything is recorded. See [docs/dj-sets.md](docs/dj-sets.md).
+- **Requests.** Optionally ask for a [movie](docs/movie-requests.md) or [album](docs/album-requests.md) and see what is still wanted. Also [YouTube](docs/youtube-listen.md) lookups from Listen search.
+
+Artwork is proxied through the app (`/img/...`), so browsers never see Jellyfin hostnames or API keys.
+
+Not built: remote control of the in-world player (Cast style), audio track selection, and splash or instruction streams.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    you["Your browser"] --> app["Bloomroom"]
+    app --> jf["Your Jellyfin"]
+    app -.-> extra["Optional services:<br/>DJ analyser, GPU baker,<br/>object storage"]
+    app -- "stream link" --> player["VRChat video player"]
+```
+
+| Read | For |
+| --- | --- |
+| [Architecture](docs/architecture.md) | system, bake, analysis and mix planning diagrams |
+| [Dependencies](docs/dependencies.md) | what is inside the images, what you run yourself, and versions |
+| [Discord Activity](docs/discord-activity.md) | prototype: play one recorded tape together inside Discord |
+| [Capability URLs](docs/capability-urls.md) | how links expire and are revoked |
+| [Deployment](DOCKER_DEPLOYMENT.md) | compose, bake storage, updates, logs |
 
 ## Discord link preview (Open Graph)
 
-Paste **`https://vrchat.introvrtlounge.com/share`** into Discord (not the Access-gated `/`). That path is Cloudflare Access Bypass so Discordbot gets HTTP 200 HTML with `og:*` tags and `/og.png` (1200×630). The mint UI at `/` stays behind Discord Access.
+Paste **`https://<your-host>/share`** into Discord rather than `/`. Leave that path open in your reverse proxy so Discordbot gets HTTP 200 HTML with `og:*` tags and `/og.png` (1200×630), while `/` stays behind sign-in.
 
 ## Tips
 - If the player has a switch between **Video** and **Stream**, use **Stream**
 - **Group (3+) links:** wait until the mint UI says the bake is ready before pasting. An early "playable" playlist is live-edge HLS (random start, no scrub, A/V drift). Ready = seekable VOD with `#EXT-X-ENDLIST`.
-- I've personally had better luck with the Unity video player over the AVPro one, but both should work
-- If you change the video encoding settings, 720p (the default) works best for most devices. I wouldn't go above 1080p unless you have a smaller group or high upload bandwitdh.
+- The Unity video player has been more reliable than AVPro here, but both should work
+- If you change the video encoding settings, 720p (the default) works best for most devices. I wouldn't go above 1080p unless you have a smaller group or high upload bandwidth.
 
 ## Supported Platforms
 
@@ -132,7 +149,7 @@ npm run build
 
 Rename the `.env.example` file to `.env` and fill in the required fields.  
 
-It's reccommended to use a process manager like pm2 to keep it running:
+It's recommended to use a process manager like pm2 to keep it running:
 
 ```bash
 pm2 start dist/index.js --name vrc-jellyfin
@@ -182,9 +199,9 @@ media.example.com {
 
 ## Usage
 
-Go to the web interface (default port is 4000), select media, and copy the link. Paste the link into the vrchat client to play the media.
+Open the web UI (port 4000), pick something, and copy the link into the video player.
 
-For albums: **Listen** → music library → latest 20 or search → album → **Make link**. Wait until the mint sheet shows the URL (the bake has to finish). Paste that URL into the video player. Unity players need the MP4; they do not play a bare MP3 link.
+For albums: **Listen** → music library → latest 20 or search → album → **Make link**. Wait until the sheet shows the URL: the bake has to finish. Unity players need the MP4; they do not play a bare MP3 link.
 
 ## Licence
 
@@ -194,23 +211,3 @@ under other licences, including the GPL: see
 
 **DJ analysis is for non-commercial use only**, including the analyser image,
 because of the models it uses. See [licence limits](docs/dj-sets.md#licence-limits).
-
-## Progress
-
-- [x] Jellyfin stream proxy (capability URLs)
-- [x] Image proxy (`/img/:itemId` — no API keys in the browser)
-- [x] Transcoding
-- [x] Subtitle track selection (+ bake via encode)
-- [ ] Audio track selection
-- [x] HeroUI web interface (libraries → items → mint URL)
-- [x] Listen: latest 20 albums plus search, bake one album into a single MP4 stream URL
-- [x] Listen mix cart: hand-picked running order → one bake: [docs/listen-mix-cart.md](docs/listen-mix-cart.md)
-- [x] DJ sets: crossfade, beat-matched and continuous joins, harmonic running order: [docs/dj-sets.md](docs/dj-sets.md)
-- [x] Beat grids analysed once and kept, so a pre-warmed library bakes without the analyser
-- [ ] A live frame from the renderer while a visual bake runs (#218)
-- [ ] Publish bakes as HLS to OCI while they render (#219)
-- [x] Listen brainstorm map: [docs/listen-brainstorm.md](docs/listen-brainstorm.md)
-- [ ] Jellyfin cast API / Chromecast-style remote (aspirational)
-- [ ] Video stream generation (splash screen with instructions, etc)
-- [x] Docker / GHCR (`ghcr.io/introvrt-lounge/bloomroom`)
-- [ ] Seeking (not sure if this is possible)

@@ -25,3 +25,5 @@ Search and acquire require the same Discord Access snowflake as movie and album 
 
 - Access JWT: short-lived; re-auth via Access login when expired.
 - YouTube API key, if used: rotate in the Google cloud project, update env, recreate the container.
+
+With the bundled compose files, add them under `environment:`; they pass through only the variables listed there.

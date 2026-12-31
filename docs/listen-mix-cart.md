@@ -7,9 +7,9 @@ twelve tracks, in this order — had no home. The mix cart is that running order
 tracks from an album or from track search, reorder them, then bake the order into one
 `/v/:id` capability URL for the VRChat video player.
 
-Out of scope on purpose: crossfades, beatmatching, harmonic climb, live decks
-(issues #141, #142, #144). The cart hands an ordered track list to the existing bake
-path and stops there.
+The cart hands an ordered track list to the bake. DJ joins (crossfade, beat match,
+continuous, key shift) are options on that bake: see [dj-sets.md](dj-sets.md). Live
+decks are not built.
 
 ## The order is the data
 
@@ -39,7 +39,13 @@ own still, the same as radio mixes — a cart usually spans albums.
 | Album page | **Add to cart** per track, **Add album to mix cart** for the whole record |
 | Listen library page | Track search results with **Add to cart**, plus **Paste or import a tracklist** (written list or an `.m3u` drop) |
 | Summary bar (all Listen pages) | Track count, total runtime, **Review & make link**. Holds no rows — editing happens in the editor |
+| Build a mix (`/listen/<library>/mix`) | Track search with genre, BPM and key filters, auditions and song versions |
+| Tapes (`/listen/<library>/tapes`) | Recent bakes |
 | Review & make link | Cue sheet, cover contact sheet, reuse banner, reorder, **Make link** |
+
+A join that is risky or only workable offers fixes on the review screen: **Find a
+better spot** moves a track, a swap puts in a different song that mixes with its
+neighbours, and **Add a bridge song** puts a library song between the two.
 
 ### Review as proof
 
@@ -52,8 +58,9 @@ warning to dismiss:
 - **Contact sheet** — the exact stills, in order, as the room will see them.
 - **Already recorded** — `GET /listen/cart/reuse` runs before the record button, so an order
   that already exists offers its live link instead of implying a fresh encode.
-- **Runtime ceiling** — one bake caps at `CART_MAX_RUNTIME_MS` (4 hours) as well as 100
-  tracks, because ten long tracks outweigh a hundred short ones.
+- **Runtime ceiling** — the review screen refuses sets over `CART_MAX_RUNTIME_MS` (4 hours),
+  because ten long tracks outweigh a hundred short ones. The API itself enforces only the
+  100-track limit.
 
 Reorder works three ways for three contexts: drag on desktop, tap-to-pick-up then
 tap-a-row-to-drop on touch, and move-to-top / move-to-end for long jumps. Every mutation is
@@ -72,7 +79,7 @@ The cart lives above the routes (`client/MixCartContext.tsx`) and is mirrored to
 
 ## API (people and agents use the same endpoints)
 
-All three sit behind Cloudflare Access on the UI host, like the rest of the mint
+These endpoints sit behind your sign-in on the UI host, like the rest of the mint
 surface. Track ids are Jellyfin item ids.
 
 ### `POST /listen/cart/resolve`
@@ -113,7 +120,8 @@ a cart actually contains before baking.
 
 Has this exact order already been recorded under this render profile? Returns
 `{ reused: false }` or `{ reused: true, proxyId, recordedAt, expiresAt }`. Accepts the same
-`visualize` and `crossfade` parameters as the bake, since those are part of a bake's identity.
+options as the bake (`visualize`, `crossfade`, `beatmatch`, `continuous`, `reorder`,
+`keyShift`), since those are part of a bake's identity.
 
 ### `POST /streams/:id/revoke`
 
@@ -146,7 +154,7 @@ the bake key so a different combination is a different capability:
 | `crossfade` | `:xf6` | Overlap the joins instead of hard cutting |
 | `beatmatch` | `:bm1` | Align the grids so the beat holds across a join |
 | `continuous` | `:cm2` | Phrase-aligned cue points - a continuous set, not outro into intro |
-| `reorder` | `:ro0` | Let the analysis choose the running order rather than keeping yours |
+| `reorder` | `:ro0` | `reorder: false`: keep your order in a continuous mix. By default the analysis arranges it |
 | `keyShift` | `:ks1` | Move a track one semitone when that fixes a key clash (with `beatmatch` or `continuous`) |
 | `visualize` | `:viz2` | Render MilkDrop visuals instead of cover art |
 
