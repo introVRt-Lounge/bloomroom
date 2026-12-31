@@ -1,10 +1,6 @@
 # BloomRoom Terms of Service
 
-::: warning Draft
-This is a draft for review. It has had no legal review. It is not legal advice.
-:::
-
-Effective date: [to be set on approval]
+Effective date: 31 December 2026
 
 These terms cover the **BloomRoom Discord app** and the BloomRoom website that **IntroVRt Lounge** runs for its members ("the service", "we"). By using the service you agree to them. Bloomroom is also open-source software under its own licence; these terms cover only our service.
 
@@ -20,6 +16,8 @@ It lets members play, mix and watch media together, make links to share it, and 
 
 ## Media and copyright
 
+The service reaches selected libraries of our media server: Movies, Shows, Music and Playlists. Some films in them carry adult ratings, such as NC-17.
+
 The music and video in the library belong to their rights holders. Access to the service gives you no ownership of them and no licence to copy or redistribute them.
 
 - Use the service for private, non-commercial enjoyment with our community.
@@ -27,7 +25,7 @@ The music and video in the library belong to their rights holders. Access to the
 - Share links only with people in the gathering they were made for.
 - Add only material you have the right to add.
 
-**Rights holders:** tell us at **[contact route - to be chosen]** what the work is, that you hold the rights, and where you found it. We will remove access to it.
+**Rights holders:** tell us at **[privacy@introvrtlounge.com](mailto:privacy@introvrtlounge.com)** what the work is, that you hold the rights, and where you found it. We will remove access to it.
 
 ## Acceptable use
 
@@ -55,7 +53,7 @@ These terms are between you and IntroVRt Lounge. Discord is not a party to them 
 
 ## Contact
 
-**[contact route - to be chosen]**
+**[privacy@introvrtlounge.com](mailto:privacy@introvrtlounge.com)**
 
 ---
 

@@ -1,10 +1,6 @@
 # BloomRoom Privacy Policy
 
-::: warning Draft
-This is a draft for review. It was written from the program's code and has had no legal review. It is not legal advice.
-:::
-
-Effective date: [to be set on approval]
+Effective date: 31 December 2026
 
 This policy covers the **BloomRoom Discord app** and the BloomRoom website that **IntroVRt Lounge** runs for its members ("the service", "we"). Bloomroom is also open-source software; anyone who runs their own copy is responsible for their own policy.
 
@@ -23,23 +19,19 @@ Discord asks you to approve two permissions: your identity, and your membership 
 
 ### Signing in to the website
 
-The website is protected by Cloudflare Access with Discord sign-in. Our sign-in step receives your Discord account profile, including your **user ID, username, display name, avatar reference, email address**, account settings Discord includes with the profile (such as language and verification status), the **list of IDs of the Discord servers you are in**, and your **roles in our server**. It passes these to Cloudflare Access to decide whether you may enter and what you may do. The website itself uses your Discord ID and your roles. Cloudflare keeps a record of sign-ins.
+The website is protected by Cloudflare Access with Discord sign-in. Our sign-in step reads your Discord profile and server list, and passes on to Cloudflare Access only:
 
-### The shared mix in the Activity
+- your **user ID, username and display name**;
+- your **email address**, which Cloudflare Access uses to identify you;
+- your **roles in our server**;
+- whether you belong to our server or a partner server that has access;
+- the sign-in token Discord issued.
 
-::: info Pending
-This section describes a feature still being built.
-:::
-
-While you make a mix together, the service holds your Discord ID, your server nickname or display name, whether your role lets you record, the tracks you added, your votes on joins and your searches' rate count. Other people in the room see your name beside your tracks. This stays in memory and is dropped when the room has been empty for 10 minutes, or when the service restarts.
+The website itself uses your Discord ID and your roles. Cloudflare keeps a record of sign-ins and of signed-in users.
 
 ### Tapes
 
 A tape records the tracks in it, when it was made, the name someone gave it, and its link. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
-
-::: info Pending
-Once tape credits are added, each new tape will also record the display name of the person who made it, shown to everyone who can see the tape.
-:::
 
 ### Requests for movies, albums or songs
 
@@ -78,7 +70,7 @@ We may also disclose data where the law requires it. We do not sell data, use it
 
 ## Deleting or correcting your data
 
-Ask us at **[contact route - to be chosen]**. Tell us your Discord user ID. We answer within 30 days.
+Ask us at **[privacy@introvrtlounge.com](mailto:privacy@introvrtlounge.com)**. Tell us your Discord user ID. We answer within 30 days.
 
 We remove by hand:
 
