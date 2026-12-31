@@ -46,7 +46,13 @@ const FRIEND_GUILD = "1287753541661757550";
 export const SITE_PROFILES: SiteProfile[] = [
     {
         id: "lounge",
-        hosts: ["vrchat.introvrtlounge.com", "vrchat-dev.introvrtlounge.com", "localhost", "127.0.0.1"],
+        hosts: [
+            "vrchat.introvrtlounge.com",
+            "bloomroom.introvrtlounge.com",
+            "vrchat-dev.introvrtlounge.com",
+            "localhost",
+            "127.0.0.1",
+        ],
         communityName: "IntroVRt Lounge",
         productName: BRAND.name,
         tagline: BRAND.tagline,
@@ -65,7 +71,7 @@ export const SITE_PROFILES: SiteProfile[] = [
     },
     {
         id: "friendplay",
-        hosts: ["friendplay.heavygee.dev"],
+        hosts: ["friendplay.heavygee.dev", "bloomroom.heavygee.dev"],
         communityName: "",
         productName: BRAND.name,
         tagline: BRAND.tagline,
@@ -83,6 +89,9 @@ export const SITE_PROFILES: SiteProfile[] = [
         },
     },
 ];
+
+/** Hosts whose link previews point back at themselves instead of the profile's origin. */
+const OWN_ORIGIN_HOSTS = ["bloomroom.introvrtlounge.com", "bloomroom.heavygee.dev"];
 
 function stripPort(host: string): string {
     const h = host.trim().toLowerCase();
@@ -115,7 +124,8 @@ export function requestHostname(headers: {
 export function resolveSiteProfile(hostname: string): SiteProfile {
     const host = stripPort(hostname);
     const hit = SITE_PROFILES.find((p) => p.hosts.includes(host));
-    return hit || SITE_PROFILES[0]!;
+    if (!hit) return SITE_PROFILES[0]!;
+    return OWN_ORIGIN_HOSTS.includes(host) ? { ...hit, publicOrigin: `https://${host}` } : hit;
 }
 
 export function resolveSiteProfileFromHeaders(headers: {
