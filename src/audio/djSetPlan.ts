@@ -130,7 +130,7 @@ export function planDjSet(
             const fromSections = sectionCuePoints(report, report.sections.sections, {
                 transitionBeats,
                 minPlayableSec: MIN_PLAYABLE_MS / 1000,
-                maxPlayableSec: maxPlayableMs / 1000,
+                maxPlayableSec: maxPlayableMs / 1000 - (i === 0 ? report.beats[cues.cueInBeat] : 0),
                 fixedCueInBeat: i === 0 ? cues.cueInBeat : undefined,
                 keepOutro: i === last,
                 holds: (cueInBeat, cueOutBeat) => {
@@ -170,14 +170,9 @@ export function planDjSet(
 
         // Cue-in is read off the entry grid, cue-out off the exit grid: a long
         // track can drift between them and each end should use its own fit.
-        // An opener's cue-in fit is not gated, so a loose one is not trusted
-        // to place the start either: take the tracked beat itself.
-        const looseOpener = i === 0 && entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS;
-        const cueInSec = !cues
-            ? 0
-            : looseOpener
-              ? report.beats[cues.cueInBeat]
-              : gridTimeSec(entryGrid, cues.cueInBeat);
+        // Nothing leads into the opener, so it starts where the file does; the
+        // render trims its leading silence.
+        const cueInSec = !cues || i === 0 ? 0 : gridTimeSec(entryGrid, cues.cueInBeat);
         const cueInMs = Math.max(0, cueInSec * 1000);
         const exitMs = cues ? gridTimeSec(grid, cues.cueOutBeat + transitionBeats) * 1000 : 0;
         const playMs = !cues
