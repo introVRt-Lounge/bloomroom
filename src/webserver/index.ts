@@ -70,7 +70,10 @@ import {
     indexState,
     indexedGenres,
     indexedLibraryIds,
+    indexedArtist,
+    markTrackIndexCurrent,
     searchTracksPage,
+    trackIndexOutdated,
 } from "../audio/trackIndex";
 import {
     indexProgress,
@@ -96,6 +99,7 @@ import {
     markRevoked,
     nameTape,
     recordTape,
+    repairLedgerArtists,
 } from "../audio/listenLedger";
 import { visualBakerConfigured, wantVisualBake, withVisualBakeKey } from "../audio/visualBake";
 import {
@@ -1198,6 +1202,7 @@ async function authenticateWithRetry() {
             if (success) {
                 jellyfinReady = true;
                 console.log("Jellyfin authentication ready");
+                void refreshOutdatedIndex();
                 return;
             }
             console.error(
@@ -1208,6 +1213,21 @@ async function authenticateWithRetry() {
         console.error("Jellyfin authentication exhausted retries; API routes will stay 503");
     } finally {
         authLoopRunning = false;
+    }
+}
+
+/** Rebuild an index written by an older mapping, then correct the tape history from it. */
+async function refreshOutdatedIndex(): Promise<void> {
+    try {
+        if (!trackIndexOutdated()) return;
+        for (const libraryId of indexedLibraryIds()) {
+            await rebuildTrackIndex(libraryId, indexPager);
+        }
+        const tapes = await repairLedgerArtists(indexedArtist);
+        markTrackIndexCurrent();
+        console.log(`Listen index rebuilt for the current mapping; ${tapes} tape(s) corrected`);
+    } catch (err) {
+        console.warn("Could not rebuild the outdated listen index; retrying next start:", err);
     }
 }
 

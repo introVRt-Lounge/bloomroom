@@ -28,6 +28,7 @@ import { assertSafeJellyfinDeviceId, resolveJellyfinDeviceId } from "./deviceId"
 import {
     mapAlbumItem,
     mapAlbumTrack,
+    trackArtistName,
     sortAlbumTracks,
     totalRuntimeTicks,
     type AlbumListItem,
@@ -566,7 +567,7 @@ export default class JellyfinClient {
         return {
             track,
             albumId,
-            artist: (item.AlbumArtist || item.Artists?.[0] || null) as string | null,
+            artist: trackArtistName(item),
             thumbnailUrl: this.getImageUrl(thumbId, "Primary", item.ImageTags),
         };
     }
@@ -662,7 +663,7 @@ export default class JellyfinClient {
             if (!track) continue;
             rows.push({
                 ...track,
-                artist: item.AlbumArtist || item.Artists?.[0] || artistName,
+                artist: trackArtistName(item) || artistName,
                 artistMbid: item.ProviderIds?.MusicBrainzArtist || artistMbid,
                 albumId: item.AlbumId || item.ParentId || null,
             });
@@ -722,7 +723,7 @@ export default class JellyfinClient {
             rows.push({
                 itemId: mapped.itemId,
                 name: mapped.name,
-                artist: item.AlbumArtist || item.Artists?.[0] || null,
+                artist: trackArtistName(item),
                 artistMbid: item.ProviderIds?.MusicBrainzArtist || null,
                 albumId: item.AlbumId || item.ParentId || null,
                 runtimeTicks: mapped.runtimeTicks,
@@ -758,7 +759,7 @@ export default class JellyfinClient {
             rows.push({
                 itemId: mapped.itemId,
                 name: mapped.name,
-                artist: item.AlbumArtist || item.Artists?.[0] || null,
+                artist: trackArtistName(item),
                 albumId,
                 runtimeTicks: mapped.runtimeTicks,
                 thumbnailUrl: this.getImageUrl(albumId || mapped.itemId, "Primary", item.ImageTags),
@@ -814,7 +815,7 @@ export default class JellyfinClient {
                     .map((item) => ({
                         itemId: item.Id!,
                         name: item.Name ?? null,
-                        artist: (item.AlbumArtist || item.Artists?.[0] || null) as string | null,
+                        artist: trackArtistName(item),
                         album: (item.Album as string) ?? null,
                         albumId: item.AlbumId || item.ParentId || null,
                         genres: Array.isArray(item.Genres) ? item.Genres.filter(Boolean) : [],
@@ -856,7 +857,7 @@ export default class JellyfinClient {
             byId.set(mapped.itemId, {
                 itemId: mapped.itemId,
                 name: mapped.name,
-                artist: item.AlbumArtist || item.Artists?.[0] || null,
+                artist: trackArtistName(item),
                 albumId: item.AlbumId || item.ParentId || null,
                 runtimeTicks: mapped.runtimeTicks,
             });
@@ -900,7 +901,7 @@ export default class JellyfinClient {
                 const track: MixTrack = {
                     itemId: mapped.itemId,
                     name: mapped.name,
-                    artist: item.AlbumArtist || item.Artists?.[0] || null,
+                    artist: trackArtistName(item),
                     artistMbid: item.ProviderIds?.MusicBrainzArtist || null,
                     albumId: item.AlbumId || item.ParentId || null,
                     runtimeTicks: mapped.runtimeTicks,

@@ -123,13 +123,12 @@ async function downloadToFile(
 
 function asMixTrack(
   track: AlbumTrack,
-  artist: string | null,
   albumId: string | null = null,
 ): MixTrack {
   return {
     itemId: track.itemId,
     name: track.name,
-    artist,
+    artist: track.artist,
     albumId,
     runtimeTicks: track.runtimeTicks,
   };
@@ -176,9 +175,7 @@ async function resolveBakeSource(bakeKey: string): Promise<{
     if (!album.tracks.length) throw new Error("Album has no tracks");
     return {
       coverItemId: bakeKey,
-      tracks: album.tracks.map((track) =>
-        asMixTrack(track, album.album.artist, bakeKey),
-      ),
+      tracks: album.tracks.map((track) => asMixTrack(track, bakeKey)),
     };
   }
 
@@ -186,7 +183,7 @@ async function resolveBakeSource(bakeKey: string): Promise<{
   if (!audio) throw new Error("Track not found");
   return {
     coverItemId: audio.albumId || bakeKey,
-    tracks: [asMixTrack(audio.track, audio.artist, audio.albumId)],
+    tracks: [asMixTrack(audio.track, audio.albumId)],
   };
 }
 

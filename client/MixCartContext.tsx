@@ -141,6 +141,31 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
     [mutate],
   );
 
+  // Carts saved before #279 hold the album artist for compilation tracks.
+  useEffect(() => {
+    const stale = readStored().filter((track) => /^various( artists)?$/i.test(track.artist || ''));
+    if (!stale.length) return;
+    let cancelled = false;
+    fetchJsonWithRetry<{ tracks?: MixCartTrack[] }>(
+      `/listen/cart/tracks?ids=${encodeURIComponent(stale.map((track) => track.itemId).join(','))}`,
+    )
+      .then((data) => {
+        if (cancelled || !Array.isArray(data.tracks)) return;
+        const artists = new Map(data.tracks.map((track) => [track.itemId, track.artist]));
+        setTracks((current) =>
+          current.map((track) =>
+            artists.has(track.itemId) ? { ...track, artist: artists.get(track.itemId)! } : track,
+          ),
+        );
+      })
+      .catch(() => {
+        // Offline or signed out: try again on the next load.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const ids = cartIdsFromSearch(window.location.search);
     if (!ids.length) return;

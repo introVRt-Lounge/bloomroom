@@ -108,6 +108,29 @@ export function openTrackIndex(filePath = trackIndexPath()): DatabaseSync {
     return opened;
 }
 
+/**
+ * How rows were derived from Jellyfin, kept in SQLite's `user_version`. Bump it
+ * when that mapping changes, so existing indexes get rebuilt once.
+ * 1: the track's own artist, not the album artist (#279).
+ */
+const INDEX_VERSION = 1;
+
+export function trackIndexOutdated(): boolean {
+    const row = openTrackIndex().prepare("PRAGMA user_version").get() as { user_version: number };
+    return Number(row.user_version) < INDEX_VERSION;
+}
+
+export function markTrackIndexCurrent(): void {
+    openTrackIndex().exec(`PRAGMA user_version = ${INDEX_VERSION}`);
+}
+
+export function indexedArtist(itemId: string): string | null {
+    const row = openTrackIndex().prepare("SELECT artist FROM tracks WHERE itemId = ?").get(itemId) as
+        | { artist: string | null }
+        | undefined;
+    return row?.artist ?? null;
+}
+
 export function closeTrackIndex(): void {
     recentSearches.clear();
     db?.close();
