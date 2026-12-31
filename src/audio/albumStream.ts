@@ -49,6 +49,8 @@ import {
   setAudioJobTracks,
   setAudioJobWarning,
   updateAudioJobProgress,
+  setAudioJobPreview,
+  clearAudioJobPreview,
   type AudioJobRecord,
   type AudioJobResult,
   type AudioJobTrack,
@@ -684,6 +686,7 @@ export async function runAlbumBakeJob(
           audioPath: joinedWav,
           playlistPath,
           outputPath,
+          onFrame: (jpeg) => setAudioJobPreview(job.jobId, jpeg),
         });
       } catch (err) {
         // The visual bakers run on separate GPU hosts that are not always
@@ -702,6 +705,8 @@ export async function runAlbumBakeJob(
           job.jobId,
           `Visuals were skipped - no visual baker answered. The mix is complete with cover art instead. (${detail})`,
         );
+      } finally {
+        clearAudioJobPreview(job.jobId);
       }
       if (painted) {
         const proxy = ProxyManager.createProxy(

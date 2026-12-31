@@ -6,6 +6,7 @@
  */
 
 import { spawn } from "child_process";
+import { randomUUID } from "crypto";
 import { createReadStream, createWriteStream } from "fs";
 import { readFile, stat, writeFile } from "fs/promises";
 import path from "path";
@@ -88,9 +89,17 @@ export function visualBakerConfigured(): boolean {
     return Boolean(bin || bakerUrls().length);
 }
 
-function runProcess(bin: string, args: string[], failLabel: string): Promise<void> {
+function runProcess(
+    bin: string,
+    args: string[],
+    failLabel: string,
+    env?: Record<string, string>,
+): Promise<void> {
     return new Promise((resolve, reject) => {
-        const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(bin, args, {
+            stdio: ["ignore", "pipe", "pipe"],
+            env: { ...process.env, ...env },
+        });
         let stderr = "";
         child.stderr?.on("data", (chunk: Buffer) => {
             stderr += chunk.toString("utf8");
@@ -144,16 +153,63 @@ export async function concatTrackWavs(
     );
 }
 
+const PREVIEW_EVERY_MS = 2000;
+
+/** Receives the newest frame of a render in flight, as a whole JPEG. */
+export type FrameListener = (jpeg: Buffer) => void;
+
+function isWholeJpeg(data: Buffer): boolean {
+    return data.length > 4 && data.readUInt16BE(0) === 0xffd8 && data.readUInt16BE(data.length - 2) === 0xffd9;
+}
+
+/**
+ * Ask for a frame while a render runs. Decoration only: a baker without the
+ * endpoint, a half-written file or a slow answer just means no new picture.
+ */
+async function whileWatching<T>(
+    read: () => Promise<Buffer | null>,
+    onFrame: FrameListener | undefined,
+    everyMs: number,
+    render: () => Promise<T>,
+): Promise<T> {
+    if (!onFrame) return render();
+    let done = false;
+    let timer: NodeJS.Timeout | undefined;
+    const look = async () => {
+        const frame = await read().catch(() => null);
+        if (done) return;
+        if (frame && isWholeJpeg(frame)) onFrame(frame);
+        timer = setTimeout(look, everyMs);
+    };
+    timer = setTimeout(look, everyMs);
+    try {
+        return await render();
+    } finally {
+        done = true;
+        if (timer) clearTimeout(timer);
+    }
+}
+
 async function bakeVisualMp4Local(opts: {
     audioPath: string;
     playlistPath: string;
     outputPath: string;
+    onFrame?: FrameListener;
+    previewEveryMs?: number;
 }): Promise<void> {
     const bin = (process.env.LUMIBAKE_BIN || "").trim();
-    await runProcess(
-        bin,
-        [opts.audioPath, opts.outputPath, "1280", "720", opts.playlistPath],
-        "lumibake failed",
+    const previewPath = path.join(path.dirname(opts.outputPath), "visual-preview.jpg");
+    await whileWatching(
+        () => readFile(previewPath),
+        opts.onFrame,
+        opts.previewEveryMs ?? PREVIEW_EVERY_MS,
+        () =>
+            runProcess(
+                bin,
+                [opts.audioPath, opts.outputPath, "1280", "720", opts.playlistPath],
+                "lumibake failed",
+                opts.onFrame ? { LUMIBAKE_PREVIEW_PATH: previewPath } : undefined,
+            ),
     );
 }
 
@@ -171,6 +227,8 @@ async function bakeVisualMp4Remote(opts: {
     playlistPath: string;
     outputPath: string;
     base: string;
+    onFrame?: FrameListener;
+    previewEveryMs?: number;
 }): Promise<void> {
     const base = opts.base;
     const token = (process.env.LUMIBAKE_BAKE_TOKEN || "").trim();
@@ -230,6 +288,17 @@ async function bakeVisualMp4Remote(opts: {
     // confusing EPIPE halfway through a multi-hundred-megabyte upload.
     headers["Content-Length"] = String(form.getLengthSync());
     if (token) headers.Authorization = `Bearer ${token}`;
+    // Names this render so a shared baker never answers with another's frames.
+    const bakeId = randomUUID();
+    headers["X-Bake-Id"] = bakeId;
+    const readFrame = async () => {
+        const reply = await nodeFetch(`${base}/preview.jpg`, {
+            headers: { "X-Bake-Id": bakeId, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            timeout: 4000,
+        });
+        return reply.ok ? reply.buffer() : null;
+    };
+    await whileWatching(readFrame, opts.onFrame, opts.previewEveryMs ?? PREVIEW_EVERY_MS, async () => {
     const response = await nodeFetch(`${base}/bake`, {
         method: "POST",
         headers,
@@ -248,12 +317,15 @@ async function bakeVisualMp4Remote(opts: {
     await pipeline(response.body, createWriteStream(opts.outputPath));
     const written = await stat(opts.outputPath);
     if (written.size < 32) throw new Error("Visualization baker returned an empty MP4");
+    });
 }
 
 export async function bakeVisualMp4(opts: {
     audioPath: string;
     playlistPath: string;
     outputPath: string;
+    onFrame?: FrameListener;
+    previewEveryMs?: number;
 }): Promise<void> {
     if ((process.env.LUMIBAKE_BIN || "").trim()) {
         await bakeVisualMp4Local(opts);
