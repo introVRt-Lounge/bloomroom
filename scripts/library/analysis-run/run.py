@@ -46,6 +46,8 @@ ACCEPTED = tuple(
     for key in ("madmom-cnnkey", "librosa")
 )
 FETCHERS = 2
+# Tries before a track that will not fit on the card is set aside.
+OOM_TRIES = 20
 # How old the go-ahead from thermal-gate.sh may be.
 GATE_FRESH_SEC = 90
 OUTAGE_AFTER = 40
@@ -222,6 +224,15 @@ def claim(path: Path) -> bool:
         return False
 
 
+def out_of_memory(data, item):
+    """Count one more failure to fit, across workers and restarts."""
+    tries = data / "oom" / item
+    tries.parent.mkdir(exist_ok=True)
+    with open(tries, "a") as handle:
+        handle.write(".")
+    return tries.stat().st_size
+
+
 def grids(args):
     """Clear `claims/` before starting workers: a killed worker leaves its claim."""
     data = Path(args.data)
@@ -256,6 +267,9 @@ def grids(args):
                     (claims / item).unlink()
                     if "out of memory" not in str(exc):
                         sys.exit(1)
+                    # A crowded card passes; hours of audio may never fit.
+                    if out_of_memory(data, item) >= OOM_TRIES:
+                        write_atomic(error, f"out of memory {OOM_TRIES} times: needs a card to itself")
                     time.sleep(30)
             if "torch" in sys.modules:  # hand cached GPU memory back to the other jobs
                 sys.modules["torch"].cuda.empty_cache()
