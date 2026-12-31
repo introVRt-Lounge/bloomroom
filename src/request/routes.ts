@@ -123,12 +123,13 @@ export function mountMovieRequestRoutes(
             });
 
             try {
-                await postMovieRequestQueued({
+                const messageId = await postMovieRequestQueued({
                     webhookUrl: opts.webhookUrl,
                     discordUserId: identity.discordUserId,
                     title: result.title,
                     year: result.year,
                 });
+                opts.store.addMessage(record.id, messageId);
             } catch (notifyErr) {
                 console.error("movie request queued notify failed:", notifyErr);
             }

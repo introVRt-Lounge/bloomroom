@@ -97,6 +97,16 @@ export class AlbumRequestStore {
             .reverse();
     }
 
+    all(): AlbumRequestRecord[] {
+        return this.read().requests;
+    }
+
+    remove(id: string): void {
+        const store = this.read();
+        store.requests = store.requests.filter((r) => r.id !== id);
+        this.write(store);
+    }
+
     getById(id: string): AlbumRequestRecord | undefined {
         return this.read().requests.find((r) => r.id === id);
     }

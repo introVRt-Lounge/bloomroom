@@ -16,6 +16,8 @@ export interface MovieRequestRecord {
     /** When Discord ready ping was sent; toast can still fire while status is available. */
     discordReadyPostedAt: string | null;
     notifiedAt: string | null;
+    /** Channel messages that mention the requester. */
+    messageIds?: string[];
 }
 
 export interface MovieRequestPublicRow {
@@ -79,6 +81,16 @@ export class MovieRequestStore {
         );
     }
 
+    all(): MovieRequestRecord[] {
+        return this.read().requests;
+    }
+
+    remove(id: string): void {
+        const store = this.read();
+        store.requests = store.requests.filter((r) => r.id !== id);
+        this.write(store);
+    }
+
     getById(id: string): MovieRequestRecord | undefined {
         return this.read().requests.find((r) => r.id === id);
     }
@@ -113,6 +125,15 @@ export class MovieRequestStore {
         }
         this.write(store);
         return record;
+    }
+
+    addMessage(id: string, messageId: string | null | void): void {
+        if (!messageId) return;
+        const store = this.read();
+        const row = store.requests.find((r) => r.id === id);
+        if (!row) return;
+        row.messageIds = [...(row.messageIds ?? []), messageId];
+        this.write(store);
     }
 
     markAvailable(id: string): MovieRequestRecord | null {

@@ -136,6 +136,35 @@ export default class WatchTogetherManager {
         }
     }
 
+    /**
+     * Delete records that `drop` picks. A session still running is revoked first,
+     * so viewers are released; an ended one has its clean-up run again, harmlessly.
+     */
+    static purge(drop: (session: WatchSession) => boolean, nowMs: number = Date.now()): number {
+        let removed = 0;
+        for (const session of [...WatchTogetherManager.sessions.values()]) {
+            if (!drop(session)) continue;
+            if (!session.revokedAt && !WatchTogetherManager.isExpired(session, nowMs)) {
+                WatchTogetherManager.revoke(session.id, nowMs);
+            } else {
+                WatchTogetherManager.emitEnded(session.id, session.revokedAt ? "revoked" : "expired");
+            }
+            WatchTogetherManager.sessions.delete(session.id);
+            WatchTogetherManager.participantCounts.delete(session.id);
+            removed += 1;
+        }
+        if (removed) WatchTogetherManager.persist();
+        return removed;
+    }
+
+    /** When the session stopped, or will stop. */
+    static endedAtMs(session: WatchSession): number {
+        const revoked = Date.parse(session.revokedAt ?? "");
+        if (Number.isFinite(revoked)) return revoked;
+        const created = Date.parse(session.createdAt);
+        return Number.isFinite(created) ? created + session.ttlMs : 0;
+    }
+
     static createSession(input: CreateWatchSessionInput): {
         session: WatchSession;
         hostSecret: string;
