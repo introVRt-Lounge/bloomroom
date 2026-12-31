@@ -28,6 +28,10 @@ Limits: 30 tracks, 10 per person; 20 searches in 10 seconds and 6 previews a
 minute per person; 3 previews at once; one join rendering per room; one recording
 at a time, 5 minutes apart.
 
+A track whose file has gone from the media server is marked not available: it
+cannot be previewed or added, and a mix holding one cannot be recorded until it
+is removed.
+
 ## Visuals
 
 MilkDrop visuals play over a tape, drawn on each listener's own device by

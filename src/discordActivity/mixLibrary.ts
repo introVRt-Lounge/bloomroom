@@ -11,6 +11,7 @@ import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
 import { auditionedJoin, plannedSet, type CartTracks } from "../audio/cartPlan";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { redact } from "../audio/joinFailure";
+import { fileMissing } from "../audio/trackFile";
 import { cartBakeKey } from "../audio/listenCart";
 import { findTapeByKey } from "../audio/listenLedger";
 import type { MixTimeline } from "../audio/mixTimeline";
@@ -52,6 +53,8 @@ export interface MixLibrary {
     /** Null unless the id is a track in the music index. */
     track(itemId: string): MixTrack | null;
     plan(trackIds: string[]): Promise<MixPlanView>;
+    /** True when the media server no longer has the track's file. */
+    missing(itemId: string): Promise<boolean>;
     /** The WAV of join `index` of these tracks' plan. */
     join(trackIds: string[], index: number): Promise<string | null>;
     /** An MP3 of the track from a little way in; the caller cuts it to length. */
@@ -109,6 +112,7 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
             const row = songTracks([itemId]).get(itemId);
             return row ? asTrack(row, trackFacts()) : null;
         },
+        missing: (itemId) => fileMissing(client.buildStaticAudioUrl(itemId)),
         async plan(trackIds) {
             const set = await plannedSet(mixOptions(trackIds), tracksByIds);
             if (!set) return { totalMs: 0, joins: [] };

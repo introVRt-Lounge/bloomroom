@@ -27,6 +27,8 @@ function fakeLibrary(dir) {
             joins: ids.slice(1).map((toId, i) => ({ fromId: ids[i], toId, label: "Blend", weak: false })),
         }),
         join: async () => path.join(dir, "join.wav"),
+        gone: new Set(),
+        missing: async (id) => library.gone.has(id),
         preview: async () =>
             new ReadableStream({
                 start(controller) {
@@ -213,4 +215,29 @@ test("search, previews and joins need a session and are limited", async (t) => {
     assert.equal((await fetch(`${base}/media/${ash.session}/join/0?rev=1`)).status, 409);
     assert.equal(await (await fetch(`${base}/media/${ash.session}/join/0?rev=2`)).text(), "wav");
     assert.equal((await fetch(`${base}/media/${ash.session}/join/1?rev=2`)).status, 409);
+});
+
+test("a track whose file has gone says so, cannot be added again, and blocks recording", async (t) => {
+    const { base, join, library } = await start(t);
+    const host = await join("host");
+    library.preview = async () => null;
+    assert.equal((await fetch(`${base}/media/${host.session}/preview/two`)).status, 502, "a passing fault");
+    library.gone.add("one");
+    assert.equal((await fetch(`${base}/media/${host.session}/preview/one`)).status, 404);
+    await until(() => host.mix.missing.includes("one") && host.notices.length === 1);
+    assert.match(host.notices[0], /one is not available: its file is missing/);
+    host.send({ type: "add", itemId: "one" });
+    await until(() => host.notices.length === 2);
+    assert.equal(host.mix.tracks.length, 0);
+
+    // It goes after it was added: recording looks again and refuses.
+    host.send({ type: "add", itemId: "two" });
+    host.send({ type: "add", itemId: "three" });
+    await until(() => host.mix.tracks.length === 2);
+    library.gone.add("three");
+    host.send({ type: "record" });
+    await until(() => host.notices.length === 3);
+    assert.match(host.notices[2], /three is not available.*Remove it to record/);
+    assert.equal(library.recordings.length, 0);
+    await until(() => host.mix.missing.includes("three"));
 });

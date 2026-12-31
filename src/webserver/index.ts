@@ -2,6 +2,7 @@
 
 import { startRetention } from "../request/retention";
 import { joinFailureReason, redact } from "../audio/joinFailure";
+import { FILE_MISSING, fileMissing } from "../audio/trackFile";
 import express from "express";
 import http from "http";
 import ProxyManager from "../jellyfin/proxy/proxyManager";
@@ -480,6 +481,15 @@ app.get("/tracks/:trackId/preview", requireJellyfin, async (req, res) => {
     }
 });
 
+/** Asked after a preview fails: an audio element keeps its reason to itself. */
+app.get("/tracks/:trackId/file", requireJellyfin, async (req, res) => {
+    if (await fileMissing(client.buildStaticAudioUrl(req.params.trackId))) {
+        res.status(404).json({ error: `It is not available: ${FILE_MISSING}.` });
+        return;
+    }
+    res.json({});
+});
+
 // Track search feeds the mix cart: pick single tracks, not whole albums.
 app.get("/music/:libraryId/tracks", requireJellyfin, async (req, res) => {
     try {
@@ -949,11 +959,23 @@ app.post("/listen/cart/better-spot", requireJellyfin, async (req, res) => {
 const auditionedJoin = (body: Record<string, unknown>) =>
     planJoin(body, cartTracks, (itemId) => client.buildStaticAudioUrl(itemId));
 
-function sendJoinFailure(res: express.Response, error: unknown) {
+/** Name the track whose file is gone, if that is why a join could not be mixed. */
+async function missingTrackReason(ids: unknown): Promise<string | null> {
+    if (!Array.isArray(ids)) return null;
+    const wanted = ids.filter((id): id is string => typeof id === "string").slice(0, 100);
+    const found = await Promise.all(wanted.map((id) => fileMissing(client.buildStaticAudioUrl(id))));
+    const id = wanted.find((_, i) => found[i]);
+    if (!id) return null;
+    const [track] = await client.getAudioTracksByIds([id]).catch(() => []);
+    return `${track?.name ?? "One of these tracks"} is not available: ${FILE_MISSING}. Remove it from your mix.`;
+}
+
+async function sendJoinFailure(res: express.Response, error: unknown) {
     // ffmpeg quotes its input, and that URL carries the media server's key.
     const detail = redact(String(error instanceof Error ? error.message : error));
     console.error("Join audition failed:", detail);
-    res.status(500).json({ error: joinFailureReason(error) });
+    const missing = await missingTrackReason(res.req.body?.trackIds).catch(() => null);
+    res.status(500).json({ error: missing ?? joinFailureReason(error) });
 }
 
 /** One join of that plan, mixed: `join` 0 leads into the second track. */
