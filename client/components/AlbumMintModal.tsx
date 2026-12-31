@@ -364,7 +364,7 @@ function AlbumMintModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="lg">
       <ModalContent>
-        <ModalHeader>{heading || 'Make one stream'}</ModalHeader>
+        <ModalHeader>{heading || 'Make link'}</ModalHeader>
         <ModalBody>
           <p className="text-gray-300">
             {albumName} · {skipped.length ? `${inMix} of ${mixTracks.length}` : mixTracks.length || trackCount}{' '}
@@ -579,7 +579,7 @@ function AlbumMintModal({
             Close
           </Button>
           <Button color="primary" isLoading={loading} onPress={handleBake}>
-            {generatedUrl ? 'Bake again' : 'Make one stream'}
+            {generatedUrl ? 'Make link again' : 'Make link'}
           </Button>
         </ModalFooter>
       </ModalContent>

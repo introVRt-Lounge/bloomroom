@@ -7,12 +7,12 @@
 const SPA_PATH =
     /^\/(library|tvshow|season|item|listen|album)\/[^/]+\/?$/;
 /** Deeper client routes, listed explicitly so API paths never fall in here. */
-const SPA_SUBPATH = /^\/listen\/[^/]+\/mix\/?$/;
+const SPA_SUBPATH = /^\/listen\/[^/]+\/(mix|tapes)\/?$/;
 
 export function isSpaClientPath(pathname: string): boolean {
     if (!pathname) return false;
     // Strip query/hash if a full URL sneaks in
     const path = pathname.split("?")[0].split("#")[0];
-    if (path === "/listen" || path === "/listen/") return true;
+    if (/^\/(listen|requests)\/?$/.test(path)) return true;
     return SPA_PATH.test(path) || SPA_SUBPATH.test(path);
 }

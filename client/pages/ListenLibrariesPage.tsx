@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Card, CardBody, CardHeader, Button } from '@heroui/react';
-import { useNavigate } from 'react-router-dom';
-import DiscordChatEmbed from '../components/DiscordChatEmbed';
-import HomeModeNav from '../components/HomeModeNav';
-import { useSiteConfig } from '../SiteConfigContext';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import MixCartPanel from '../components/MixCartPanel';
 import { isListenLibrary } from '../../src/jellyfin/libraryModes';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
@@ -16,7 +13,7 @@ interface Library {
 }
 
 function ListenLibrariesPage() {
-  const site = useSiteConfig();
+  const { search } = useLocation();
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,13 +36,8 @@ function ListenLibrariesPage() {
   }, []);
 
   const brandHeader = (
-    <header className="mb-8 sm:mb-10">
-      <h1 className="lounge-title text-2xl sm:text-4xl font-bold mb-2">
-        {site.tagline}
-      </h1>
-      <p className="lounge-sub text-gray-400">
-        Pick a music library, bake an album into one stream, paste it into VRChat.
-      </p>
+    <header className="mb-6">
+      <h1 className="text-2xl sm:text-3xl font-bold">Choose a music library</h1>
     </header>
   );
 
@@ -53,7 +45,6 @@ function ListenLibrariesPage() {
     return (
       <div className="p-4 sm:p-8 max-w-6xl mx-auto">
         {brandHeader}
-        <HomeModeNav mode="listen" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {[1, 2, 3].map((i) => (
             <Card key={i} className="bg-gray-800 animate-pulse">
@@ -74,14 +65,12 @@ function ListenLibrariesPage() {
     return (
       <div className="p-4 sm:p-8 max-w-6xl mx-auto">
         {brandHeader}
-        <HomeModeNav mode="listen" />
         <div className="text-red-400 text-center" role="alert">
           <p>{error}</p>
           <Button className="mt-4" color="primary" onPress={() => window.location.reload()}>
             Retry
           </Button>
         </div>
-        <DiscordChatEmbed />
       </div>
     );
   }
@@ -90,19 +79,27 @@ function ListenLibrariesPage() {
     return (
       <div className="p-4 sm:p-8 max-w-6xl mx-auto">
         {brandHeader}
-        <HomeModeNav mode="listen" />
         <div className="text-center py-12 text-gray-400">
           <p>No music libraries found on this Jellyfin account.</p>
         </div>
-        <DiscordChatEmbed />
       </div>
+    );
+  }
+
+  // One music library needs no choosing; a shared ?cart= link rides along.
+  if (libraries.length === 1) {
+    return (
+      <Navigate
+        to={{ pathname: `/listen/${libraries[0].itemId}`, search }}
+        state={{ libraryName: libraries[0].name }}
+        replace
+      />
     );
   }
 
   return (
     <div className="p-4 sm:p-8 max-w-6xl mx-auto">
       {brandHeader}
-      <HomeModeNav mode="listen" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {libraries.map((library) => (
           <Card
@@ -140,7 +137,6 @@ function ListenLibrariesPage() {
           </Card>
         ))}
       </div>
-      <DiscordChatEmbed />
       <MixCartPanel />
     </div>
   );

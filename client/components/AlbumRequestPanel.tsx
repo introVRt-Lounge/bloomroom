@@ -19,6 +19,8 @@ interface LookupHit {
 interface AlbumRequestPanelProps {
   seedQuery?: string;
   emphasize?: boolean;
+  /** Replaces the after-search wording where nothing was searched. */
+  intro?: string;
 }
 
 type Phase = 'idle' | 'looking' | 'pick' | 'confirmToast' | 'submitting' | 'done' | 'error';
@@ -37,7 +39,7 @@ function rememberToastWatch(opts: {
   }
 }
 
-function AlbumRequestPanel({ seedQuery = '', emphasize = false }: AlbumRequestPanelProps) {
+function AlbumRequestPanel({ seedQuery = '', emphasize = false, intro }: AlbumRequestPanelProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [titleQuery, setTitleQuery] = useState(seedQuery);
   const [hits, setHits] = useState<LookupHit[]>([]);
@@ -138,9 +140,9 @@ function AlbumRequestPanel({ seedQuery = '', emphasize = false }: AlbumRequestPa
       {phase === 'idle' && (
         <div className="space-y-3">
           <p className="text-sm text-gray-500">
-            {emphasize
+            {intro ?? (emphasize
               ? 'Still missing? You can request the album.'
-              : 'Not what you needed? You can request a different album.'}
+              : 'Not what you needed? You can request a different album.')}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
             <Input

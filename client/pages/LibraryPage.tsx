@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Input, Card, CardBody, Button } from '@heroui/react';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import SubtitleModal from '../components/SubtitleModal';
@@ -26,11 +26,16 @@ const PAGE_SIZE = 50;
 /** Top-level Movies (~4.5k) / Shows (~330) fit one request; search filters locally. */
 const CATALOG_LIMIT = 10000;
 
-function LibraryPage() {
-  const { libraryId } = useParams();
+function LibraryPage({
+  libraryId,
+  libraryName,
+  libraryType: typeHint,
+}: {
+  libraryId: string;
+  libraryName?: string;
+  libraryType?: string;
+}) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const navState = (location.state || {}) as { libraryType?: string; libraryName?: string };
 
   const [catalog, setCatalog] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,7 +83,7 @@ function LibraryPage() {
         const data = await fetchJsonWithRetry<LibraryItem[]>(`/libraries/${libraryId}/items?${params}`);
         if (cancelled) return;
         setCatalog(data);
-        setLibraryType(resolveLibraryType(data, navState.libraryType));
+        setLibraryType(resolveLibraryType(data, typeHint));
       } catch (err) {
         console.error('Error fetching library items:', err);
         if (!cancelled) {
@@ -93,7 +98,7 @@ function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [libraryId, navState.libraryType]);
+  }, [libraryId, typeHint]);
 
   useEffect(() => {
     // New query → show first page of matches immediately (local filter).
@@ -152,13 +157,13 @@ function LibraryPage() {
   };
 
   const title =
-    navState.libraryName ||
+    libraryName ||
     (libraryType === 'Movies' ? 'Movies' : libraryType === 'TvShows' ? 'TV Shows' : 'Library');
 
   if (loading) {
     return (
       <div className="p-4 sm:p-8 max-w-7xl mx-auto">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
+        <h1 className="sr-only">{title}</h1>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
           {Array.from({ length: 20 }, (_, i) => (
             <Card key={i} className="bg-gray-800 animate-pulse">
@@ -175,7 +180,7 @@ function LibraryPage() {
   if (error && catalog.length === 0) {
     return (
       <div className="p-4 sm:p-8 max-w-7xl mx-auto">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
+        <h1 className="sr-only">{title}</h1>
         <div className="text-red-400 text-center" role="alert">
           <p>{error}</p>
           <Button className="mt-4" color="primary" onPress={() => window.location.reload()}>
@@ -189,10 +194,7 @@ function LibraryPage() {
   return (
     <div className="p-4 sm:p-8 max-w-7xl mx-auto">
       <div className="mb-6 sm:mb-8">
-        <Button variant="ghost" className="mb-4" onPress={() => navigate('/')}>
-          ← Libraries
-        </Button>
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4">{title}</h1>
+        <h1 className="sr-only">{title}</h1>
 
         <div className="max-w-md mb-2">
           <Input

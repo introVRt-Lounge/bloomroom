@@ -10,6 +10,7 @@ import { ProxyOptions, SubtitleMethod } from "../jellyfin/proxy/proxy";
 import { imageCacheControl, imageEtag, isAllowedImageType, sanitizeImageQuery } from "../jellyfin/imageUrl";
 import { buildUiConfigForRequest } from "./uiConfig";
 import { resolveSiteProfileFromHeaders, type SiteProfile } from "./siteProfile";
+import { isHiddenItem, mountSiteGates, requireSiteFeature, visibleLibraries } from "./siteGate";
 import { renderBrandHtml } from "./brandHtml";
 import { BRAND } from "../brand";
 import { initAlbumRequests, initMovieRequests } from "../request";
@@ -256,30 +257,20 @@ app.get("/busy", (req, res) => {
     res.status(reason ? 503 : 200).json({ busy: Boolean(reason), reason });
 });
 
-function requireSiteFeature(
-    feature: keyof import("./siteProfile").SiteFeatures,
-): express.RequestHandler {
-    return (req, res, next) => {
-        const site = resolveSiteProfileFromHeaders(req.headers);
-        if (!site.features[feature]) {
-            res.status(404).json({ error: "Not available on this host" });
-            return;
-        }
-        next();
-    };
-}
-
 // Public UI config (brand, features, Discord IDs). No secrets — safe for the browser.
 app.get("/config", (req, res) => {
     res.json(buildUiConfigForRequest(req));
 });
+
+// Before any route: a host without a feature does not answer its APIs either.
+mountSiteGates(app);
 
 const movieRequestRuntime = initMovieRequests(app);
 const albumRequestRuntime = initAlbumRequests(app);
 mountYoutubeRoutes(app);
 
 // Legacy endpoint - keep for backward compatibility
-app.get("/i", requireJellyfin, async (req, res) => {
+app.get("/i", requireSiteFeature("vrchatMint"), requireJellyfin, async (req, res) => {
     const items = await client.getPlayableMedia();
     res.json(items);
 });
@@ -288,7 +279,7 @@ app.get("/i", requireJellyfin, async (req, res) => {
 app.get("/libraries", requireJellyfin, async (req, res) => {
     try {
         const libraries = await client.getLibraries();
-        res.json(libraries);
+        res.json(visibleLibraries(resolveSiteProfileFromHeaders(req.headers), libraries));
     } catch (error) {
         logJellyfinError("Error fetching libraries:", error);
         res.status(500).json({ error: "Failed to fetch libraries" });
@@ -299,6 +290,13 @@ app.get("/libraries/:libraryId/items", requireJellyfin, async (req, res) => {
     try {
         const { libraryId } = req.params;
         const { search, limit = "50", offset = "0" } = req.query;
+        const site = resolveSiteProfileFromHeaders(req.headers);
+        if (!site.features.listen) {
+            const shown = visibleLibraries(site, await client.getLibraries());
+            if (!shown.some((library) => library.itemId === libraryId)) {
+                return void res.status(404).json({ error: "Not available on this host" });
+            }
+        }
         const items = await client.getLibraryItems(
             libraryId,
             search as string,
@@ -1258,7 +1256,7 @@ app.get("/items/:itemId/details", requireJellyfin, async (req, res) => {
     try {
         const { itemId } = req.params;
         const details = await client.getItemDetails(itemId);
-        if (!details) {
+        if (!details || isHiddenItem(resolveSiteProfileFromHeaders(req.headers), details.type)) {
             return res.status(404).json({ error: "Item not found" });
         }
         res.json(details);
@@ -1567,6 +1565,8 @@ app.get("/listen", requireSiteFeature("listen"), sendSpaShell);
 app.get("/listen/:libraryId", requireSiteFeature("listen"), sendSpaShell);
 app.get("/listen/:libraryId/mix", requireSiteFeature("listen"), sendSpaShell);
 app.get("/album/:albumId", requireSiteFeature("listen"), sendSpaShell);
+app.get("/listen/:libraryId/tapes", requireSiteFeature("listen"), sendSpaShell);
+app.get("/requests", requireSiteFeature("mediaRequests"), sendSpaShell);
 app.get("/w/:sessionId", (req, res) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     sendSpaShell(req, res);

@@ -13,10 +13,10 @@ test("Clear empties the cart and keeps the page", async ({ page }) => {
     }, SAMPLE_TRACKS);
 
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & record/ }).click();
+    await page.getByRole("button", { name: /Review & make link/ }).click();
     await page.getByRole("button", { name: "Clear", exact: true }).click();
 
-    await expect(page.getByRole("button", { name: /Review & record/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Review & make link/ })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Albums" })).toBeVisible();
     expect(errors).toEqual([]);
 });

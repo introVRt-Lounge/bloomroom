@@ -92,17 +92,17 @@ function ItemPage() {
   return (
     <div className="p-4 sm:p-8 max-w-3xl mx-auto">
       <Button variant="ghost" className="mb-4" onPress={() => navigate('/')}>
-        ← Libraries
+        ← Watch
       </Button>
       <h1 className="text-2xl sm:text-3xl font-bold mb-2">
-        {site.features.vrchatMint ? 'Share for VRChat' : site.playTogetherLabel}
+        {site.features.vrchatMint ? 'Share' : site.playTogetherLabel}
       </h1>
       <p className="text-gray-400 mb-8">
         {loading
           ? 'Loading item…'
           : mintItem
             ? site.features.vrchatMint
-              ? `Mint a stream URL for “${mintItem.name}”.`
+              ? `Make a link for “${mintItem.name}”.`
               : `Start a synced room for “${mintItem.name}”.`
             : 'Deep link from Jellyfin.'}
       </p>
@@ -111,7 +111,7 @@ function ItemPage() {
         <div className="text-red-400 mb-6" role="alert">
           <p>{error}</p>
           <Button className="mt-4" color="primary" onPress={() => navigate('/')}>
-            Back to libraries
+            Back to Watch
           </Button>
         </div>
       )}

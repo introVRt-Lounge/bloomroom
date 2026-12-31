@@ -748,7 +748,7 @@ function SubtitleModal({
                         isLoading={loading}
                         onPress={() => void mintVrchatLink()}
                       >
-                        {useFanout ? 'Bake VRChat group link' : 'Mint VRChat link'}
+                        {useFanout ? 'Make VRChat group link' : 'Make VRChat link'}
                       </Button>
                       {fanoutProgress && (
                         <p className="text-xs text-blue-300" role="status">

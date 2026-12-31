@@ -88,7 +88,7 @@ function MixCartPastePanel({ libraryId }: { libraryId?: string }) {
 
   if (!open) {
     return (
-      <Button className="mt-4" variant="bordered" onPress={() => setOpen(true)}>
+      <Button variant="bordered" onPress={() => setOpen(true)}>
         Paste or import a tracklist
       </Button>
     );

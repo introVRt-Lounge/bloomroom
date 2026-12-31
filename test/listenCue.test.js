@@ -168,7 +168,7 @@ describe("review as proof", () => {
 
     it("replaces the floating dock with a summary bar that holds no rows", () => {
         assert.match(panel, /fixed bottom-0 inset-x-0/);
-        assert.match(panel, /Review &amp; record/);
+        assert.match(panel, /Review &amp; make link/);
         // Rows render inside the modal, never in the bar itself.
         const bar = panel.slice(panel.indexOf("<aside"), panel.indexOf("</aside>"));
         assert.doesNotMatch(bar, /cart\.tracks\.map/);

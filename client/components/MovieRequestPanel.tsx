@@ -20,6 +20,8 @@ interface MovieRequestPanelProps {
   seedQuery?: string;
   /** Emphasize when library search returned nothing useful. */
   emphasize?: boolean;
+  /** Replaces the after-search wording where nothing was searched. */
+  intro?: string;
 }
 
 type Phase = 'idle' | 'looking' | 'pick' | 'confirmToast' | 'submitting' | 'done' | 'error';
@@ -40,7 +42,7 @@ function rememberToastWatch(opts: {
   }
 }
 
-function MovieRequestPanel({ seedQuery = '', emphasize = false }: MovieRequestPanelProps) {
+function MovieRequestPanel({ seedQuery = '', emphasize = false, intro }: MovieRequestPanelProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [titleQuery, setTitleQuery] = useState(seedQuery);
   const [hits, setHits] = useState<LookupHit[]>([]);
@@ -141,9 +143,9 @@ function MovieRequestPanel({ seedQuery = '', emphasize = false }: MovieRequestPa
       {phase === 'idle' && (
         <div className="space-y-3">
           <p className="text-sm text-gray-500">
-            {emphasize
+            {intro ?? (emphasize
               ? 'Still missing? You can request it.'
-              : 'Not what you needed? You can request a different title.'}
+              : 'Not what you needed? You can request a different title.')}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
             <Input
