@@ -27,6 +27,30 @@ const TAPES = [
     tape("bad", { status: "failed", error: "the baker fell over", proxyId: null, expiresAt: null }),
 ];
 
+/** The first cassette as the browser drew it, converted back to millimetres. */
+function measure(page: Page) {
+    return page.locator(".cassette").first().evaluate((cassette) => {
+        const all = (part: string) => [...cassette.querySelectorAll(`[data-part="${part}"]`)].map((el) => el.getBoundingClientRect());
+        const [shell] = all("shell");
+        const box = cassette.getBoundingClientRect();
+        const mm = 100.4 / box.width;
+        const middle = (r: DOMRect) => r.x + r.width / 2;
+        const [left, right] = all("hub").map(middle);
+        const [c1, c2] = all("capstan").map(middle);
+        const [label] = all("label");
+        const [win] = all("window");
+        return {
+            px: `${box.width.toFixed(1)} x ${box.height.toFixed(1)}`,
+            ratio: box.width / box.height,
+            shell: [shell.width * mm, shell.height * mm],
+            hubSpacing: (right - left) * mm,
+            capstanSpacing: (c2 - c1) * mm,
+            label: [label.width * mm, label.height * mm],
+            window: [win.width * mm, win.height * mm],
+        };
+    });
+}
+
 async function open(page: Page, tapes = TAPES, showDead = true) {
     await installStubs(page);
     if (showDead) await page.addInitScript(() => window.localStorage.setItem("listen.showDeadTapes.v1", "yes"));
@@ -92,6 +116,10 @@ for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone
             all.map((el) => `${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`),
         );
         expect([...new Set(sizes)]).toHaveLength(1);
+        // True to a compact cassette at every width: 100.4 x 63.8, hubs 42.5 apart.
+        const shape = await measure(page);
+        expect(shape.ratio).toBeCloseTo(100.4 / 63.8, 2);
+        expect(shape.hubSpacing).toBeCloseTo(42.5, 0);
         // Nothing on a label is clipped out of the meta line.
         expect(await shelf.locator(".cassette-meta").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
         await shelf.locator("li", { hasText: "Link off" }).first().getByRole("button", { name: "Show full name" }).press("Enter");
@@ -112,3 +140,30 @@ for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone
         await page.screenshot({ path: `test-results/shots/${device}-dead-shown-full.png`, fullPage: true });
     });
 }
+
+test("prints the measured proportions", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await open(page, [TAPES[0]]);
+    await expect.poll(() => page.evaluate(() => document.fonts.check("700 24px Caveat", "afterparty"))).toBe(true);
+    await page.locator("li:has(> .cassette)").evaluate((li) => (li.style.maxWidth = "700px"));
+    await page.locator("ul:has(.cassette)").evaluate((ul) => (ul.style.gridTemplateColumns = "700px"));
+    await page.waitForTimeout(500);
+    const m = await measure(page);
+    const n = (v: number) => v.toFixed(1);
+    const rows = [
+        `drawn at ${m.px} px`,
+        `shell width : height = ${m.ratio.toFixed(3)} : 1 (real 100.4 x 63.8 = 1.574)`,
+        `hub centres ${n(m.hubSpacing)} mm apart (quoted 42.5)`,
+        `capstan holes ${n(m.capstanSpacing)} mm apart (drawing 48.3)`,
+        `label ${n(m.label[0])} x ${n(m.label[1])} mm (drawing 90.6 x 41.5)`,
+        `window ${n(m.window[0])} x ${n(m.window[1])} mm (drawing 71.4 x 14.9)`,
+    ];
+    await page.locator(".cassette").evaluate((el, text) => {
+        const note = document.createElement("pre");
+        note.textContent = text;
+        note.style.cssText = "position:fixed;left:24px;top:620px;z-index:99;margin:0;padding:12px;background:#fff;color:#000;font:16px/1.6 monospace";
+        document.body.append(note);
+        el.scrollIntoView({ block: "start" });
+    }, rows.join("\n"));
+    await page.screenshot({ path: "test-results/shots/measured.png" });
+});
