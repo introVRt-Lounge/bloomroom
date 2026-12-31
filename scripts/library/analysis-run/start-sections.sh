@@ -4,12 +4,12 @@
 # GPUs are numbered as nvidia-smi lists them.
 set -euo pipefail
 cd "$(dirname "$0")"
-pkill -f '[s]ections.py' || true
-pkill -f '[e]xtras.py' || true
+pkill -KILL -f '[s]ections.py' || true
+pkill -KILL -f '[e]xtras.py' || true
 mkdir -p /data/logs
 sleep 2
 export CUDA_DEVICE_ORDER=PCI_BUS_ID HF_HOME=/data/hf
-IFS=, read -ra gpus <<<"$1"
+IFS=, read -ra gpus <<<"$1" # empty: no GPU, CPU extras only
 for i in "${!gpus[@]}"; do
     CUDA_VISIBLE_DEVICES=${gpus[$i]} nohup /data/venv-songformer/bin/python sections.py manifest.jsonl \
         --data /data --shard "$i/${#gpus[@]}" >>"/data/logs/songformer-${gpus[$i]}.log" 2>&1 &

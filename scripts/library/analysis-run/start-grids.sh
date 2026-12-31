@@ -3,7 +3,7 @@
 # usage: start-grids.sh <workers on GPU 0> [<workers on GPU 1> ...]
 set -euo pipefail
 cd "$(dirname "$0")"
-pkill -f '[r]un.py grids' || true
+pkill -KILL -f '[r]un.py grids' || true
 sleep 2
 rm -rf /data/claims
 mkdir -p /data/claims /data/logs

@@ -212,6 +212,17 @@ def grids(args):
             time.sleep(30)
 
 
+def pending(args):
+    """How many tracks still wait for a beat grid."""
+    data = Path(args.data)
+    print(sum(
+        1 for r in read_manifest(args.manifest)
+        if r["needsGrid"] and not (data / "grids" / f"{r['itemId']}.json").exists()
+        and not (data / "grids" / f"{r['itemId']}.err").exists()
+        and not (data / "fetch-errors" / r["itemId"]).exists()
+    ))
+
+
 def export(args):
     seen_path = Path(args.seen)
     seen = set(seen_path.read_text().split()) if seen_path.exists() else set()
@@ -238,11 +249,14 @@ def main():
         p.add_argument("--data", required=True)
         if name == "fetch":
             p.add_argument("--grids-only", action="store_true", help="only tracks that lack a grid")
+    p = commands.add_parser("pending")
+    p.add_argument("--manifest", required=True)
+    p.add_argument("--data", required=True)
     p = commands.add_parser("export")
     p.add_argument("--data", required=True)
     p.add_argument("--seen", required=True)
     args = parser.parse_args()
-    {"manifest": manifest, "fetch": fetch, "grids": grids, "export": export}[args.command](args)
+    {"manifest": manifest, "fetch": fetch, "grids": grids, "pending": pending, "export": export}[args.command](args)
 
 
 if __name__ == "__main__":
