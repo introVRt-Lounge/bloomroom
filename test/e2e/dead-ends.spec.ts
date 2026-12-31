@@ -58,9 +58,20 @@ test("a room that has gone offers the way back", async ({ page }) => {
     await expect(page).toHaveURL(/\/$/);
 });
 
-test("a host link opened elsewhere says what to do", async ({ page }) => {
+test("a host link opened elsewhere shows no player, and offers the ways out", async ({ page }) => {
     await installStubs(page);
+    await page.route("**/w/elsewhere/session", (route) =>
+        route.fulfill({ json: { id: "elsewhere", title: "Big Buck Bunny", participantCount: 2 } }),
+    );
     await page.goto("/w/elsewhere/host");
     await expect(page.getByRole("alert")).toContainText("Open the host link you got when you started the room.");
+    await expect(page.getByRole("link", { name: "Watch as a guest" })).toBeVisible();
+    await expect(page.getByText(/Loading|connecting|Starting|undefined/)).toHaveCount(0);
+    await expect(page.locator("video")).toHaveCount(0);
     await shot(page, "4-not-the-host");
+    await page.getByRole("link", { name: "Watch as a guest" }).click();
+    await expect(page).toHaveURL(/\/w\/elsewhere$/);
+    await expect(page.getByText("Guest (view only)")).toBeVisible();
+    await expect(page.getByText(/undefined/)).toHaveCount(0);
+    await expect(page.locator("video")).toHaveCount(1);
 });

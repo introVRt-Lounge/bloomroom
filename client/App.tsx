@@ -88,8 +88,8 @@ function App() {
               path="/album/:albumId"
               element={listenOn ? <AlbumPage /> : <Navigate to="/" replace />}
             />
-            <Route path="/w/:sessionId" element={<WatchTogetherPage />} />
-            <Route path="/w/:sessionId/host" element={<WatchTogetherPage />} />
+            <Route path="/w/:sessionId" element={<WatchTogetherPage key="guest" />} />
+            <Route path="/w/:sessionId/host" element={<WatchTogetherPage key="host" />} />
           </Routes>
         </div>
         </LibrariesProvider>
