@@ -357,12 +357,15 @@ const TAP_HIGH_HZ = 2500;
 /**
  * Copy one prepared track out as three mono channels - low, mid, high - split
  * where the bass swap splits, so it can be drawn from the render's own signal.
+ *
+ * The branch buffers into fixed frames first: without that, ffmpeg 6.0 can stall
+ * for good on a very short crossfade (the 15 ms cut) while the taps are written.
  */
 function tapSteps(i: number): string[] {
     const twice = (filter: string) => `${filter}:poles=2,${filter}:poles=2`;
     const low = `f=${BASS_CROSSOVER_HZ}`;
     return [
-        `[tap${i}]aresample=${TAP_RATE},aformat=channel_layouts=mono,asplit=3[tl${i}][tm${i}][th${i}]`,
+        `[tap${i}]asetnsamples=n=1024:p=0,aresample=${TAP_RATE},aformat=channel_layouts=mono,asplit=3[tl${i}][tm${i}][th${i}]`,
         `[tl${i}]${twice(`lowpass=${low}`)}[bl${i}]`,
         `[tm${i}]${twice(`highpass=${low}`)},${twice(`lowpass=f=${TAP_HIGH_HZ}`)}[bm${i}]`,
         `[th${i}]${twice(`highpass=f=${TAP_HIGH_HZ}`)}[bh${i}]`,

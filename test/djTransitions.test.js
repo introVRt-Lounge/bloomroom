@@ -137,4 +137,29 @@ describe("join techniques on tape (#377)", () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it("finishes a cut while the audition draws its waveforms", { skip: !usable }, () => {
+        const dir = mkdtempSync(path.join(tmpdir(), "transitions-"));
+        try {
+            const source = path.join(dir, "tone.mp3");
+            execFileSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=30", "-ac", "2", source]);
+            const mix = planDjMix({
+                tracks: [{ durationMs: 30_000 }, { durationMs: 30_000 }],
+                requestedOverlapMs: 6000,
+                overlapsMs: [15],
+                moves: [{ technique: "cut", why: "" }],
+            });
+            const args = buildCrossfadeAudioArgs({
+                trackPaths: [source, source],
+                plan: joinWindow(mix, 0),
+                outputPath: path.join(dir, "out.wav"),
+                bassSwap: true,
+                tapPaths: [path.join(dir, "a.pcm"), path.join(dir, "b.pcm")],
+            });
+            execFileSync(ffmpeg, args, { stdio: "ignore", timeout: 20_000 });
+            assert.ok(statSync(path.join(dir, "b.pcm")).size > 0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
