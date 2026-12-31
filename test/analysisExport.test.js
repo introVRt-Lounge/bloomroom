@@ -116,3 +116,23 @@ describe("toJams", () => {
         assert.strictEqual(keyNotations("unknown"), null);
     });
 });
+
+describe("toJams section maps", () => {
+    const { beats, bars } = track([128, 200]);
+    const grid = {
+        itemId: "abc", analyzerVersion: "v1", analyzedAt: "2026-12-30T00:00:00.000Z",
+        beats, barPositions: bars, beatsPerBar: 4, key: "A minor", durationSec: 95, medianBpm: 128,
+    };
+
+    it("adds the map under the model that wrote it", () => {
+        const map = { model: "songformer", version: "r1", sections: [{ start: 0, end: 12, label: "intro" }] };
+        const found = toJams(grid, "/m/a.mp3", map).annotations.find((a) => a.namespace === "segment_open");
+        assert.strictEqual(found.annotation_metadata.annotation_tools, "songformer");
+        assert.strictEqual(found.annotation_metadata.version, "r1");
+        assert.deepStrictEqual(found.data, [{ time: 0, duration: 12, value: "intro", confidence: null }]);
+    });
+
+    it("says nothing about sections without a map", () => {
+        assert.ok(!toJams(grid, "/m/a.mp3").annotations.some((a) => a.namespace === "segment_open"));
+    });
+});

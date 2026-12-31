@@ -9,6 +9,7 @@ import "dotenv/config";
 import { resolveJellyfinDeviceId } from "../jellyfin/deviceId";
 import { toJams } from "./analysisExport";
 import { listGridIds, readGrid, sourceStamp } from "./djGridStore";
+import { readSections } from "./djSections";
 
 /** Ids per request, short enough for the query string. */
 const PAGE = 100;
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
                 gone += 1;
                 continue;
             }
-            const record = toJams(grid, file.path);
+            const record = toJams(grid, file.path, readSections(itemId, sourceStamp(file)));
             if (!record) {
                 unreadable += 1;
                 continue;

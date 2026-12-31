@@ -11,6 +11,7 @@
 
 import { fitBeatGrid, GRID_TOLERANCE_MS, MAX_STRETCH } from "./djAnalyze";
 import type { StoredGrid } from "./djGridStore";
+import type { TrackSections } from "./djSections";
 
 /** Beats per marker, on average, below which the tracker is just being chased. */
 const MIN_BEATS_PER_MARKER = 32;
@@ -131,7 +132,7 @@ export function intervalTempo(beats: number[]): { bpm: number; agreement: number
 
 export type JamsTrack = {
     file_metadata: object;
-    annotations: Array<{ namespace: string }>;
+    annotations: Array<{ namespace: string; [field: string]: unknown }>;
     sandbox: object;
 };
 
@@ -144,7 +145,7 @@ export function keyNotations(key: string): { jams: string; tkey: string } | null
 }
 
 /** One track as a JAMS object, or null if it has neither a tempo nor a key. */
-export function toJams(grid: StoredGrid, filePath: string): JamsTrack | null {
+export function toJams(grid: StoredGrid, filePath: string, map: TrackSections | null = null): JamsTrack | null {
     const fitted = fitFileGrid(grid.beats, grid.barPositions);
     if (!(grid.durationSec > 0)) return null;
     const tempo = fitted ? { bpm: fitted.bpm, agreement: 1 } : intervalTempo(grid.beats);
@@ -188,6 +189,28 @@ export function toJams(grid: StoredGrid, filePath: string): JamsTrack | null {
                           })),
                           { serato_beatgrid: { markers: fitted.markers } },
                       ),
+                  ]
+                : []),
+            // The section map keeps the name of the model that wrote it.
+            ...(map
+                ? [
+                      {
+                          ...annotation(
+                              "segment_open",
+                              map.sections.map((s) => ({
+                                  time: s.start,
+                                  duration: s.end - s.start,
+                                  value: s.label,
+                                  confidence: null,
+                              })),
+                          ),
+                          annotation_metadata: {
+                              annotation_tools: map.model,
+                              version: map.version,
+                              data_source: "program",
+                          },
+                          sandbox: {},
+                      },
                   ]
                 : []),
         ],
