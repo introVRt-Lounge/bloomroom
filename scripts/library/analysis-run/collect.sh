@@ -27,7 +27,7 @@ while true; do
         mv "$pending" "$pending.imported"
     done
     rsync -a --exclude '*.part' --exclude '*.err' -e "ssh -i $key" \
-        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:run/manifest.jsonl" "$keep/" ||
+        "$vm:/data/grids" "$vm:/data/sections" "$vm:/data/embeddings" "$vm:/data/extras" "$vm:/data/vocals" "$vm:run/manifest.jsonl" "$keep/" ||
         echo "$(date -Is) copy to $keep failed" >>"$state/collect.log"
 
     read -r ok bad gone sections extras < <(remote 'cd /data; echo "$(ls grids | grep -c "json$") $(ls grids | grep -c "err$") $(ls fetch-errors | wc -l) $(ls sections/songformer 2>/dev/null | grep -c "jams$") $(ls extras 2>/dev/null | grep -c "json$")"') || {
@@ -39,7 +39,8 @@ while true; do
         detail="BPM/key: $ok done, $bad damaged or unreadable, $gone missing from disk; sections $sections"
     else
         done_=$sections
-        detail="sections $sections, keys/loudness $extras, $bad damaged, $gone missing from disk"
+        read -r scale vocals < <(remote 'cd /data; echo "$(ls sections/scale 2>/dev/null | grep -c "jams$") $(ls vocals/htdemucs 2>/dev/null | grep -c "npy$")"') || true
+        detail="SongFormer $sections, SCALE ${scale:-0}, vocals ${vocals:-0}, keys/loudness $extras, $gone missing from disk"
     fi
     hapi job update "$session" "$job" --done "$done_" --total "$total" --detail "$detail" >/dev/null || true
     echo "$(date -Is) phase=$phase done=$done_ ok=$ok bad=$bad gone=$gone sections=$sections extras=$extras" >>"$state/collect.log"
@@ -47,7 +48,7 @@ while true; do
         # Finished when the workers have nothing left and have exited.
         left=$(remote 'pgrep -fc "[r]un.py grids" || true')
         [ "$left" = 0 ] && [ "$done_" -ge $((total * 99 / 100)) ] && exit 0
-    elif ! remote 'pgrep -f "[s]ections.py|[e]xtras.py" >/dev/null'; then
+    elif ! remote 'pgrep -f "[s]ections.py|[e]xtras.py|[q]ueue.sh" >/dev/null'; then
         [ "$done_" -ge $((total * 98 / 100)) ]
         exit
     fi

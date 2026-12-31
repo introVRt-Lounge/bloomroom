@@ -38,6 +38,11 @@ def load_songformer_script():
     return module
 
 
+def fetching() -> bool:
+    """Whether audio is still arriving: waiting for it otherwise never ends."""
+    return subprocess.run(["pgrep", "-f", "[r]un.py fetch"], capture_output=True).returncode == 0
+
+
 def decode(path: Path) -> np.ndarray:
     """ffmpeg, not librosa: librosa stops early on damaged MP3s (#260)."""
     raw = subprocess.run(
@@ -131,7 +136,7 @@ def main():
                 return
             if waiting:
                 break
-        if not waiting and not worked:
+        if not worked and (not waiting or not fetching()):
             return
         if not worked:
             time.sleep(30)

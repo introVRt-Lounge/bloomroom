@@ -19,6 +19,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from sections import fetching
+
 
 def loudness(path):
     log = subprocess.run(
@@ -86,7 +88,7 @@ def main():
             worked = True
             if waiting:
                 break
-        if not waiting and not worked:
+        if not worked and (not waiting or not fetching()):
             return
         if not worked:
             time.sleep(30)

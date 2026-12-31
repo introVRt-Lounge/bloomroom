@@ -57,4 +57,5 @@ get("ASLP-lab/SongFormer", revision="a75880ed1b7375ac71860ec6c4fc9c899cf99515",
 get("OpenMuQ/MuQ-large-msd-iter", revision="0562a57814f6f8bbd9fdea0a25921a2fce1a841a")
 get("allenai/longformer-base-4096", local_dir="/data/scale/models/longformer-base-4096")
 EOF
+/data/venv-scale/bin/python "$HOME/run/patch-scale.py" /data/scale "$HOME/run/songformer-analyze.py"
 echo SECTIONS DONE

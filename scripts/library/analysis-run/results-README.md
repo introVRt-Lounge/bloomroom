@@ -12,6 +12,7 @@ The id changes if a file is moved or renamed.
 | `sections/scale/<id>.jams` | JAMS, namespace `segment_open` | SCALE v1.0.0, audio only |
 | `embeddings/muq-large-msd-iter-l10-1s/<id>.npy` | NumPy float16, seconds x 1024: MuQ hidden layer 10, 1 s means | OpenMuQ/MuQ-large-msd-iter |
 | `extras/<id>.json` | Essentia keys (`edma`, `bgate`), EBU R128 loudness, Chromaprint | Essentia, ffmpeg, fpcalc |
+| `vocals/htdemucs/<id>.npy` | NumPy float16, rows of (vocal RMS, mix RMS), 10 per second; electronic-leaning tracks | Demucs htdemucs |
 
 MuQ weights are CC BY-NC 4.0: sections and embeddings are for **non-commercial
 use only**.
