@@ -13,5 +13,7 @@ pkill -KILL -f '[r]un.py fetch' || true
 sleep 1
 rm -f /data/audio/*.part
 . ./jellyfin.env
-nohup bash -c 'python3 run.py fetch --manifest manifest.jsonl --data /data --grids-only &&
-    python3 run.py fetch --manifest manifest.jsonl --data /data' >fetch.log 2>&1 &
+# Gently: an unpaced run cooked a USB media disk until it dropped off the bus.
+# thermal-gate.sh must be running on the media host, or nothing is read.
+export FETCH="python3 run.py fetch --manifest manifest.jsonl --data /data --max-mbps ${DJ_FETCH_MBPS:-25} --gate /data/fetch.ok"
+nohup bash -c '$FETCH --grids-only && $FETCH' >fetch.log 2>&1 &
