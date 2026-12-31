@@ -409,3 +409,51 @@ export function fixMix(
         critique,
     };
 }
+
+/**
+ * A library song to play between two neighbours that do not blend (#368): it
+ * must mix out of the first and into the second, and cost nothing else its place.
+ */
+export function bridgeSong(
+    cart: BuddyTrack[],
+    afterId: string,
+    pool: Candidate[],
+    load: (candidate: Candidate) => BuddyTrack | null,
+    opts: { seen?: Iterable<string>; random?: () => number } = {},
+): BuddyTrack | null {
+    const at = cart.findIndex((t) => t.itemId === afterId);
+    if (at < 0 || at >= cart.length - 1) return null;
+    const random = opts.random ?? Math.random;
+    const used = new Set<string>([...(opts.seen ?? []), ...cart.map((t) => t.itemId)]);
+    const songs = new Set(cart.map((t) => t.song).filter(Boolean));
+    const titles = new Set(cart.map((t) => normalizeTitle(t.name)).filter(Boolean));
+    const before = orderable(cart[at]);
+    const after = orderable(cart[at + 1]);
+    const beside = new Set([...artistParts(before.artist), ...artistParts(after.artist)]);
+    const fits = (x: OrderableTrack, y: OrderableTrack) => tempoScore(x.bpm, y.bpm) > 0 && keyRelation(x.key, y.key) !== "clash";
+
+    const best = pool
+        .filter((c) => !used.has(c.itemId) && !(c.song && songs.has(c.song)) && !titles.has(normalizeTitle(c.name)))
+        .flatMap((c) => {
+            const as: OrderableTrack = { ...c, bpm: c.medianBpm, loudnessLufs: null };
+            if (!fits(before, as) || !fits(as, after)) return [];
+            const penalty = artistParts(as.artist).some((part) => beside.has(part)) ? 20 : 0;
+            return [{ c, score: transitionScore(before, as) + transitionScore(as, after) - penalty }];
+        })
+        .sort((x, y) => y.score - x.score)
+        .slice(0, DRAW_FROM);
+
+    const dropped = critiqueMix(cart, { keepOrder: true }).dropped.length;
+    while (best.length) {
+        const [{ c }] = best.splice(Math.floor(random() * best.length), 1);
+        const found = load(c);
+        if (!found) continue;
+        const next = [...cart.slice(0, at + 1), found, ...cart.slice(at + 1)];
+        const critique = critiqueMix(next, { keepOrder: true });
+        const clean = critique.joins.every(
+            (j) => (j.fromId !== found.itemId && j.toId !== found.itemId) || j.verdict !== "clash",
+        );
+        if (clean && critique.order.includes(found.itemId) && critique.dropped.length <= dropped) return found;
+    }
+    return null;
+}

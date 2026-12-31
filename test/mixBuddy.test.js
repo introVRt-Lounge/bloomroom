@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { camelotCode, compatibleKeys, keyRelation } = require("../dist/audio/camelot");
-const { critiqueMix, fixMix } = require("../dist/audio/mixBuddy");
+const { bridgeSong, critiqueMix, fixMix } = require("../dist/audio/mixBuddy");
 
 /** A steady grid long enough to cue and fit. */
 function report(bpm, key) {
@@ -144,4 +144,15 @@ test("an asked-for swap changes only that track, and never to another version of
     const fix = fixMix(cart, pool, load, { replace: "b", random: () => 0 });
     assert.deepEqual(fix.swaps.map((s) => [s.outId, s.inId]), [["b", "other"]]);
     assert.deepEqual(fix.tracks.map((t) => t.itemId), ["a", "other", "c"]);
+});
+
+test("finds a bridge that mixes with both sides, and none when nothing does", () => {
+    const { pool, load } = library([
+        ["fights", 126, "D# minor"],
+        ["bridge", 126, "E minor"],
+    ]);
+    const cart = [track("a", 126, "A minor"), track("b", 126, "B minor")];
+    assert.equal(bridgeSong(cart, "a", pool, load, { random: () => 0 }).itemId, "bridge");
+    assert.equal(bridgeSong(cart, "a", pool, load, { seen: ["bridge"] }), null);
+    assert.equal(bridgeSong(cart, "b", pool, load), null);
 });
