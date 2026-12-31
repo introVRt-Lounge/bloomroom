@@ -1,7 +1,8 @@
-import { defineConfig } from "vitepress";
+import { defineConfig, type HeadConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
 
 const repo = "https://github.com/introVRt-Lounge/bloomroom";
+const site = "https://introvrt-lounge.github.io/bloomroom/";
 
 export default withMermaid(
     defineConfig({
@@ -11,6 +12,25 @@ export default withMermaid(
         appearance: "dark",
         srcExclude: ["handoffs/**", "release-notes/**", "README.md"],
         head: [["link", { rel: "icon", type: "image/svg+xml", href: "/bloomroom/favicon.svg" }]],
+        // Link previews. Crawlers need absolute addresses.
+        transformHead({ pageData, title, description }) {
+            const url = site + pageData.relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, ".html");
+            const tags: Record<string, string> = {
+                "og:type": "website",
+                "og:site_name": "Bloomroom",
+                "og:title": title,
+                "og:description": description,
+                "og:url": url,
+                "og:image": `${site}og.png`,
+                "og:image:width": "1200",
+                "og:image:height": "630",
+                "og:image:alt": "Bloomroom. Bring your Jellyfin. Bring your friends.",
+            };
+            return [
+                ...Object.entries(tags).map(([property, content]) => ["meta", { property, content }] as HeadConfig),
+                ["meta", { name: "twitter:card", content: "summary_large_image" }],
+            ];
+        },
         // Local addresses in setup steps are not pages.
         ignoreDeadLinks: "localhostLinks",
         markdown: {

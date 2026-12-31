@@ -4,6 +4,10 @@ import { Button, Modal, ModalBody, ModalContent, ModalHeader } from '@heroui/rea
 import { useSiteConfig } from '../SiteConfigContext';
 import type { UiConfig } from '../uiConfig';
 import DiscordChatEmbed from './DiscordChatEmbed';
+// In the bundle, not fetched: signed-out guests can load the script but not image files.
+import logoSvg from '../public/logo-dark.svg?raw';
+
+const logo = `data:image/svg+xml,${encodeURIComponent(logoSvg)}`;
 
 export interface Place {
   label: string;
@@ -57,7 +61,7 @@ function AppHeader() {
     <header className="border-b border-gray-700">
       <div className="mx-auto flex min-h-16 max-w-7xl items-center gap-4 px-4 sm:px-8">
         <Link to="/" className="flex min-h-12 shrink-0 items-center">
-          <img src="/assets/logo-dark.svg" alt={site.productName} className="h-8 w-auto sm:h-9" />
+          <img src={logo} alt={site.productName} className="h-8 w-auto sm:h-9" />
         </Link>
         {items.length > 0 && <PlaceLinks items={items} className="hidden gap-2 sm:flex" />}
         <span className="ml-auto hidden text-right text-sm text-gray-400 md:block">

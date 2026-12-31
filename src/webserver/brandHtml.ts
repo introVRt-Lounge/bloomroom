@@ -11,7 +11,8 @@ function escapeHtml(value: string): string {
         .replace(/"/g, "&quot;");
 }
 
-export function renderBrandHtml(html: string, site: SiteProfile): string {
+/** `path` is the page being served, without its query: a host link carries its secret there. */
+export function renderBrandHtml(html: string, site: SiteProfile, path = "/"): string {
     const slots: Record<string, string> = {
         title: siteTitle(site.productName, site.communityName),
         brandName: site.productName,
@@ -19,6 +20,7 @@ export function renderBrandHtml(html: string, site: SiteProfile): string {
         communityName: site.communityName,
         description: `${site.tagline} ${BRAND.description}`,
         origin: site.publicOrigin,
+        path,
         imageAlt: `${site.productName}. ${site.tagline}`,
         themeColor: BRAND.themeColor,
     };
