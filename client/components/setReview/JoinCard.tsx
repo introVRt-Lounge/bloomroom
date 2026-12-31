@@ -44,7 +44,7 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
 
   return (
     <div
-      className="my-1 ml-6 rounded border border-gray-700 bg-black/30 p-3"
+      className="my-1 rounded border border-gray-700 bg-black/30 px-1.5 py-3 sm:ml-6 sm:px-3"
       style={{ borderLeft: `4px solid ${colour}` }}
       data-testid="join-card"
     >

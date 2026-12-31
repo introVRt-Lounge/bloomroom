@@ -9,15 +9,16 @@
 
 import { createHash } from "crypto";
 import { existsSync } from "fs";
-import { mkdir, readdir, rename, rm, stat } from "fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { rewriteUrlHostToIp } from "../util/ffmpegUrl";
 import { crossfadeTrackWavs, stretchedMs, type DjInput, type DjMixPlan } from "./crossfade";
+import { waveformFromPcm } from "./joinPicture";
 
 /** Each track alone either side of the overlap. */
 export const AUDITION_CONTEXT_MS = 8_000;
-const KEEP_FILES = 40;
+const KEEP_FILES = 80;
 const RENDER_TIMEOUT_MS = 120_000;
 
 /** The two slices that make join `index` (0 leads into track 2), as their own mix. */
@@ -57,6 +58,11 @@ async function prune(dir: string): Promise<void> {
 
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Where an audition's drawn waveforms sit, beside its WAV. */
+export function waveformsPath(wavPath: string): string {
+    return wavPath.replace(/\.wav$/, ".peaks.json");
+}
+
 /** Render (or reuse) the audition and return the WAV's path. */
 export function renderAudition(opts: {
     itemIds: [string, string];
@@ -66,24 +72,32 @@ export function renderAudition(opts: {
     render?: typeof crossfadeTrackWavs;
 }): Promise<string> {
     const name = createHash("sha1")
-        .update(JSON.stringify([opts.itemIds, opts.window, opts.bassSwap]))
+        // "peaks" retires renders made before they carried their waveforms.
+        .update(JSON.stringify(["peaks", opts.itemIds, opts.window, opts.bassSwap]))
         .digest("hex");
     const file = path.join(auditionDir(), `${name}.wav`);
     const run = queue.then(async () => {
         if (existsSync(file)) return file;
         await mkdir(auditionDir(), { recursive: true });
         const part = path.join(auditionDir(), `${name}.part.wav`);
+        const taps = opts.itemIds.map((_, i) => path.join(auditionDir(), `${name}.tap${i}.pcm`));
         try {
             await (opts.render ?? crossfadeTrackWavs)({
                 trackPaths: await Promise.all(opts.itemIds.map((id) => rewriteUrlHostToIp(opts.sourceUrl(id)))),
                 plan: opts.window,
                 outputPath: part,
                 bassSwap: opts.bassSwap,
+                tapPaths: taps,
                 signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
             });
+            // Before the WAV takes its name, so a cached WAV always has them.
+            if (taps.every((tap) => existsSync(tap))) {
+                const waveforms = await Promise.all(taps.map(async (tap) => waveformFromPcm(await readFile(tap))));
+                await writeFile(waveformsPath(file), JSON.stringify(waveforms));
+            }
             await rename(part, file);
         } finally {
-            await rm(part, { force: true });
+            await Promise.all([part, ...taps].map((f) => rm(f, { force: true })));
         }
         await prune(auditionDir());
         return file;

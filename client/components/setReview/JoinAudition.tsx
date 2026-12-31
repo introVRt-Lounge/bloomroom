@@ -3,7 +3,9 @@ import { Button, Spinner } from '@heroui/react';
 import { HandThumbDownIcon, HandThumbUpIcon, PlayIcon } from '@heroicons/react/24/outline';
 import { apiFetch, failureReason } from '../../../src/httpRetry';
 import type { PreviewJoin } from '../../../src/audio/setPreview';
+import type { JoinPicture } from '../../../src/audio/joinPicture';
 import { followPlayback, setPlayback } from '../../playbackVolume';
+import JoinPictureView from './JoinPictureView';
 
 /**
  * Hear the join the recording will have, say what you think, or try another
@@ -16,6 +18,9 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   onTryAnother: () => Promise<string>;
 }) {
   const [url, setUrl] = useState('');
+  const [picture, setPicture] = useState<JoinPicture | null>(null);
+  // The picture is the player; the browser's own stands in only when there is none.
+  const [undrawn, setUndrawn] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'hear' | 'swap' | ''>('');
   const [vote, setVote] = useState<1 | -1 | 0>(join.vote ?? 0);
@@ -28,6 +33,8 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   // A changed set is a different join: drop the audio that no longer applies.
   useEffect(() => {
     setUrl('');
+    setPicture(null);
+    setUndrawn(false);
     setNote('');
   }, [body]);
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
@@ -46,6 +53,18 @@ function JoinAudition({ join, index, request, onTryAnother }: {
         setNote('Loudness is not measured yet, so levels are matched only in the recording.');
       }
       setUrl(URL.createObjectURL(await response.blob()));
+      try {
+        const drawn = await apiFetch(
+          '/listen/cart/join-picture',
+          { method: 'POST', headers: json, body },
+          { repeatable: true },
+        );
+        setPicture(await drawn.json());
+        setUndrawn(false);
+      } catch (err) {
+        setUndrawn(true);
+        setNote(`The join plays, but could not be drawn. ${failureReason(err)}`);
+      }
     } catch (err) {
       setNote(failureReason(err));
     } finally {
@@ -117,15 +136,16 @@ function JoinAudition({ join, index, request, onTryAnother }: {
           Try another track
         </Button>
       </div>
+      {url && picture && <JoinPictureView picture={picture} audio={audioRef} />}
       {url && (
         <audio
           ref={audioRef}
-          className="mt-2 w-full"
+          className={undrawn ? 'mt-2 w-full' : 'hidden'}
           src={url}
-          controls
+          controls={undrawn}
           autoPlay
           data-testid="join-audio"
-          // The player has its own volume control: it moves the shared one.
+          // The browser's player has its own volume control: it moves the shared one.
           onVolumeChange={(e) => {
             const { volume, muted } = e.currentTarget;
             setPlayback({ level: Math.sqrt(volume), muted });

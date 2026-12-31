@@ -209,6 +209,14 @@ instead of re-encoding.
 | `POST /listen/ledger/:id/name` | `{ "name": "afterparty" }` to name, `{ "name": "" }` to clear |
 | `GET /listen/ledger/recent?named=true` | Named sets only |
 
+### Seeing a join while you hear it (#331)
+
+`POST /listen/cart/join-picture` takes the same body as `join-preview` and returns both
+tracks' waveforms (low, mid, high bands in [audiowaveform's JSON format](https://codeberg.org/chrisn/audiowaveform/src/branch/master/doc/DataFormat.md)),
+the level and bass gain at each point, beats, bars and sections, on the audition's clock. The
+waveforms are tapped from the ffmpeg run that renders the audio, and the gains come from the
+functions the filter graph is built from. The master limiter is not drawn.
+
 ### What actually went on tape, and auditioning the joins
 
 Continuous mode reorders, drops and cue-trims, and its overlaps are phrase-aligned rather

@@ -301,11 +301,45 @@ export function bassGainExpression(window: { fromSec: number | null; toSec: numb
     return factors.length ? factors.join("*") : "1";
 }
 
+/** `bassGainExpression` as a number, `t` seconds into the track: for drawing what it does. */
+export function bassGainAt(window: { fromSec: number | null; toSec: number | null }, t: number): number {
+    const clamp = (x: number) => Math.min(1, Math.max(0, x));
+    const up = window.fromSec == null ? 1 : clamp((t - window.fromSec) / BASS_SWAP_RAMP_SEC);
+    const down = window.toSec == null ? 1 : clamp((window.toSec - t) / BASS_SWAP_RAMP_SEC);
+    return up * down;
+}
+
+/** The `qsin` curve `acrossfade` applies, `x` of the way through a fade in. */
+export function fadeInGain(x: number): number {
+    return Math.sin((Math.min(1, Math.max(0, x)) * Math.PI) / 2);
+}
+
+/** Rate of the per-track band signals a tapped render writes. */
+export const TAP_RATE = 22050;
+/** Where the drawn mid band ends and the high one starts; display only. */
+const TAP_HIGH_HZ = 2500;
+
+/**
+ * Copy one prepared track out as three mono channels - low, mid, high - split
+ * where the bass swap splits, so it can be drawn from the render's own signal.
+ */
+function tapSteps(i: number): string[] {
+    const twice = (filter: string) => `${filter}:poles=2,${filter}:poles=2`;
+    const low = `f=${BASS_CROSSOVER_HZ}`;
+    return [
+        `[tap${i}]aresample=${TAP_RATE},aformat=channel_layouts=mono,asplit=3[tl${i}][tm${i}][th${i}]`,
+        `[tl${i}]${twice(`lowpass=${low}`)}[bl${i}]`,
+        `[tm${i}]${twice(`highpass=${low}`)},${twice(`lowpass=f=${TAP_HIGH_HZ}`)}[bm${i}]`,
+        `[th${i}]${twice(`highpass=f=${TAP_HIGH_HZ}`)}[bh${i}]`,
+        `[bl${i}][bm${i}][bh${i}]amerge=inputs=3[peaks${i}]`,
+    ];
+}
+
 /** Chained equal-power crossfades; `qsin` keeps the join from dipping in level. */
 export function buildCrossfadeFilter(
     inputs: DjInput[],
     overlapsMs: number[],
-    opts: { bassSwap?: boolean } = {},
+    opts: { bassSwap?: boolean; tap?: boolean } = {},
 ): string {
     if (inputs.length < 2) throw new Error("Crossfade needs at least two tracks");
     const limited = needsLimiter(inputs);
@@ -323,10 +357,18 @@ export function buildCrossfadeFilter(
         if (stretch.length) stage.push(`rubberband=${stretch.join(":")}`);
         return stage;
     };
+    /** The prepared track, with a copy set aside for drawing when asked. */
+    const source = (input: DjInput, i: number): string => {
+        const chain = `[${i}:a]${prepare(input, i).join(",")}`;
+        if (!opts.tap) return chain;
+        steps.push(`${chain},asplit=2[in${i}][tap${i}]`, ...tapSteps(i));
+        return `[in${i}]`;
+    };
 
     if (!opts.bassSwap) {
         inputs.forEach((input, i) => {
-            steps.push(`[${i}:a]${prepare(input, i).join(",")}[g${i}]`);
+            const head = source(input, i);
+            steps.push(`${opts.tap ? `${head}anull` : head}[g${i}]`);
         });
         let left = "[g0]";
         for (let i = 1; i < inputs.length; i += 1) {
@@ -342,7 +384,8 @@ export function buildCrossfadeFilter(
         // single track owns them, so the low end never doubles or dips.
         const crossover = `${BASS_CROSSOVER_HZ}`;
         inputs.forEach((input, i) => {
-            steps.push(`[${i}:a]${prepare(input, i).join(",")},asplit=2[hiRaw${i}][loRaw${i}]`);
+            const head = source(input, i);
+            steps.push(`${head}${opts.tap ? "" : ","}asplit=2[hiRaw${i}][loRaw${i}]`);
             steps.push(
                 `[hiRaw${i}]highpass=f=${crossover}:poles=2,highpass=f=${crossover}:poles=2[hi${i}]`,
             );
@@ -384,6 +427,8 @@ export function buildCrossfadeAudioArgs(opts: {
     plan: DjMixPlan;
     outputPath: string;
     bassSwap?: boolean;
+    /** One raw `TAP_RATE` s16le file per track: its low, mid and high bands. */
+    tapPaths?: string[];
 }): string[] {
     if (opts.trackPaths.length !== opts.plan.inputs.length) {
         throw new Error("Crossfade plan does not match the track list");
@@ -398,7 +443,10 @@ export function buildCrossfadeAudioArgs(opts: {
         "-y",
         ...inputs,
         "-filter_complex",
-        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, { bassSwap: opts.bassSwap }),
+        buildCrossfadeFilter(opts.plan.inputs, opts.plan.overlapsMs, {
+            bassSwap: opts.bassSwap,
+            tap: Boolean(opts.tapPaths),
+        }),
         "-map",
         "[mix]",
         "-ac",
@@ -411,6 +459,7 @@ export function buildCrossfadeAudioArgs(opts: {
         "pipe:1",
         "-nostats",
         opts.outputPath,
+        ...(opts.tapPaths ?? []).flatMap((file, i) => ["-map", `[peaks${i}]`, "-c:a", "pcm_s16le", "-f", "s16le", file]),
     ];
 }
 
@@ -455,6 +504,7 @@ export async function crossfadeTrackWavs(opts: {
     plan: DjMixPlan;
     outputPath: string;
     bassSwap?: boolean;
+    tapPaths?: string[];
     onProgress?: CrossfadeProgressFn;
     signal?: AbortSignal;
 }): Promise<void> {
@@ -465,6 +515,7 @@ export async function crossfadeTrackWavs(opts: {
             plan: opts.plan,
             outputPath: opts.outputPath,
             bassSwap: opts.bassSwap,
+            tapPaths: opts.tapPaths,
         }),
         opts.onProgress,
         opts.signal,

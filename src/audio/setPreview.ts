@@ -203,7 +203,7 @@ export function previewSet(inputs: PreviewInput[], opts: PreviewOptions): SetPre
 export function buildSet(
     inputs: PreviewInput[],
     opts: PreviewOptions,
-): { preview: SetPreview; mix: DjMixPlan | null } {
+): { preview: SetPreview; mix: DjMixPlan | null; reports: Array<ArrangeReport | null> } {
     const analysed = opts.continuous || opts.beatmatch;
     const arranged = settle(inputs, opts);
     // Keys as they will be heard.
@@ -343,5 +343,5 @@ export function buildSet(
         unanalysed: kept.filter((t) => !t.report).map((t) => t.itemId),
         unmeasured: opts.crossfadeMs > 0 ? kept.filter((t) => t.loudnessLufs == null).map((t) => t.itemId) : [],
     };
-    return { preview, mix: plan };
+    return { preview, mix: plan, reports: kept.map((t) => t.report) };
 }

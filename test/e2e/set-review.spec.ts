@@ -96,13 +96,45 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await page.route("**/listen/cart/join-preview", (route) =>
         route.fulfill({ contentType: "audio/wav", headers: { "X-Levels": "unmatched" }, body: Buffer.alloc(64) }),
     );
+    const deck = (offsetMs: number) => ({
+        name: "First",
+        artist: "Someone",
+        offsetMs,
+        lengthMs: 23_000,
+        bpm: 126,
+        tempoRatio: 1,
+        keyShift: 0,
+        camelot: "8A",
+        gainDb: 0,
+        waveform: { version: 2, channels: 3, sample_rate: 100, samples_per_pixel: 100, bits: 8, length: 1, data: [-9, 9, -9, 9, -9, 9] },
+        level: [1],
+        bass: [1],
+        beatsMs: [1000],
+        downbeatsMs: [1000],
+        sections: [],
+    });
+    await page.route("**/listen/cart/join-picture", (route) =>
+        route.fulfill({
+            json: {
+                durationMs: 31_000,
+                overlap: { startMs: 8000, endMs: 23_000 },
+                bassSwapMs: 15_500,
+                decks: [deck(0), deck(8000)],
+            },
+        }),
+    );
     const votes: unknown[] = [];
     await page.route("**/listen/cart/join-vote", (route) => {
         votes.push(route.request().postDataJSON());
         return route.fulfill({ json: { saved: true } });
     });
     await page.getByRole("button", { name: "Hear this join" }).click();
-    await expect(page.getByTestId("join-audio")).toBeVisible();
+    // The picture is the player: no native slider beside it.
+    await expect(page.getByTestId("join-audio")).not.toHaveAttribute("controls");
+    await expect(page.getByTestId("join-picture")).toBeVisible();
+    await expect(page.getByTestId("join-playhead")).toBeAttached();
+    await expect(page.getByTestId("join-picture").getByRole("button", { name: "Play" })).toBeVisible();
+    await expect(page.getByRole("slider", { name: /Position in the join/ })).toBeVisible();
     await page.getByRole("button", { name: "This join is good" }).click();
     await expect.poll(() => votes.length).toBe(1);
     expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });

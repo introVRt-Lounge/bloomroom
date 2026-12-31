@@ -343,7 +343,7 @@ function MixCartPanel() {
                 : `If you start now, it ends at ${endLabel}`}
             </span>
           </ModalHeader>
-          <ModalBody>
+          <ModalBody className="px-2 sm:px-6">
             <div>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Mix style">
                 {STYLES.map((option) => (
