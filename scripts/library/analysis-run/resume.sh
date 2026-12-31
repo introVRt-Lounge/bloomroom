@@ -33,6 +33,7 @@ pkill -KILL -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)
 ./start-fetch.sh
 gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
 left=$(python3 run.py pending --manifest manifest.jsonl --data /data)
+[ -e /data/fetch.hold ] && left=0 # no new audio: the grid card is free for SongFormer
 # Two cards: beat grids on the first while any are left, SongFormer on the other
 # (or on both). One: they share it. None (card released): fetch and CPU work only.
 case "$gpus" in

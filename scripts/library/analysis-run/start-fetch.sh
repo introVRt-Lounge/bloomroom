@@ -3,6 +3,11 @@
 # then the rest, which only the section models and extras need.
 set -euo pipefail
 cd "$(dirname "$0")"
+# `touch /data/fetch.hold` keeps the fetcher off across restarts.
+if [ -e /data/fetch.hold ]; then
+    echo "fetch is held"
+    exit 0
+fi
 # A script, not an ssh one-liner: there the pattern also matches the shell running it.
 pkill -KILL -f '[r]un.py fetch' || true
 sleep 1
