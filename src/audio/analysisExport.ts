@@ -38,18 +38,59 @@ function median(values: number[]): number {
  * A constant-tempo grid if one holds for the whole file, else one marker per
  * tempo stretch, on downbeats. Null when neither stays within tolerance of
  * every beat.
+ *
+ * The first fit puts each marker on a tracked beat. Trackers report beats in
+ * steps (20 ms for beat-this), so one such beat can be too noisy an anchor; only
+ * then is each marker's time left open and settled afterwards (#326).
  */
 export function fitFileGrid(beats: number[], barPositions: number[]): FileGrid | null {
-    const tolerance = GRID_TOLERANCE_MS / 1000;
-    const count = beats.length;
+    return anchoredGrid(beats, barPositions) ?? floatingGrid(beats, barPositions);
+}
+
+/** A stretch: its marker's time, seconds per beat, and beats covered. */
+type Stretch = { position: number; period: number; length: number };
+
+/** The first downbeat and usual beat length of a track whose beat count can be relied on. */
+function gridStart(beats: number[], barPositions: number[]): { first: number; typical: number } | null {
     // Serato counts bars from the first marker.
     const first = barPositions.indexOf(1);
-    if (first < 0 || count - first < MIN_BEATS_PER_MARKER) return null;
-
+    if (first < 0 || beats.length - first < MIN_BEATS_PER_MARKER) return null;
     // A dropped or doubled beat breaks the beat count every marker relies on.
     const intervals = beats.slice(1).map((at, i) => at - beats[i]);
     const typical = median(intervals);
     if (intervals.some((gap) => gap > typical * 1.5 || gap < typical * 0.5)) return null;
+    return { first, typical };
+}
+
+/** Markers for stretches that are few, near the usual tempo and true to the pickup beats. */
+function asMarkers(beats: number[], segments: Stretch[], first: number, typical: number): FileGrid | null {
+    const tolerance = GRID_TOLERANCE_MS / 1000;
+    if (segments.length > (beats.length - first) / MIN_BEATS_PER_MARKER) return null;
+    if (segments.some((s) => Math.abs(s.period / typical - 1) > MAX_STRETCH)) return null;
+
+    // Beats before the first downbeat are read backwards off the first segment.
+    for (let i = 0; i < first; i += 1) {
+        const predicted = segments[0].position - segments[0].period * (first - i);
+        if (Math.abs(beats[i] - predicted) > tolerance) return null;
+    }
+
+    const last = segments[segments.length - 1];
+    const longest = segments.reduce((a, b) => (b.length > a.length ? b : a));
+    return {
+        markers: [
+            ...segments.slice(0, -1).map((s) => ({ position: s.position, beats_till_next_marker: s.length })),
+            { position: last.position, bpm: 60 / last.period },
+        ],
+        bpm: 60 / longest.period,
+    };
+}
+
+function anchoredGrid(beats: number[], barPositions: number[]): FileGrid | null {
+    const tolerance = GRID_TOLERANCE_MS / 1000;
+    const count = beats.length;
+    const found = gridStart(beats, barPositions);
+    if (!found) return null;
+    const { first, typical } = found;
 
     const whole = fitBeatGrid(beats);
     if (!whole) return null;
@@ -58,8 +99,7 @@ export function fitFileGrid(beats: number[], barPositions: number[]): FileGrid |
         return { markers: [{ position, bpm: whole.bpm }], bpm: whole.bpm };
     }
 
-    /** Segments as [start beat, start time, period, beats covered]. */
-    const segments: Array<{ position: number; period: number; length: number }> = [];
+    const segments: Stretch[] = [];
     let start = first;
     let position = beats[first];
     for (;;) {
@@ -95,24 +135,116 @@ export function fitFileGrid(beats: number[], barPositions: number[]): FileGrid |
         position = beats[end];
     }
 
-    if (segments.length > (count - first) / MIN_BEATS_PER_MARKER) return null;
-    if (segments.some((s) => Math.abs(s.period / typical - 1) > MAX_STRETCH)) return null;
+    return asMarkers(beats, segments, first, typical);
+}
 
-    // Beats before the first downbeat are read backwards off the first segment.
-    for (let i = 0; i < first; i += 1) {
-        const predicted = segments[0].position - segments[0].period * (first - i);
-        if (Math.abs(beats[i] - predicted) > tolerance) return null;
+/** The line `[time of the first, seconds per beat]` closest to two or more beat times. */
+function leastSquares(times: number[]): [number, number] {
+    const meanIndex = (times.length - 1) / 2;
+    const meanTime = times.reduce((sum, at) => sum + at, 0) / times.length;
+    let product = 0;
+    let square = 0;
+    times.forEach((at, i) => {
+        product += (i - meanIndex) * (at - meanTime);
+        square += (i - meanIndex) * (i - meanIndex);
+    });
+    const period = product / square;
+    return [meanTime - period * meanIndex, period];
+}
+
+/** Marker time `p` and beat length `d` still possible for a stretch: a convex polygon. */
+type Region = Array<[number, number]>;
+
+/** The part of a region where `a * p + b * d <= c`. */
+function clip(region: Region, a: number, b: number, c: number): Region {
+    const out: Region = [];
+    region.forEach((u, i) => {
+        const v = region[(i + 1) % region.length];
+        const fu = a * u[0] + b * u[1] - c;
+        const fv = a * v[0] + b * v[1] - c;
+        if (fu <= 1e-12) out.push(u);
+        if ((fu < -1e-12 && fv > 1e-12) || (fu > 1e-12 && fv < -1e-12)) {
+            const t = fu / (fu - fv);
+            out.push([u[0] + t * (v[0] - u[0]), u[1] + t * (v[1] - u[1])]);
+        }
+    });
+    return out;
+}
+
+/**
+ * Stretches as long as some line keeps every beat in tolerance, then, from the
+ * last backwards, the least-squares line among those that remain.
+ */
+function floatingGrid(beats: number[], barPositions: number[]): FileGrid | null {
+    const found = gridStart(beats, barPositions);
+    if (!found) return null;
+    const { first, typical } = found;
+    const count = beats.length;
+    // A hair inside the tolerance, so rounding never lands a beat outside it.
+    const limit = GRID_TOLERANCE_MS / 1000 - 1e-6;
+
+    const open: Array<{ start: number; end: number; low: number; high: number; region: Region }> = [];
+    let start = first;
+    // Serato cannot place a marker before the file starts.
+    let low = Math.max(0, beats[first] - limit);
+    let high = beats[first] + limit;
+    while (start < count - 1) {
+        let region: Region = [[low, 0.1], [high, 0.1], [high, 3], [low, 3]];
+        let reached: { end: number; region: Region } | null = null;
+        for (let i = start; i < count; i += 1) {
+            const steps = i - start;
+            region = clip(clip(region, 1, steps, beats[i] + limit), -1, -steps, limit - beats[i]);
+            if (!region.length) break;
+            if (steps && (barPositions[i] === 1 || i === count - 1)) reached = { end: i, region };
+        }
+        if (!reached) return null;
+        open.push({ start, end: reached.end, low, high, region: reached.region });
+        const ends = reached.region.map(([p, d]) => p + d * (reached!.end - start));
+        low = Math.min(...ends);
+        high = Math.max(...ends);
+        start = reached.end;
     }
 
-    const last = segments[segments.length - 1];
-    const longest = segments.reduce((a, b) => (b.length > a.length ? b : a));
-    return {
-        markers: [
-            ...segments.slice(0, -1).map((s) => ({ position: s.position, beats_till_next_marker: s.length })),
-            { position: last.position, bpm: 60 / last.period },
-        ],
-        bpm: 60 / longest.period,
-    };
+    const segments: Stretch[] = [];
+    /** Where the following stretch starts, so where this one has to end. */
+    let next: number | null = null;
+    for (let k = open.length - 1; k >= 0; k -= 1) {
+        const s = open[k];
+        const length = s.end - s.start;
+        if (next == null) {
+            // Not fitBeatGrid: a last stretch can be shorter than it accepts.
+            let [position, period] = leastSquares(beats.slice(s.start, s.end + 1));
+            const holds =
+                position >= s.low &&
+                position <= s.high &&
+                beats.slice(s.start, s.end + 1).every((at, j) => Math.abs(at - position - period * j) <= limit);
+            if (!holds) {
+                // Outside what keeps every beat: take the nearest corner of what does.
+                const gap = ([p, d]: [number, number]): number => Math.hypot(p - position, (d - period) * length);
+                [position, period] = s.region.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+            }
+            segments.unshift({ position, period, length: count - s.start });
+            next = position;
+            continue;
+        }
+        let from = s.low;
+        let to = s.high;
+        let weighted = 0;
+        let weights = 0;
+        for (let j = 0; j < length; j += 1) {
+            const w = j / length;
+            const at = beats[s.start + j];
+            from = Math.max(from, (at - limit - next * w) / (1 - w));
+            to = Math.min(to, (at + limit - next * w) / (1 - w));
+            weighted += (1 - w) * (at - next * w);
+            weights += (1 - w) * (1 - w);
+        }
+        if (from > to + 2e-6) return null;
+        const position = Math.min(to, Math.max(from, weighted / weights));
+        segments.unshift({ position, period: (next - position) / length, length });
+        next = position;
+    }
+    return asMarkers(beats, segments, first, typical);
 }
 
 /**
