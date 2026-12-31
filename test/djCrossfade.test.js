@@ -159,6 +159,18 @@ describe("planDjMix", () => {
         );
     });
 
+    it("skips leading silence for a track cued at the very top (#371)", () => {
+        const plan = planDjMix({
+            tracks: [
+                { durationMs: 200000, headSilenceMs: 1200, cueInMs: 0, playMs: 150000 },
+                { durationMs: 180000 },
+            ],
+            requestedOverlapMs: 6000,
+        });
+        assert.equal(plan.inputs[0].startMs, 1200);
+        assert.equal(plan.inputs[0].durationMs, 148800, "the exit stays where it was cued");
+    });
+
     it("leaves a short track untrimmed rather than making a stub", () => {
         const plan = planDjMix({
             tracks: [

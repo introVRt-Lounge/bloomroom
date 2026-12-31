@@ -228,7 +228,9 @@ export function cuePoints(
             ? starts.filter((b) => {
                 if (b <= cueInBeat) return true;
                 const exitBeat = Math.min(b + transitionBeats, beats - 1);
-                return report.beats[exitBeat] - report.beats[cueInBeat] <= opts.maxPlayableSec!;
+                // An opener plays from the top of the file, so its intro counts too.
+                const from = opts.keepIntro ? 0 : report.beats[cueInBeat];
+                return report.beats[exitBeat] - from <= opts.maxPlayableSec!;
             })
             : starts;
     let cueOutBeat = cappedStarts.length ? cappedStarts[cappedStarts.length - 1] : (starts.length ? starts[starts.length - 1] : 0);

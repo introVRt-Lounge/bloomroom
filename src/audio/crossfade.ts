@@ -143,9 +143,12 @@ function cueTrim(track: DjTrackAnalysis): { startMs: number; durationMs: number 
     const duration = track.durationMs > 0 ? Math.round(track.durationMs) : 0;
     // Structural cue points win: they already skip the intro and the outro.
     if (track.cueInMs != null && track.playMs != null && track.playMs >= MIN_TRIMMED_MS) {
-        const startMs = Math.max(0, Math.round(track.cueInMs));
-        const available = duration > 0 ? Math.max(0, duration - startMs) : Math.round(track.playMs);
-        return { startMs, durationMs: Math.min(Math.round(track.playMs), available) };
+        const cueMs = Math.max(0, Math.round(track.cueInMs));
+        // Only a cue at the very top can sit inside the leading silence.
+        const startMs = Math.max(cueMs, Math.round(track.headSilenceMs || 0));
+        const playMs = Math.round(track.playMs) - (startMs - cueMs);
+        const available = duration > 0 ? Math.max(0, duration - startMs) : playMs;
+        return { startMs, durationMs: Math.min(playMs, available) };
     }
     const head = Math.max(0, Math.round(track.headSilenceMs || 0));
     const tail = Math.max(0, Math.round(track.tailSilenceMs || 0));

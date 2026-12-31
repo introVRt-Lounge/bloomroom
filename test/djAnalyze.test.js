@@ -470,6 +470,15 @@ describe("selectUnfitRows", () => {
         assert.match(describeUnfitReason(plan.rows[1]), /cue window too short/);
     });
 
+    it("starts the set at the top of its first track, and caps it counting the intro (#371)", () => {
+        const first = report({ beats: 700, offset: 12 });
+        const plan = planDjSet([first, report({ beats: 400 })]);
+        assert.equal(plan.rows[0].track.cueInMs, 0);
+        assert.ok(plan.rows[0].track.playMs <= MAX_PLAYABLE_MS + 1000, `${plan.rows[0].track.playMs}`);
+        assert.ok(plan.rows[1].track.cueInMs >= 0);
+        assert.deepEqual(selectUnfitRows(plan), []);
+    });
+
     it("leaves a healthy set alone", () => {
         const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), report({ beats: 400 })]);
         assert.deepEqual(selectUnfitRows(plan), []);
