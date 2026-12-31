@@ -50,6 +50,8 @@ export type PreviewTrack = {
     runtimeMs: number;
     tempoRatio: number;
     playedBpm: number | null;
+    /** R128 loudness of the master; null when nobody has measured it. */
+    loudnessLufs: number | null;
     /** As heard, after any key shift. */
     camelot: string | null;
     /** Semitones the pitch is moved by, tempo unchanged. */
@@ -283,6 +285,7 @@ export function buildSet(
             tempoRatio: ratio,
             playedBpm: line.playedBpm ?? (input.report?.medianBpm ? Math.round(input.report.medianBpm * 10) / 10 : null),
             camelot: camelotCode(input.report?.key),
+            loudnessLufs: input.loudnessLufs,
             keyShift: line.keyShift ?? (arranged.shifts[i] || 0),
             analysed: Boolean(input.report),
             sections,
