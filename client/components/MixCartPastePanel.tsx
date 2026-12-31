@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { Button, Textarea } from '@heroui/react';
 import { useMixCart } from '../MixCartContext';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 
 type ResolvedCart = {
   tracks?: Array<{
@@ -39,13 +40,16 @@ function MixCartPastePanel({ libraryId }: { libraryId?: string }) {
     setUnmatched([]);
     setAdded(null);
     try {
-      const response = await fetch('/listen/cart/resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: payload, libraryId }),
-      });
-      const data = (await response.json().catch(() => ({}))) as ResolvedCart;
-      if (!response.ok) throw new Error(data.error || 'Could not read that tracklist');
+      const response = await apiFetch(
+        '/listen/cart/resolve',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: payload, libraryId }),
+        },
+        { repeatable: true },
+      );
+      const data = (await response.json()) as ResolvedCart;
       const tracks = Array.isArray(data.tracks) ? data.tracks : [];
       cart.addMany(
         tracks.map((track) => ({
@@ -61,7 +65,7 @@ function MixCartPastePanel({ libraryId }: { libraryId?: string }) {
       setUnmatched(Array.isArray(data.unmatched) ? data.unmatched : []);
       if (tracks.length) setText('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read that tracklist');
+      setError(`Could not read that tracklist. ${failureReason(err)}`);
     } finally {
       setLoading(false);
     }

@@ -29,3 +29,29 @@ so two stacks sharing one would collect each other's mixes.
 2. Deploy with Docker Compose
 
 Service runs on port 4000.
+
+## Updates that wait until nobody is using it
+
+The image carries a Watchtower
+[pre-update hook](https://watchtower.nickfedor.com/latest/advanced-features/lifecycle-hooks/)
+that skips an update while a bake runs, a watch party is connected, or anyone has
+used the app in the last 10 minutes. Watchtower ignores it unless hooks are
+switched on for the Watchtower container:
+
+```yaml
+environment:
+  WATCHTOWER_LIFECYCLE_HOOKS: "true"
+```
+
+`docker compose up -d` by hand still replaces the container at once.
+
+## Keeping logs across updates
+
+Docker's default log file is deleted with the container. On a systemd host, send
+the app's log to the journal instead, and read it with
+`journalctl CONTAINER_NAME=vrchat-jellyfin`:
+
+```yaml
+logging:
+  driver: journald
+```

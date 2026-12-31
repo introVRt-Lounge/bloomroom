@@ -30,6 +30,7 @@ import {
     findReusableFanoutJob,
     getFanoutJob,
     loadFanoutJobs,
+    runningFanoutJobs,
     startFanoutJob,
 } from "../oci/fanoutJobs";
 import {
@@ -42,6 +43,7 @@ import {
     createAudioJob,
     getAudioJob,
     loadAudioJobs,
+    runningAudioJobs,
     startAudioJob,
 } from "../audio/audioJobs";
 import { runAlbumBakeJob, audioBakeDir, deleteBakedFile } from "../audio/albumStream";
@@ -54,6 +56,7 @@ import {
 } from "../audio/listenMix";
 import { ALL_KEYS, camelotCode, compatibleKeys, wantKeyShift } from "../audio/camelot";
 import { factFilter, withFacts } from "../audio/mixFilters";
+import { createActivity } from "./activity";
 import { runMixBuddy } from "../audio/mixBuddyService";
 import { listenToCart } from "../audio/mixBuddyListen";
 import { warmTrackFacts } from "../audio/trackFacts";
@@ -137,6 +140,8 @@ client.setAuthListener((ready) => {
     if (!ready) void authenticateWithRetry();
 });
 
+const activity = createActivity();
+app.use(activity.track);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -144,6 +149,8 @@ app.use("/assets", express.static("dist/client"));
 
 function requireJellyfin(req: express.Request, res: express.Response, next: express.NextFunction) {
     if (!jellyfinReady) {
+        // Retry-After marks it temporary, so clients wait it out (#302).
+        res.set("Retry-After", "2");
         res.status(503).json({ error: "Jellyfin authentication not ready; retry shortly." });
         return;
     }
@@ -206,6 +213,19 @@ app.get("/", (req, res) => {
 
 app.get("/healthz", (_req, res) => {
     res.json({ ok: true, jellyfinReady });
+});
+
+/** For the Watchtower pre-update hook inside this container, so loopback only. */
+app.get("/busy", (req, res) => {
+    if (!/^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress ?? "")) {
+        res.status(404).json({ error: "Not found" });
+        return;
+    }
+    const reason = activity.busyReason({
+        bakes: runningAudioJobs() + runningFanoutJobs(),
+        watchers: watchSockets.clients.size,
+    });
+    res.status(reason ? 503 : 200).json({ busy: Boolean(reason), reason });
 });
 
 function requireSiteFeature(
@@ -796,7 +816,9 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
         );
     } catch (error) {
         console.error("Mix buddy failed:", error);
-        res.status(500).json({ error: "Mix buddy could not read this cart" });
+        res.status(500).json({
+            error: "The server hit an error working through this cart. It is recorded in the server log.",
+        });
     }
 });
 
@@ -1444,7 +1466,7 @@ startPrewarmSchedule(
 console.log("Starting VRChat Jellyfin server...");
 
 const server = http.createServer(app);
-attachWatchTogetherWs(server);
+const watchSockets = attachWatchTogetherWs(server);
 const port = parseInt(process.env.WEBSERVER_PORT || "4000");
 
 server.listen(port, () => {

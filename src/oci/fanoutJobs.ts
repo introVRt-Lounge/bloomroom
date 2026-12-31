@@ -188,6 +188,13 @@ async function updateJob(
 /**
  * Kick the bake+publish pipeline without holding the HTTP request.
  */
+/** Bakes this process is working on now; a restart would lose them. */
+const running = new Set<string>();
+
+export function runningFanoutJobs(): number {
+    return running.size;
+}
+
 export function startFanoutJob(jobId: string): void {
     if (!runner) {
         void updateJob(jobId, {
@@ -199,6 +206,7 @@ export function startFanoutJob(jobId: string): void {
     const job = jobs.get(jobId);
     if (!job) return;
 
+    running.add(jobId);
     void (async () => {
         try {
             await updateJob(jobId, { status: "baking", error: undefined });
@@ -223,7 +231,7 @@ export function startFanoutJob(jobId: string): void {
             console.error(`OCI HLS fan-out failed job=${jobId}:`, err);
             await updateJob(jobId, { status: "failed", error: message });
         }
-    })();
+    })().finally(() => running.delete(jobId));
 }
 
 export function fanoutJobPublicView(job: FanoutJobRecord) {

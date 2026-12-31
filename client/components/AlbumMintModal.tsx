@@ -12,6 +12,7 @@ import {
   Checkbox,
 } from '@heroui/react';
 import { fetchUiConfig, type StreamDurationOption } from '../uiConfig';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 
 interface AlbumMintModalProps {
   isOpen: boolean;
@@ -134,13 +135,12 @@ function AlbumMintModal({
     if (!proxyId) return;
     setRevoking(true);
     try {
-      const response = await fetch(`/streams/${proxyId}/revoke`, { method: 'POST' });
-      if (!response.ok) throw new Error(`Revoke failed: ${response.status}`);
+      await apiFetch(`/streams/${proxyId}/revoke`, { method: 'POST' }, { repeatable: true });
       setRevoked(true);
       setGeneratedUrl('');
       setProxyId('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not kill this link');
+      setError(`Could not kill this link. ${failureReason(err)}`);
     } finally {
       setRevoking(false);
     }
@@ -149,7 +149,7 @@ function AlbumMintModal({
   const loadMix = async (seed: string, count: number, cancelled: () => boolean) => {
     if (!previewPath) return;
     const url = `${previewPath}?seed=${encodeURIComponent(seed)}&count=${count}`;
-    const response = await fetch(url);
+    const response = await apiFetch(url);
     const data = (await response.json().catch(() => ({}))) as {
       tracks?: Array<{ itemId: string; name: string | null; artist: string | null }>;
       seed?: string;
@@ -159,7 +159,7 @@ function AlbumMintModal({
       error?: string;
     };
     if (cancelled()) return;
-    if (!response.ok || !Array.isArray(data.tracks)) {
+    if (!Array.isArray(data.tracks)) {
       throw new Error(data.error || 'Could not build this mix');
     }
     setPreviewError(null);
@@ -201,7 +201,7 @@ function AlbumMintModal({
       setMixSeed(seed);
       loadMix(seed, 20, () => cancelled).catch((err) => {
         if (!cancelled) {
-          setPreviewError(err instanceof Error ? err.message : 'Could not build this mix');
+          setPreviewError(`Could not build this mix. ${failureReason(err)}`);
         }
       });
     }
@@ -217,7 +217,7 @@ function AlbumMintModal({
     try {
       await loadMix(mixSeed, mixCount + 20, () => false);
     } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Could not extend this mix');
+      setPreviewError(`Could not extend this mix. ${failureReason(err)}`);
     } finally {
       setExtending(false);
     }
@@ -229,7 +229,7 @@ function AlbumMintModal({
     setError(null);
     setProgress({ phase: 'queued', percent: 0, label: 'Starting album bake…' });
     try {
-      const response = await fetch(streamPath || `/albums/${albumId}/stream`, {
+      const response = await apiFetch(streamPath || `/albums/${albumId}/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -239,12 +239,6 @@ function AlbumMintModal({
         ),
       });
       let data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!response.ok && response.status !== 202) {
-        throw new Error(
-          (typeof data.error === 'string' && data.error) ||
-            `Album bake failed: ${response.status}`,
-        );
-      }
       const statusUrl =
         typeof data.statusUrl === 'string'
           ? data.statusUrl
@@ -282,14 +276,8 @@ function AlbumMintModal({
           setMixTracks(data.tracks as BakeTrack[]);
         }
         await new Promise((r) => setTimeout(r, 800));
-        const poll = await fetch(statusUrl);
+        const poll = await apiFetch(statusUrl);
         data = (await poll.json().catch(() => ({}))) as Record<string, unknown>;
-        if (!poll.ok) {
-          throw new Error(
-            (typeof data.error === 'string' && data.error) ||
-              `Album bake status failed: ${poll.status}`,
-          );
-        }
       }
       if (data.status !== 'ready' || typeof data.proxyId !== 'string') {
         throw new Error('Album bake timed out');

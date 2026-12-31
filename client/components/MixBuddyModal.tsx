@@ -17,6 +17,7 @@ import {
 import { useMixCart } from '../MixCartContext';
 import { chimeMuted, playChime, setChimeMuted, unlockChime } from '../mixBuddyChime';
 import { formatOffsetMs } from '../../src/audio/listenCue';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 import type { ListenEvent, ListenStage } from '../../src/audio/mixBuddyListen';
 import type { BuddyResult, BuddyRow } from '../../src/audio/mixBuddyService';
 import type { BuddyJoin } from '../../src/audio/mixBuddy';
@@ -102,12 +103,16 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
   const request = JSON.stringify([trackIds, pinnedIds]);
 
   const ask = async (fix: boolean): Promise<BuddyResult> => {
-    const response = await fetch('/listen/cart/mixbuddy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trackIds, pinnedIds, seenIds: [...seen.current], fix }),
-    });
-    if (!response.ok) throw new Error(String(response.status));
+    // Judging and fixing only read, so a restart can be waited out.
+    const response = await apiFetch(
+      '/listen/cart/mixbuddy',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackIds, pinnedIds, seenIds: [...seen.current], fix }),
+      },
+      { repeatable: true },
+    );
     return response.json();
   };
 
@@ -124,16 +129,26 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
     setListening(true);
     setHeard({});
     (async () => {
-      const response = await fetch('/listen/cart/mixbuddy/listen', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ trackIds }),
-        signal: abort.signal,
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      await readLines(response, (event) => {
-        if (event.stage !== 'known') announce.current = true;
-        setHeard((now) => ({ ...now, [event.itemId]: event }));
+      const listen = async () => {
+        const response = await apiFetch(
+          '/listen/cart/mixbuddy/listen',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trackIds }),
+            signal: abort.signal,
+          },
+          { repeatable: true },
+        );
+        await readLines(response, (event) => {
+          if (event.stage !== 'known') announce.current = true;
+          setHeard((now) => ({ ...now, [event.itemId]: event }));
+        });
+      };
+      // A restart can cut the stream half way; what was heard is kept, so ask again once.
+      await listen().catch((err) => {
+        if (abort.signal.aborted) throw err;
+        return listen();
       });
       const data = await ask(false);
       if (abort.signal.aborted) return;
@@ -141,10 +156,10 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
       setListening(false);
       if (announce.current) playChime();
       announce.current = false;
-    })().catch(() => {
+    })().catch((err) => {
       if (abort.signal.aborted) return;
       setListening(false);
-      setError('Mix buddy could not read this cart.');
+      setError(`Mix buddy could not read this cart. ${failureReason(err)}`);
     });
     return () => abort.abort();
   }, [isOpen, request]);
@@ -178,8 +193,8 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
       // A changed cart is judged again and chimes then; an unchanged one now.
       if (data.swaps?.length) announce.current = true;
       else playChime();
-    } catch {
-      setError('Fix my mix failed. Your cart is unchanged.');
+    } catch (err) {
+      setError(`Fix my mix failed. ${failureReason(err)} Your cart is unchanged.`);
     } finally {
       setBusy(false);
     }

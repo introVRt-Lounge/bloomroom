@@ -16,6 +16,10 @@ COPY . /app
 RUN npm install
 RUN npm run build
 
+# Watchtower, when run with lifecycle hooks enabled, waits for the app to be
+# idle before replacing it (#302).
+LABEL com.centurylinklabs.watchtower.lifecycle.pre-update="node /app/scripts/watchtower-pre-update.js"
+
 # Prod must not use nodemon: JSON stores under /data (and similar) rewrite on
 # boot and would restart-loop the process. Local compose can override to start:docker.
 CMD ["npm", "start"]

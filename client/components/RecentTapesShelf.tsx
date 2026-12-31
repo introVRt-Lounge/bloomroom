@@ -9,7 +9,8 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Card, CardBody, Input } from '@heroui/react';
+import { Button, Card, CardBody, Input, addToast } from '@heroui/react';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 
@@ -67,12 +68,15 @@ function RecentTapesShelf() {
 
   const load = useCallback(() => {
     const query = namedOnly ? '?limit=20&named=true' : '?limit=8';
-    fetch(`/listen/ledger/recent${query}`)
-      .then((response) => (response.ok ? response.json() : { tapes: [] }))
+    apiFetch(`/listen/ledger/recent${query}`)
+      .then((response) => response.json())
       .then((data: { tapes?: Tape[] }) => {
         setTapes(Array.isArray(data.tapes) ? data.tapes : []);
       })
-      .catch(() => setTapes([]));
+      .catch((err) => {
+        setTapes([]);
+        addToast({ title: `Could not load recent pressings. ${failureReason(err)}`, color: 'danger' });
+      });
   }, [namedOnly]);
 
   useEffect(load, [load]);
@@ -80,11 +84,15 @@ function RecentTapesShelf() {
   if (tapes.length === 0 && !namedOnly) return null;
 
   const saveName = async (id: string, value: string) => {
-    await fetch(`/listen/ledger/${id}/name`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: value }),
-    }).catch(() => undefined);
+    await apiFetch(
+      `/listen/ledger/${id}/name`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: value }),
+      },
+      { repeatable: true },
+    ).catch((err) => addToast({ title: `Name not saved. ${failureReason(err)}`, color: 'danger' }));
     setNaming(null);
     load();
   };
@@ -103,7 +111,9 @@ function RecentTapesShelf() {
 
   const revoke = async (tape: Tape) => {
     if (!tape.proxyId) return;
-    await fetch(`/streams/${tape.proxyId}/revoke`, { method: 'POST' }).catch(() => undefined);
+    await apiFetch(`/streams/${tape.proxyId}/revoke`, { method: 'POST' }, { repeatable: true }).catch((err) =>
+      addToast({ title: `Link still live. ${failureReason(err)}`, color: 'danger' }),
+    );
     load();
   };
 

@@ -30,6 +30,7 @@ import SongRow, { type CartState, type IndexedRow } from '../components/SongRow'
 import MixCartPanel from '../components/MixCartPanel';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 
 type IndexInfo = {
   status: string;
@@ -137,6 +138,7 @@ function BuildMixPage() {
   // Bumped when a correction moves tracks between songs, to search again.
   const [revision, setRevision] = useState(0);
   const [songError, setSongError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const { albumRequestsEnabled } = useSiteConfig();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const positionRef = useRef(0);
@@ -189,10 +191,11 @@ function BuildMixPage() {
     setLoadingMore(false);
     loadingRef.current = false;
     const timer = window.setTimeout(() => {
-      fetch(searchUrl(0))
-        .then((response) => (response.ok ? response.json() : { tracks: [] }))
+      apiFetch(searchUrl(0))
+        .then((response) => response.json())
         .then((data: { tracks?: IndexedRow[]; total?: number; index?: IndexInfo }) => {
           if (mine !== generation.current) return;
+          setLoadError('');
           setRows(Array.isArray(data.tracks) ? data.tracks : []);
           setRowsFor(searchUrl(0));
           setTotal(typeof data.total === 'number' ? data.total : 0);
@@ -203,8 +206,9 @@ function BuildMixPage() {
           const top = (listRef.current?.offsetTop ?? 0) - (headerRef.current?.offsetHeight ?? 0);
           if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top) });
         })
-        .catch(() => {
+        .catch((err) => {
           if (mine !== generation.current) return;
+          setLoadError(`Search failed. ${failureReason(err)}`);
           setRows([]);
           setTotal(0);
         })
@@ -225,11 +229,8 @@ function BuildMixPage() {
     loadingRef.current = true;
     setLoadingMore(true);
     setMoreError(false);
-    fetch(searchUrl(rows.length))
-      .then((response) => {
-        if (!response.ok) throw new Error(String(response.status));
-        return response.json();
-      })
+    apiFetch(searchUrl(rows.length))
+      .then((response) => response.json())
       .then((data: { tracks?: IndexedRow[]; total?: number }) => {
         if (mine !== generation.current) return;
         const seen = new Set(rows.map((r) => r.itemId));
@@ -238,8 +239,10 @@ function BuildMixPage() {
         // Nothing new means the end, whatever the count said.
         setTotal(fresh.length ? (data.total ?? 0) : rows.length);
       })
-      .catch(() => {
-        if (mine === generation.current) setMoreError(true);
+      .catch((err) => {
+        if (mine !== generation.current) return;
+        setMoreError(true);
+        setLoadError(`Could not load more tracks. ${failureReason(err)}`);
       })
       .finally(() => {
         if (mine !== generation.current) return;
@@ -272,17 +275,20 @@ function BuildMixPage() {
 
   useEffect(() => {
     if (!libraryId) return;
-    fetch(`/music/${libraryId}/index/genres`)
-      .then((response) => (response.ok ? response.json() : { genres: [] }))
+    apiFetch(`/music/${libraryId}/index/genres`)
+      .then((response) => response.json())
       .then((data: { genres?: Array<{ genre: string; tracks: number }> }) =>
         setGenres(Array.isArray(data.genres) ? data.genres : []),
       )
-      .catch(() => setGenres([]));
+      .catch((err) => {
+        setGenres([]);
+        setLoadError(`Could not load genres. ${failureReason(err)}`);
+      });
   }, [libraryId, index?.trackCount]);
 
   useEffect(() => {
-    fetch('/music/keys')
-      .then((response) => (response.ok ? response.json() : { keys: [] }))
+    apiFetch('/music/keys')
+      .then((response) => response.json())
       .then((data: { keys?: KeyOption[] }) =>
         setKeys(
           [...(data.keys ?? [])].sort(
@@ -290,7 +296,10 @@ function BuildMixPage() {
           ),
         ),
       )
-      .catch(() => setKeys([]));
+      .catch((err) => {
+        setKeys([]);
+        setLoadError(`Could not load keys. ${failureReason(err)}`);
+      });
   }, []);
 
   // While the first build runs, keep asking - it is a long job by design.
@@ -340,7 +349,12 @@ function BuildMixPage() {
       const failed = () => {
         if (audioRef.current !== audio) return;
         stop();
-        setPreviewError(`Could not preview ${row.name || 'that track'}.`);
+        const failure = `Could not preview ${row.name || 'that track'}.`;
+        // An audio element keeps its reason to itself, so ask the server for one.
+        void apiFetch('/healthz', {}, { attempts: 1 }).then(
+          () => setPreviewError(`${failure} The server could not play it.`),
+          (err) => setPreviewError(`${failure} ${failureReason(err)}`),
+        );
       };
       audio.addEventListener('timeupdate', () => {
         if (audioRef.current === audio) moveTo(at + audio.currentTime);
@@ -433,8 +447,7 @@ function BuildMixPage() {
 
   const loadVersions = async (song: IndexedRow): Promise<IndexedRow[]> => {
     const params = new URLSearchParams(keyParam ? { key: keyParam } : {});
-    const response = await fetch(`/music/song/${song.itemId}?${params}`);
-    if (!response.ok) throw new Error(String(response.status));
+    const response = await apiFetch(`/music/song/${song.itemId}?${params}`);
     return ((await response.json()) as { versions: IndexedRow[] }).versions;
   };
 
@@ -453,22 +466,23 @@ function BuildMixPage() {
           setOpen((current) => (song.song in current ? { ...current, [song.song]: versions } : current));
         }
       })
-      .catch(() => {
-        setSongError(`Could not open ${song.name || 'that song'}.`);
+      .catch((err) => {
+        setSongError(`Could not open ${song.name || 'that song'}. ${failureReason(err)}`);
         setOpen(({ [song.song]: _failed, ...rest }) => rest);
       });
   };
 
   const change = async (path: string, method: string, body?: unknown) => {
     setSongError('');
-    const response = await fetch(path, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!response.ok) {
-      setSongError('That change was not saved.');
-      throw new Error(String(response.status));
+    try {
+      await apiFetch(path, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (err) {
+      setSongError(`That change was not saved. ${failureReason(err)}`);
+      throw err;
     }
   };
 
@@ -692,9 +706,10 @@ function BuildMixPage() {
                 type="button"
                 className="underline"
                 onClick={() => {
-                  void fetch(`/music/${libraryId}/index`, { method: 'POST' })
-                    .then((r) => (r.ok ? r.json() : null))
-                    .then((d: IndexInfo | null) => d && setIndex({ ...d, building: true }));
+                  void apiFetch(`/music/${libraryId}/index`, { method: 'POST' })
+                    .then((r) => r.json())
+                    .then((d: IndexInfo) => setIndex({ ...d, building: true }))
+                    .catch((err) => setLoadError(`Rescan did not start. ${failureReason(err)}`));
                 }}
               >
                 Rescan
@@ -777,6 +792,12 @@ function BuildMixPage() {
           {previewError && (
             <p className="mt-1 text-sm text-amber-300" role="alert" data-testid="preview-error">
               {previewError}
+            </p>
+          )}
+
+          {loadError && (
+            <p className="mt-1 text-sm text-amber-300" role="alert" data-testid="load-error">
+              {loadError}
             </p>
           )}
 
