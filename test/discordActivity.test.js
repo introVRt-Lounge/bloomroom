@@ -23,7 +23,7 @@ async function start(t, { tape, now, verifyProxy } = {}) {
     const current = tape === undefined
         ? { id: "t1", title: "Tape", filePath: path.join(dir, "tape.mp4"), tracks: [], totalMs: 10000 }
         : tape;
-    const server = createActivityServer({ clientId: "123", api, tape: () => current, staticDir: dir, now, heartbeatMs: 20, verifyProxy });
+    const server = createActivityServer({ clientId: "123", api, shelf: () => (current ? [current] : []), staticDir: dir, now, heartbeatMs: 20, verifyProxy });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     const sockets = [];
@@ -50,7 +50,15 @@ async function start(t, { tape, now, verifyProxy } = {}) {
             else inbox.push(message);
         });
         const next = () => inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => waiting.push(r));
-        return { ws, next, send: (m) => ws.send(JSON.stringify(m)) };
+        const send = (m) => ws.send(JSON.stringify(m));
+        /** Take a tape off the shelf, and leave it paused at the top. */
+        const open = async (tapeId = "t1") => {
+            send({ type: "tape", tapeId });
+            await next();
+            send({ type: "pause" });
+            return next();
+        };
+        return { ws, next, send, open };
     };
     return { base, signIn, connect, server };
 }
@@ -90,6 +98,7 @@ test("listeners in one instance share play, seek and pause; others do not", asyn
     const { signIn, connect } = await start(t);
     const a = connect(await sessionOf(await signIn("a")));
     assert.equal((await a.next()).listeners, 1);
+    await a.open();
     const b = connect(await sessionOf(await signIn("b")));
     const joined = await b.next();
     assert.equal(joined.listeners, 2);
@@ -186,12 +195,13 @@ test("a replaced tape is announced and starts from the top", async (t) => {
     const session = await sessionOf(await signIn("a"));
     const a = connect(session);
     await a.next();
+    await a.open();
     a.send({ type: "seek", positionSec: 5 });
     await a.next();
     Object.assign(tape, { id: "t2", title: "Two" });
     clock += 3000;
     const next = await a.next();
-    assert.equal(next.tape.id, "t2");
+    assert.equal(next.tape, null, "the one that was playing has left the shelf");
     assert.equal(next.state.positionSec, 0);
     assert.equal((await fetch(`${base}/media/${session}/t1`)).status, 404);
 });
@@ -225,4 +235,49 @@ test("a request signed by Discord's proxy is not crowded out by strangers", asyn
     const forged = { ...signed, "x-signature-ed25519": Buffer.alloc(64).toString("base64") };
     assert.equal((await post("member", forged)).status, 429);
     assert.equal(callerKey("2001:db8:1:2:aaaa::1"), callerKey("2001:db8:1:2::ffff"));
+});
+
+test("the shelf lists what may be played, and only the host changes a playing tape", async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shelf-"));
+    fs.writeFileSync(path.join(dir, "a.mp4"), "a");
+    const tape = (id) => ({ id, title: id, filePath: path.join(dir, "a.mp4"), tracks: [], totalMs: 60_000 });
+    let clock = 1_000_000;
+    const server = createActivityServer({ clientId: "1", api, shelf: () => [tape("one"), tape("two")], staticDir: dir, now: () => clock });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    t.after(() => {
+        server.closeAllConnections();
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    assert.equal((await fetch(`${base}/api/tapes/guess`)).status, 401);
+    const signIn = async (code) =>
+        (await (await fetch(`${base}/api/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code, instanceId: "i" }),
+        })).json()).session;
+    const session = await signIn("a");
+    const list = await (await fetch(`${base}/api/tapes/${session}`)).text();
+    assert.deepEqual(JSON.parse(list).tapes.map((x) => x.id), ["one", "two"]);
+    assert.ok(!list.includes("filePath") && !list.includes(dir));
+    assert.equal((await fetch(`${base}/media/${session}/three`)).status, 404);
+
+    const ws = new WebSocket(`${base.replace("http", "ws")}/ws/${session}`);
+    const inbox = [];
+    ws.on("message", (raw) => inbox.push(JSON.parse(String(raw))));
+    t.after(() => ws.terminate());
+    const next = async () => {
+        while (!inbox.length) await new Promise((r) => setTimeout(r, 5));
+        return inbox.shift();
+    };
+    assert.equal((await next()).tape, null, "the Activity opens on the shelf");
+    ws.send(JSON.stringify({ type: "tape", tapeId: "one" }));
+    let room = await next();
+    assert.deepEqual([room.tape.id, room.state.paused, room.canChange], ["one", false, true]);
+    // No host here (there is no shared mix), so anyone may change it.
+    ws.send(JSON.stringify({ type: "tape", tapeId: "two" }));
+    assert.equal((await next()).tape.id, "two");
+    ws.send(JSON.stringify({ type: "tape", tapeId: "nope" }));
+    assert.match((await next()).text, /no longer on the shelf/);
 });

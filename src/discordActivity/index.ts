@@ -2,8 +2,9 @@
  * Start the Discord Activity listener when it is configured (#399).
  *
  * Off unless DISCORD_ACTIVITY_PORT and the Discord app's credentials are set.
- * The tape on offer is the newest live one named DISCORD_ACTIVITY_TAPE
- * ("discord" by default), so it is chosen from the tape history in the UI.
+ * The Activity shows a shelf of tapes: the ones shared from the web app and the
+ * ones recorded in it. DISCORD_ACTIVITY_TAPE ("discord" by default) only names
+ * the tape carried onto the shelf when upgrading.
  */
 import { existsSync } from "fs";
 import path from "path";
@@ -11,30 +12,39 @@ import type { RequestHandler } from "express";
 import ProxyManager from "../jellyfin/proxy/proxyManager";
 import { allowedBakeRoots } from "../audio/bakeDir";
 import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
-import { listTapes, LEDGER_MAX_ENTRIES } from "../audio/listenLedger";
+import { adoptNamedTape, listTapes } from "../audio/listenLedger";
 import { discordApi } from "./discordApi";
 import type { MixLibrary } from "./mixLibrary";
 import { proxyVerifier } from "./signInLimits";
 import { createActivityServer, type ActivityTape } from "./server";
 
-export function tapeNamed(name: string): ActivityTape | null {
-    const wanted = name.trim().toLowerCase();
-    for (const entry of listTapes(LEDGER_MAX_ENTRIES, new Date(), { namedOnly: true })) {
-        if (entry.status !== "live" || entry.name?.trim().toLowerCase() !== wanted) continue;
+/** Every tape on the shelf that can be played right now, newest first. */
+export function shelfTapes(tapeName: string): ActivityTape[] {
+    adoptNamedTape(tapeName);
+    const shelf: ActivityTape[] = [];
+    for (const entry of listTapes(Number.MAX_SAFE_INTEGER)) {
+        if (!entry.inDiscordAt || entry.status !== "live") continue;
         const proxy = entry.proxyId ? ProxyManager.getProxy(entry.proxyId) : undefined;
         const filePath = proxy ? bakedAudioFilePath(proxy) : null;
         if (!filePath || !isSafeBakedPath(filePath, allowedBakeRoots())) continue;
         if (!existsSync(filePath)) continue;
         const rows = entry.timeline?.tracks ?? [];
-        return {
+        shelf.push({
             id: entry.id,
-            title: entry.label,
+            title: entry.name || entry.label,
             filePath,
-            tracks: rows.map(({ name, artist, startMs }) => ({ name, artist, startMs })),
+            tracks: rows.map(({ itemId, name, artist, startMs }) => ({
+                name,
+                artist,
+                startMs,
+                by: entry.addedBy?.[itemId],
+            })),
             totalMs: entry.timeline?.totalMs ?? null,
-        };
+            recordedAt: entry.recordedAt,
+            expiresAt: entry.expiresAt,
+        });
     }
-    return null;
+    return shelf;
 }
 
 /** Returns how many people are listening right now, for the restart check. */
@@ -68,7 +78,7 @@ export function startDiscordActivity(track?: RequestHandler, library?: MixLibrar
         }),
         library,
         verifyProxy: proxyVerifier(env("DISCORD_PUBLIC_KEY"), config.appId),
-        tape: () => tapeNamed(tapeName),
+        shelf: () => shelfTapes(tapeName),
         staticDir: path.resolve("dist/activity"),
         track,
     });

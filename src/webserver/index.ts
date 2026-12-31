@@ -124,6 +124,7 @@ import {
     markRevoked,
     markExtended,
     nameTape,
+    shareInDiscord,
     recordTape,
     repairLedgerArtists,
 } from "../audio/listenLedger";
@@ -1183,6 +1184,20 @@ app.post("/listen/ledger/:id/name", async (req, res) => {
         return;
     }
     res.json({ id: entry.id, name: entry.name ?? null });
+});
+
+/** On or off the Discord Activity's shelf (#438). */
+app.post("/listen/ledger/:id/share", express.json({ limit: "1kb" }), async (req, res) => {
+    if (typeof req.body?.on !== "boolean") {
+        res.status(400).json({ error: "Say whether to share it" });
+        return;
+    }
+    const entry = await shareInDiscord(req.params.id, req.body.on);
+    if (!entry) {
+        res.status(404).json({ error: "That tape is no longer in the ledger" });
+        return;
+    }
+    res.json({ id: entry.id, inDiscordAt: entry.inDiscordAt });
 });
 
 /**
