@@ -186,6 +186,15 @@ Go to the web interface (default port is 4000), select media, and copy the link.
 
 For albums: **Listen** → music library → latest 20 or search → album → **Make one stream**. Wait until the mint sheet shows the URL (the bake has to finish). Paste that URL into the video player. Unity players need the MP4; they do not play a bare MP3 link.
 
+## Licence
+
+Bloomroom's own source is [MIT](LICENSE). The published images also carry software
+under other licences, including the GPL: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**DJ analysis is for non-commercial use only**, including the analyser image,
+because of the models it uses. See [licence limits](docs/dj-sets.md#licence-limits).
+
 ## Progress
 
 - [x] Jellyfin stream proxy (capability URLs)

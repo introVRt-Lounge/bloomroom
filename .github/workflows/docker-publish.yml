@@ -98,6 +98,9 @@ jobs:
           images: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/bloomroom
             ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/vrchat-jellyfin
+          # Without this the label is the repository's licence, which covers only our code.
+          labels: |
+            org.opencontainers.image.licenses=MIT AND GPL-2.0-only AND GPL-3.0-or-later
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
@@ -163,6 +166,8 @@ jobs:
           images: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/bloomroom-dj-analyze
             ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/vrchat-jellyfin-dj-analyze
+          labels: |
+            org.opencontainers.image.licenses=MIT AND BSD-2-Clause AND GPL-2.0-or-later AND CC-BY-NC-SA-4.0
 
       - name: Build and push the analyser image
         uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
