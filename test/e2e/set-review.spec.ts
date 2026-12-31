@@ -59,8 +59,27 @@ test("shows the mix, the join and what is left off, and records the order shown"
     const posted: unknown[] = [];
     await page.route("**/listen/cart/stream", (route) => {
         posted.push(route.request().postDataJSON());
-        return route.fulfill({ json: { status: "ready", proxyId: "cap-abc", jobId: "j" } });
+        return route.fulfill({ json: { status: "baking", jobId: "j" } });
     });
+    let painted = false;
+    await page.route("**/albums/jobs/j", (route) =>
+        route.fulfill({
+            json: painted
+                ? { status: "ready", proxyId: "cap-abc", jobId: "j" }
+                : {
+                      status: "baking",
+                      jobId: "j",
+                      previewSeq: 1,
+                      progress: { phase: "join", percent: 80, label: "Painting MilkDrop visuals" },
+                  },
+        }),
+    );
+    await page.route("**/albums/jobs/j/preview.jpg*", (route) =>
+        route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="#7a1fa2"/></svg>',
+        }),
+    );
     await page.addInitScript((tracks) => {
         window.localStorage.setItem("listen.mixCart.v1", JSON.stringify(tracks));
     }, SAMPLE_TRACKS.map((t) => ({ ...t, song: null, runtimeTicks: 3_000_000_000 })));
@@ -88,6 +107,9 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await page.getByRole("button", { name: "Record this tape" }).click();
     await page.getByRole("button", { name: "Make one stream" }).click();
     await expect.poll(() => posted.length).toBe(1);
+    await expect(page.getByAltText("Latest frame of your video as it renders")).toBeVisible();
+    painted = true;
+    await expect(page.getByAltText("Latest frame of your video as it renders")).toBeHidden();
     expect(posted[0]).toMatchObject({ trackIds: ["t2", "t1"], continuous: true, reorder: false });
     expect(bakeRequests).toEqual([]);
 });

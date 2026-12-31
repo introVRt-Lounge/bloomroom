@@ -278,6 +278,23 @@ export async function updateAudioJobProgress(
     return updateJob(jobId, tracks ? { progress, tracks } : { progress });
 }
 
+/** Frames of renders in flight. Memory only: a picture of a finished bake is the video itself. */
+const previews = new Map<string, { jpeg: Buffer; seq: number }>();
+
+export function setAudioJobPreview(jobId: string, jpeg: Buffer): void {
+    const cur = previews.get(jobId);
+    if (cur?.jpeg.equals(jpeg)) return;
+    previews.set(jobId, { jpeg, seq: (cur?.seq ?? 0) + 1 });
+}
+
+export function getAudioJobPreview(jobId: string): Buffer | undefined {
+    return previews.get(jobId)?.jpeg;
+}
+
+export function clearAudioJobPreview(jobId: string): void {
+    previews.delete(jobId);
+}
+
 export function audioJobPublicView(job: AudioJobRecord) {
     return {
         jobId: job.jobId,
@@ -291,6 +308,7 @@ export function audioJobPublicView(job: AudioJobRecord) {
         expiresAt: job.result?.expiresAt,
         statusUrl: `/albums/jobs/${job.jobId}`,
         tracks: job.tracks || [],
+        previewSeq: previews.get(job.jobId)?.seq,
         timeline: job.timeline,
         progress: job.progress || {
             phase: job.status === "ready" ? "ready" : job.status === "failed" ? "failed" : "queued",

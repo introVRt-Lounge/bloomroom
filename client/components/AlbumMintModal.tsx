@@ -100,6 +100,7 @@ function AlbumMintModal({
   const [warning, setWarning] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [progress, setProgress] = useState<BakeProgress | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [durations, setDurations] = useState<StreamDurationOption[]>([
     { id: '24h', label: '24 hours', hours: 24, extended: false },
   ]);
@@ -230,6 +231,7 @@ function AlbumMintModal({
     setWarning(null);
     setLoading(true);
     setError(null);
+    setPreview(null);
     setProgress({ phase: 'queued', percent: 0, label: 'Starting album bake…' });
     try {
       const response = await apiFetch(streamPath || `/albums/${albumId}/stream`, {
@@ -278,6 +280,9 @@ function AlbumMintModal({
         if (Array.isArray(data.tracks)) {
           setMixTracks(data.tracks as BakeTrack[]);
         }
+        setPreview(
+          typeof data.previewSeq === 'number' ? `${statusUrl}/preview.jpg?n=${data.previewSeq}` : null,
+        );
         await new Promise((r) => setTimeout(r, 800));
         const poll = await apiFetch(statusUrl);
         data = (await poll.json().catch(() => ({}))) as Record<string, unknown>;
@@ -437,6 +442,16 @@ function AlbumMintModal({
                 showValueLabel
               />
               <p className="text-sm text-blue-300">{progress?.label}</p>
+              {preview && progress.phase !== 'ready' && (
+                <figure className="space-y-1">
+                  <img
+                    src={preview}
+                    alt="Latest frame of your video as it renders"
+                    className="aspect-video w-full rounded-lg bg-black object-cover"
+                  />
+                  <figcaption className="lounge-eyebrow">Rendering now</figcaption>
+                </figure>
+              )}
             </div>
           )}
           {previewError && (

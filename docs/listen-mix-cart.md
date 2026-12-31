@@ -151,7 +151,9 @@ the bake key so a different combination is a different capability:
 | `visualize` | `:viz2` | Render MilkDrop visuals instead of cover art |
 
 `beatmatch` and `continuous` need the DJ analyser; `visualize` needs a visual
-baker. What happens when either is unavailable is set out in
+baker. While visuals render, the recording dialog shows the latest frame
+(`GET /albums/jobs/:jobId/preview.jpg`) from a baker that offers one; an older baker shows the
+progress bar alone. What happens when either is unavailable is set out in
 [dj-sets.md](dj-sets.md) - in short, the bake degrades rather than failing.
 
 ### Text tracklist to one VRChat URL

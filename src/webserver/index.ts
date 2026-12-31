@@ -42,6 +42,7 @@ import {
     configureAudioJobs,
     createAudioJob,
     getAudioJob,
+    getAudioJobPreview,
     loadAudioJobs,
     runningAudioJobs,
     startAudioJob,
@@ -602,6 +603,15 @@ app.get("/albums/jobs/:jobId", requireJellyfin, (req, res) => {
         return;
     }
     res.json(audioJobPublicView(job));
+});
+
+app.get("/albums/jobs/:jobId/preview.jpg", requireJellyfin, (req, res) => {
+    const frame = getAudioJobPreview(req.params.jobId);
+    if (!frame) {
+        res.status(404).end();
+        return;
+    }
+    res.set("Cache-Control", "no-store").type("image/jpeg").send(frame);
 });
 
 app.get("/albums/:albumId", requireJellyfin, async (req, res) => {
