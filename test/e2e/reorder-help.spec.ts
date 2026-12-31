@@ -71,3 +71,28 @@ test("restores the best order without swapping or removing a track", async ({ pa
     await page.getByRole("button", { name: "Restore the best order" }).click();
     await expect.poll(() => order(page)).toEqual(NAMES);
 });
+
+test("offers a better spot for a weak join and moves only on confirm", async ({ page }) => {
+    await open(page);
+    await page.route("**/listen/cart/better-spot", (route) => {
+        const smooth = (fromId: string, toId: string) => ({ fromId, toId, verdict: "smooth", summary: "Smooth: same key, beats locked." });
+        route.fulfill({
+            json: {
+                spot: {
+                    itemId: "c",
+                    order: BEST,
+                    preview: { tracks: BEST.map((itemId) => ({ itemId })), joins: [smooth("a", "b"), smooth("b", "c")] },
+                },
+            },
+        });
+    });
+    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
+    await page.getByRole("button", { name: "Move it anyway" }).click();
+    await page.getByRole("button", { name: "Find a better spot" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Check this move" });
+    await expect(ask).toContainText("Move Sunrise to number 3. Now: 1 smooth, 1 risky. After: 2 smooth, 0 risky.");
+    expect((await order(page))[0]).toBe("Sunrise");
+    await page.screenshot({ path: "test-results/better-spot.png" });
+    await ask.getByRole("button", { name: "Move it", exact: true }).click();
+    await expect.poll(() => order(page)).toEqual(NAMES);
+});
