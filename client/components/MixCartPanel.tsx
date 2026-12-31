@@ -8,6 +8,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
@@ -90,6 +91,16 @@ function MixCartPanel() {
   const cart = useMixCart();
   const [editorOpen, setEditorOpen] = useState(false);
   const [bakeOpen, setBakeOpen] = useState(false);
+  /** The set being recorded, held still so the cart can change or empty underneath it. */
+  const [taping, setTaping] = useState<{
+    cartIds: string[];
+    trackIds: string[];
+    options: ReturnType<typeof mixOptions>;
+    story?: string[];
+    tracks: Array<{ itemId: string; name: string | null; artist: string | null }>;
+  } | null>(null);
+  const { libraryId } = useParams();
+  const navigate = useNavigate();
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   /** Touch path: tap a handle to pick up, tap a gap to drop. No sustained contact. */
@@ -176,7 +187,7 @@ function MixCartPanel() {
     setProposal(null);
   }, [idKey, style, reorder, keyShift, editorOpen]);
 
-  if (cart.count === 0) return null;
+  if (cart.count === 0 && !cart.recorded && !taping) return null;
 
   const rows = cueSheet(shown);
   const totalMs = plan ? plan.totalMs : cart.totalMs;
@@ -186,6 +197,12 @@ function MixCartPanel() {
   const overRuntime = totalMs > CART_MAX_RUNTIME_MS;
   const count = plan ? shown.length : cart.count;
   const summary = `${count} ${count === 1 ? 'track' : 'tracks'} · ${totalLabel}`;
+
+  const showPastMixes = () => {
+    const shelf = document.getElementById('recent-tapes');
+    if (shelf) shelf.scrollIntoView({ behavior: 'smooth' });
+    else navigate(`/listen/${libraryId}#recent-tapes`);
+  };
 
   const copyText = async (text: string) => {
     try {
@@ -404,6 +421,36 @@ function MixCartPanel() {
       {/* Keeps the fixed bar from covering the end of the page. */}
       <div className="h-20" aria-hidden="true" />
       {/* Summary bar: counts and one way in. Rows live in the editor. */}
+      {cart.count === 0 ? (
+        <aside
+          aria-label="Mix cart"
+          className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
+        >
+          <div className="flex w-full flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="lounge-eyebrow">Mix cart</p>
+              <p className="text-sm text-gray-300" data-testid="mix-cart-summary">
+                {cart.recorded ? 'Recorded and emptied' : 'Empty'}
+              </p>
+            </div>
+            {taping && (
+              <Button size="sm" color="primary" variant="flat" onPress={() => setBakeOpen(true)}>
+                Show that recording
+              </Button>
+            )}
+            {cart.recorded && (
+              <Button size="sm" variant="light" onPress={cart.bringBack}>
+                Bring those tracks back
+              </Button>
+            )}
+            {libraryId && (
+              <Button size="sm" variant="flat" onPress={showPastMixes}>
+                Past mixes
+              </Button>
+            )}
+          </div>
+        </aside>
+      ) : (
       <aside
         aria-label="Mix cart"
         className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
@@ -436,6 +483,7 @@ function MixCartPanel() {
           </Button>
         </div>
       </aside>
+      )}
 
       <Modal isOpen={editorOpen} onClose={() => setEditorOpen(false)} size="5xl"
         scrollBehavior="inside"
@@ -840,6 +888,13 @@ function MixCartPanel() {
               color="primary"
               isDisabled={overRuntime || loading || shown.length === 0}
               onPress={() => {
+                setTaping({
+                  cartIds: ids,
+                  trackIds: bakeIds,
+                  options,
+                  story: preview ? setStory(preview) : undefined,
+                  tracks: shown.map((track) => ({ itemId: track.itemId, name: track.name, artist: track.artist })),
+                });
                 setEditorOpen(false);
                 setBakeOpen(true);
               }}
@@ -857,17 +912,14 @@ function MixCartPanel() {
         onClose={() => setBakeOpen(false)}
         albumId="mix-cart"
         albumName="Mix cart"
-        trackCount={shown.length}
+        trackCount={taping?.tracks.length ?? shown.length}
         streamPath="/listen/cart/stream"
         heading="Record this tape"
-        bakeBody={{ trackIds: bakeIds }}
-        fixedOptions={options}
-        story={preview ? setStory(preview) : undefined}
-        initialTracks={shown.map((track) => ({
-          itemId: track.itemId,
-          name: track.name,
-          artist: track.artist,
-        }))}
+        bakeBody={{ trackIds: taping?.trackIds ?? bakeIds }}
+        fixedOptions={taping?.options ?? options}
+        story={taping?.story}
+        initialTracks={taping?.tracks}
+        onBaked={() => taping && cart.finishRecording(taping.cartIds)}
       />
     </>
   );
