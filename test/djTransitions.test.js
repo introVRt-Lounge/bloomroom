@@ -70,6 +70,22 @@ describe("join techniques (#377)", () => {
         assert.match(result.set.joins[0].move.why, /could not follow track 2/);
     });
 
+    it("still shifts a chosen join, blended or echoed", () => {
+        for (const [bpm, technique] of [[126, "blend"], [171, "echo"]]) {
+            const items = [report(124), { ...report(bpm), key: "A# minor" }].map((r, i) => ({
+                report: r,
+                loudnessLufs: -14,
+                artist: null,
+                name: `track ${i + 1}`,
+                id: `t${i + 1}`,
+                shiftAfter: i === 1 ? ["t1"] : undefined,
+            }));
+            const result = arrangeSet(items, { continuous: true, keepOrder: true, keepAll: true });
+            assert.deepEqual(result.shifts, [0, -1]);
+            assert.deepEqual(moves(result), [technique]);
+        }
+    });
+
     it("keeps a track too short for the auto-mix rule", () => {
         const result = arrange([report(126), report(126, { beats: 180 }), report(126)]);
         assert.deepEqual(result.dropped, []);
@@ -116,7 +132,7 @@ describe("join techniques on tape (#377)", () => {
             for (const move of cases) {
                 const overlap = { echo: 2000, cut: 15, loop: 4000 }[move.technique];
                 const mix = planDjMix({
-                    tracks: [{ durationMs: 30_000 }, { durationMs: 30_000 }],
+                    tracks: [{ durationMs: 30_000, keyShift: -1 }, { durationMs: 30_000 }],
                     requestedOverlapMs: 6000,
                     overlapsMs: [overlap],
                     moves: [move],
