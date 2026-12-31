@@ -26,7 +26,7 @@ test.describe("genre mix dialog", () => {
 
         const continuous = dialog.getByRole("checkbox", { name: /Continuous mix/i });
         await continuous.check();
-        await expect(dialog.getByRole("checkbox", { name: /running order/i })).toBeVisible();
+        await expect(dialog.getByRole("checkbox", { name: /track order/i })).toBeVisible();
     });
 
     test("sends the DJ options the operator ticked", async ({ page }) => {
@@ -36,7 +36,7 @@ test.describe("genre mix dialog", () => {
 
         await dialog.getByRole("checkbox", { name: /DJ join/i }).check();
         await dialog.getByRole("checkbox", { name: /Continuous mix/i }).check();
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
 
         await expect.poll(() => bakeRequests.length).toBeGreaterThan(0);
         const body = bakeRequests[0] as Record<string, unknown>;
@@ -57,7 +57,7 @@ test.describe("genre mix dialog", () => {
         await expect(keyShift).not.toBeChecked();
         await keyShift.check();
         await page.screenshot({ path: "test-results/key-shift.png" });
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
 
         await expect.poll(() => bakeRequests.length).toBeGreaterThan(0);
         expect((bakeRequests[0] as Record<string, unknown>).keyShift).toBe(true);
@@ -69,7 +69,7 @@ test.describe("genre mix dialog", () => {
         const dialog = page.getByRole("dialog");
 
         await dialog.getByRole("checkbox", { name: /DJ join/i }).check();
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
 
         await expect(dialog.getByRole("alert")).toContainText(/analyser is not configured/i);
     });
@@ -79,7 +79,7 @@ test.describe("genre mix dialog", () => {
         await openGenreMix(page);
         const dialog = page.getByRole("dialog");
 
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
         await expect(dialog.locator("input[readonly]")).toHaveValue(/\/v\/cap-abc/, { timeout: 15_000 });
     });
 });
@@ -109,11 +109,11 @@ test.describe("a failed preview must not read as a failed bake", () => {
         await openGenreMix(page);
         const dialog = page.getByRole("dialog");
 
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
 
         // The bake is healthy underneath: it must reach a URL, nothing may claim
         // it died, and while it runs the notice must say so plainly.
-        await expect(dialog.getByRole("status")).toContainText(/bake is still running/i);
+        await expect(dialog.getByRole("status")).toContainText(/still being made/i);
         await expect(dialog.locator("input[readonly]")).toHaveValue(/\/v\/cap-abc/, { timeout: 15_000 });
         await expect(dialog.getByRole("alert")).toHaveCount(0);
     });
@@ -143,7 +143,7 @@ test.describe("a failed preview must not read as a failed bake", () => {
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByText(SAMPLE_TRACKS[0].name)).toBeVisible();
 
-        await dialog.getByRole("button", { name: /make link/i }).click();
+        await dialog.getByRole("button", { name: /record and get link/i }).click();
         await expect(dialog.locator("input[readonly]")).toHaveValue(/\/v\/cap-abc/, { timeout: 15_000 });
         // The list the operator was watching is still there.
         await expect(dialog.getByText(SAMPLE_TRACKS[0].name)).toBeVisible();

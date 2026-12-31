@@ -151,7 +151,7 @@ async function resolveBakeSource(bakeKey: string): Promise<{
   if (cart) {
     const tracks = await client.getAudioTracksByIds(cart);
     if (!tracks.length)
-      throw new Error("Mix cart tracks are no longer in the library");
+      throw new Error("The tracks in your mix are no longer in the library");
     return { coverItemId: tracks[0].albumId || tracks[0].itemId, tracks };
   }
   const genreMix = parseGenreMixBakeKey(bakeKey);
@@ -168,7 +168,7 @@ async function resolveBakeSource(bakeKey: string): Promise<{
     return { coverItemId: built.coverItemId, tracks: built.tracks };
   }
   if (/^mix[2-4]:/.test(bakeKey) || bakeKey.startsWith("genre1:")) {
-    throw new Error("This mix bake expired. Open Instant Mix again.");
+    throw new Error("This mix has expired. Open Instant Mix again.");
   }
 
   const album = await client.getAlbumDetails(bakeKey);
@@ -236,7 +236,7 @@ export async function runAlbumBakeJob(
     [
       { id: "prepare" as const, label: "Fetch and check tracks", unit: "tracks" as const },
       ...(wantsAnalysis ? [{ id: "grids" as const, label: "Read beat grids", unit: "tracks" as const }] : []),
-      ...(mixes ? [{ id: "mix" as const, label: "Mix into one set", unit: "tracks" as const }] : []),
+      ...(mixes ? [{ id: "mix" as const, label: "Mix into one", unit: "tracks" as const }] : []),
       visual.visualize
         ? { id: "paint" as const, label: "Paint MilkDrop visuals", unit: "time" as const }
         : { id: "video" as const, label: "Build the video", unit: "time" as const },
@@ -684,10 +684,10 @@ export async function runAlbumBakeJob(
         percent: CROSSFADE_PERCENT_FLOOR,
         label:
           (set && continuous.continuous
-            ? `Mixing ${kept.length} tracks into one continuous set`
+            ? `Mixing ${kept.length} tracks into one continuous mix`
             : set
-              ? `Beatmatching and crossfading ${kept.length} tracks into one set`
-              : `Crossfading ${kept.length} tracks into one set`) +
+              ? `Beatmatching and crossfading ${kept.length} tracks into one mix`
+              : `Crossfading ${kept.length} tracks into one mix`) +
           (shifted ? `, ${shifted} shifted a semitone to match keys` : ""),
         current: kept.length,
         total: source.tracks.length,
@@ -829,7 +829,7 @@ export async function runAlbumBakeJob(
         workDir,
         percentFrom: CROSSFADE_PERCENT_CEILING,
         percentTo: 99,
-        onProgress: (info) => reportJoin(info, "Baking", "video", info.outTimeMs),
+        onProgress: (info) => reportJoin(info, "Recording", "video", info.outTimeMs),
       });
     } else {
       await bakeAlbumMp4({

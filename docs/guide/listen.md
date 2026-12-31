@@ -14,6 +14,6 @@ Wait until the dialog shows the link: the file has to be made first. Then copy i
 
 ## Tapes
 
-Everything you have made is kept under **Tapes**. Copy a link again, extend it, end it early with **Kill**, or name a set to keep it.
+Everything you have made is kept under **Tapes**. Copy a link again, extend it, **Turn off link** to end it early, or name a tape to keep it.
 
 ![Recent tapes](/screens/tapes.png)

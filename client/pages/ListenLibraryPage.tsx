@@ -277,7 +277,7 @@ function ListenLibraryPage() {
         <section className="mt-10 pt-8 border-t border-gray-800" aria-label="Track results">
           <h2 className="text-lg font-semibold mb-1">Tracks</h2>
           <p className="text-sm text-gray-400 mb-3">
-            Add single tracks to the mix cart, then bake that running order as one stream.
+            Add single tracks to your mix, then record it as one tape.
           </p>
           <Card className="bg-gray-800">
             <CardBody>
@@ -310,7 +310,7 @@ function ListenLibraryPage() {
                         })
                       }
                     >
-                      {cart.has(track.itemId) ? 'In cart' : 'Add to cart'}
+                      {cart.has(track.itemId) ? 'In your mix' : 'Add to your mix'}
                     </Button>
                   </li>
                 ))}

@@ -65,7 +65,7 @@ test("lands on the Mix page with both steps, and they can be dismissed", async (
     const search = page.getByRole("searchbox", { name: "Search tracks" });
     await expect(search).toBeFocused();
     await expect(search).toHaveAccessibleDescription(/1\. Search and add more tracks/);
-    const review = page.getByRole("button", { name: "Review & make link" });
+    const review = page.getByRole("button", { name: "Review & record" });
     await expect(review).toHaveAccessibleDescription(/2\. When the tracks are right/);
     await shot(page, "2-editing-desktop");
 

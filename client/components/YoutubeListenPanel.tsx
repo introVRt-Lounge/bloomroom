@@ -90,7 +90,7 @@ function YoutubeListenPanel({ seedQuery }: { seedQuery: string }) {
   return (
     <div className="mt-10 pt-8 border-t border-gray-800 max-w-xl mx-auto text-left space-y-3">
       <p className="text-sm text-gray-400">
-        YouTube hits. Copy the watch URL for AVPro worlds. Unity players still need a baked MP4.
+        YouTube hits. Copy the YouTube link for AVPro worlds. Unity players still need a recorded MP4.
       </p>
       {error && (
         <p className="text-sm text-red-400" role="alert">
@@ -104,7 +104,7 @@ function YoutubeListenPanel({ seedQuery }: { seedQuery: string }) {
             <p className="text-xs text-gray-400">{hit.channel || 'YouTube'}</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="bordered" onPress={() => void copyUrl(hit.watchUrl)}>
-                {copied === hit.watchUrl ? 'Copied watch URL' : 'Copy watch URL'}
+                {copied === hit.watchUrl ? 'Copied YouTube link' : 'Copy YouTube link'}
               </Button>
               {acquireEnabled && (
                 <Button size="sm" color="primary" onPress={() => void acquire(hit.watchUrl)}>

@@ -96,7 +96,7 @@ function joinAdvice(join: Omit<BuddyJoin, "advice">, from: BuddyTrack, to: Buddy
     if (join.verdict === "workable") {
         return join.keyRelation === "boost"
             ? "Fine to keep: the key change lifts the energy."
-            : "Fine to keep: the bake stretches the tempo to match.";
+            : "Fine to keep: recording stretches the tempo to match.";
     }
     if (join.verdict !== "clash") return null;
     const fixes: string[] = [];
@@ -188,7 +188,7 @@ export function critiqueMix(tracks: BuddyTrack[], opts: { keepOrder?: boolean } 
         const join = judgeJoin(kept[i], to);
         const shift = shifts[i + 1];
         if (!shift || join.keyRelation !== "clash") return join;
-        const offer = `Or turn on Key shift when you bake: ${label(to)} plays one semitone ${shift > 0 ? "up" : "down"} and the keys match.`;
+        const offer = `Or turn on Key shift when you record: ${label(to)} plays one semitone ${shift > 0 ? "up" : "down"} and the keys match.`;
         return { ...join, advice: `${join.advice} ${offer}` };
     });
     // A lone track is not planned: it plays whole.
@@ -253,7 +253,7 @@ function findProblems(tracks: BuddyTrack[], critique: Critique, stuck: Set<strin
     const swap = new Map<string, string>();
     const pinned = new Map<string, string>();
     for (const { itemId, reason } of critique.dropped) {
-        (byId.get(itemId)!.pinned ? pinned : swap).set(itemId, `the bake would drop it: ${reason}`);
+        (byId.get(itemId)!.pinned ? pinned : swap).set(itemId, `the tape would leave it off: ${reason}`);
     }
     const clashes = critique.joins.filter((j) => j.verdict === "clash");
     const count = (id: string) => clashes.filter((j) => j.fromId === id || j.toId === id).length;

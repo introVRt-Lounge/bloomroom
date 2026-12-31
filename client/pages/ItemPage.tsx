@@ -56,7 +56,7 @@ function ItemPage() {
           return;
         }
         if (next.action === 'unsupported') {
-          setError(`Cannot mint a ${next.type} from this link.`);
+          setError(`Cannot make a link for a ${next.type} from here.`);
           setLoading(false);
           return;
         }

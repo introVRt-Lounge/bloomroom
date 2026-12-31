@@ -220,7 +220,7 @@ function SubtitleModal({
 
     try {
       if (useFanout) {
-        setFanoutProgress('Starting group bake…');
+        setFanoutProgress('Starting group link…');
         const response = await fetch(`/i/${itemId}/fanout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -232,7 +232,7 @@ function SubtitleModal({
 
         const accepted = await response.json().catch(() => ({}));
         if (!response.ok && response.status !== 202) {
-          throw new Error(accepted.error || `Fan-out publish failed: ${response.status}`);
+          throw new Error(accepted.error || `Could not make the group link: ${response.status}`);
         }
 
         let data = accepted as Record<string, unknown>;
@@ -256,7 +256,7 @@ function SubtitleModal({
             }
             if (data.status === 'failed') {
               throw new Error(
-                (typeof data.error === 'string' && data.error) || 'Fan-out bake failed',
+                (typeof data.error === 'string' && data.error) || 'Could not make the group link',
               );
             }
             const status = typeof data.status === 'string' ? data.status : '';
@@ -269,7 +269,7 @@ function SubtitleModal({
               status === 'queued' ||
               status === 'publishing'
             ) {
-              setFanoutProgress(`Group bake: ${status}…`);
+              setFanoutProgress(`Preparing group link: ${status}…`);
             }
             if (isFanoutCinemaReady(status) && typeof data.playlistUrl === 'string') {
               break;
@@ -279,11 +279,11 @@ function SubtitleModal({
 
         const url = typeof data.playlistUrl === 'string' ? data.playlistUrl : '';
         if (!url) {
-          throw new Error('Fan-out publish returned no playlist URL');
+          throw new Error('Could not make the group link');
         }
         if (needsPoll && !isFanoutCinemaReady(String(data.status || ''))) {
           throw new Error(
-            'Group bake timed out before the seekable VOD playlist was ready',
+            'Timed out before the group link was ready',
           );
         }
 
@@ -331,7 +331,7 @@ function SubtitleModal({
       setError(
         err instanceof Error
           ? err.message
-          : 'Failed to generate streaming URL. Please try again.',
+          : 'Could not make the link. Please try again.',
       );
     } finally {
       setLoading(false);
@@ -478,7 +478,7 @@ function SubtitleModal({
                 <p className="text-sm text-gray-300 mb-3">
                   Paste into VRChat. If the player has Video vs Stream, pick Stream.
                   {useFanout
-                    ? ' Start after the bake shows Ready so scrub works.'
+                    ? ' Start after it shows Ready so scrub works.'
                     : ''}
                 </p>
                 <div className="flex gap-2">
@@ -583,7 +583,7 @@ function SubtitleModal({
                     size="sm"
                     description={
                       shareMode === 'watchTogether'
-                        ? `Defaults to none. Change to burn a track into the ${playLabel} bake.`
+                        ? `Defaults to none. Change to burn a track into the ${playLabel}.`
                         : 'Defaults to none. Change only if you want burns for the headset.'
                     }
                   >
@@ -656,14 +656,14 @@ function SubtitleModal({
                         <div className="mt-2 space-y-2">
                           <p>
                             One or two can use the live proxy. Three or more would
-                            hammer it - we bake once to Object Storage instead.
+                            hammer it - it is prepared once in cloud storage instead.
                           </p>
                           <AudienceFlowDiagram />
                         </div>
                       </details>
                       {useFanout && (
                         <p className="text-xs text-amber-400/90">
-                          Group link copies only when the full seekable bake finishes.
+                          Group link copies only when the whole video is ready to seek.
                           In VRChat use Stream mode.
                           {fanoutMaxSeconds > 0
                             ? ` Dev cap: first ${fanoutMaxSeconds}s.`
@@ -713,7 +713,7 @@ function SubtitleModal({
                           </Button>
                           {watchTogether.joinReady && watchTogether.joinUrl ? (
                             <label className="block text-emerald-200/90">
-                              Guest join URL
+                              Guest link
                               <input
                                 className="mt-1 w-full rounded bg-gray-900 border border-emerald-700/50 px-2 py-1 font-mono"
                                 readOnly

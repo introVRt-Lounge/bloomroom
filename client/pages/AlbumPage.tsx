@@ -143,7 +143,7 @@ function AlbumPage() {
                 )
               }
             >
-              Add album to mix cart
+              Add album to your mix
             </Button>
           </div>
         </div>
@@ -178,7 +178,7 @@ function AlbumPage() {
                       })
                     }
                   >
-                    {cart.has(track.itemId) ? 'In cart' : 'Add to cart'}
+                    {cart.has(track.itemId) ? 'In your mix' : 'Add to your mix'}
                   </Button>
                   <Button
                     size="sm"
@@ -213,6 +213,7 @@ function AlbumPage() {
         streamPath={`/albums/${album.itemId}/mix`}
         previewPath={`/albums/${album.itemId}/mix`}
         heading="Instant Mix radio"
+        record
       />
       <AlbumMintModal
         isOpen={Boolean(trackMint)}

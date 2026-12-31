@@ -297,7 +297,7 @@ describe("mix cart UI", () => {
         assert.match(panel, /onDragStart/);
         assert.match(panel, /onDrop/);
         assert.match(panel, /Move \$\{track\.name \|\| 'track'\} up/);
-        assert.match(panel, /Remove \$\{track\.name \|\| 'track'\} from mix cart/);
+        assert.match(panel, /Remove \$\{track\.name \|\| 'track'\} from your mix/);
     });
 
     it("bakes the cart order as one capability URL", () => {
@@ -308,16 +308,16 @@ describe("mix cart UI", () => {
     });
 
     it("fills the cart from an album or from track search", () => {
-        assert.match(albumPage, /Add album to mix cart/);
-        assert.match(albumPage, /Add to cart/);
+        assert.match(albumPage, /Add album to your mix/);
+        assert.match(albumPage, /Add to your mix/);
         assert.match(libraryPage, /\/music\/\$\{libraryId\}\/tracks\?/);
-        assert.match(libraryPage, /Add to cart/);
+        assert.match(libraryPage, /Add to your mix/);
     });
 
     it("carries a cart in a link instead of a server-side cart store", () => {
         assert.match(context, /cartIdsFromSearch/);
         assert.match(context, /\/listen\/cart\/tracks\?ids=/);
-        assert.match(panel, /Copy draft link/);
+        assert.match(panel, /Copy link to your mix/);
         assert.match(read("client/components/MixCartPastePanel.tsx"), /\/listen\/cart\/resolve/);
     });
 });

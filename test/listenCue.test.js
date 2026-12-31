@@ -157,7 +157,7 @@ describe("review as proof", () => {
         assert.match(server, /Cloudflare Access bypass so VRChat can fetch it/);
         assert.match(server, /isSafeBakedPath\(filePath, allowedBakeRoots\(\)\)/);
         assert.match(modal, /\/streams\/\$\{proxyId\}\/revoke/);
-        assert.match(modal, /Kill this link/);
+        assert.match(modal, /Turn off link/);
     });
 
     it("leads the review with cue times and an end clock time", () => {
@@ -170,7 +170,7 @@ describe("review as proof", () => {
 
     it("replaces the floating dock with a summary bar that holds no rows", () => {
         assert.match(panel, /fixed bottom-0 inset-x-0/);
-        assert.match(panel, /Review &amp; make link/);
+        assert.match(panel, /Review &amp; record/);
         // Rows render inside the modal, never in the bar itself.
         const bar = panel.slice(panel.indexOf("<aside"), panel.indexOf("</aside>"));
         assert.doesNotMatch(bar, /cart\.tracks\.map/);
@@ -192,7 +192,7 @@ describe("review as proof", () => {
         assert.match(modal, /dropReasons\[track\.itemId\]/);
         assert.doesNotMatch(modal, /they were'\} silence/);
         assert.match(modal, /Anyone with this link can play it until/);
-        assert.match(modal, /Copy play link/);
+        assert.match(modal, /Copy link/);
     });
 
     it("blocks a press that is past the runtime ceiling", () => {

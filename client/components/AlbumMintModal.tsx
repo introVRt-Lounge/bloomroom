@@ -24,6 +24,8 @@ interface AlbumMintModalProps {
   trackCount: number;
   streamPath?: string;
   heading?: string;
+  /** The result is a tape of a mix, so the button says so. */
+  record?: boolean;
   previewPath?: string;
   /** Merged into the bake POST body — the mix cart sends its running order here. */
   bakeBody?: Record<string, unknown>;
@@ -96,6 +98,7 @@ function AlbumMintModal({
   trackCount,
   streamPath,
   heading,
+  record,
   previewPath,
   bakeBody,
   initialTracks,
@@ -156,7 +159,7 @@ function AlbumMintModal({
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
     } catch {
-      window.prompt('Copy this play link', generatedUrl);
+      window.prompt('Copy this link', generatedUrl);
     }
   };
 
@@ -170,7 +173,7 @@ function AlbumMintModal({
       setGeneratedUrl('');
       setProxyId('');
     } catch (err) {
-      setError(`Could not kill this link. ${failureReason(err)}`);
+      setError(`Could not turn off this link. ${failureReason(err)}`);
     } finally {
       setRevoking(false);
     }
@@ -266,7 +269,7 @@ function AlbumMintModal({
     setFrames([]);
     setOrder(null);
     baked.current = target;
-    setProgress({ phase: 'queued', label: 'Starting album bake…' });
+    setProgress({ phase: 'queued', label: 'Starting…' });
     try {
       const response = await apiFetch(streamPath || `/albums/${albumId}/stream`, {
         method: 'POST',
@@ -298,7 +301,7 @@ function AlbumMintModal({
         }
         if (status === 'failed') {
           throw new Error(
-            (typeof data.error === 'string' && data.error) || 'Album bake failed',
+            (typeof data.error === 'string' && data.error) || 'Could not make the link',
           );
         }
         const rawProgress = data.progress;
@@ -329,7 +332,7 @@ function AlbumMintModal({
         data = (await poll.json().catch(() => ({}))) as Record<string, unknown>;
       }
       if (data.status !== 'ready' || typeof data.proxyId !== 'string') {
-        throw new Error('Album bake timed out');
+        throw new Error('Timed out while making the link');
       }
       showFrames();
       if (data.timeline) setOrder(data.timeline as BakeOrder);
@@ -355,7 +358,7 @@ function AlbumMintModal({
     } catch (err) {
       console.error('Album mint failed:', err);
       setProgress(null);
-      setError(err instanceof Error ? err.message : 'Album bake failed');
+      setError(err instanceof Error ? err.message : 'Could not make the link');
     } finally {
       setLoading(false);
     }
@@ -369,7 +372,7 @@ function AlbumMintModal({
           <p className="text-gray-300">
             {albumName} · {skipped.length ? `${inMix} of ${mixTracks.length}` : mixTracks.length || trackCount}{' '}
             {(mixTracks.length || trackCount) === 1 ? 'track' : 'tracks'} joined into one MP4.
-            The headset gets one URL, the same paste flow as movies.
+            The headset gets one link, the same paste flow as movies.
           </p>
           {mixTracks.length > 0 && (
             <ol className="max-h-56 overflow-auto text-sm text-gray-300 space-y-1">
@@ -406,7 +409,7 @@ function AlbumMintModal({
             size="sm"
             classNames={{ label: 'text-sm text-gray-200' }}
           >
-            Add visualizations to this bake
+            Add visualizations
           </Checkbox>
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && (
             <Checkbox color="secondary"
@@ -415,7 +418,7 @@ function AlbumMintModal({
               size="sm"
               classNames={{ label: 'text-sm text-gray-200' }}
             >
-              DJ join: crossfade tracks into one continuous set
+              DJ join: crossfade tracks into one
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
@@ -448,7 +451,7 @@ function AlbumMintModal({
               className="ml-12"
               classNames={{ label: 'text-sm text-gray-200' }}
             >
-              Let the mix choose the running order from key and tempo
+              Let the mix choose the track order from key and tempo
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
@@ -463,7 +466,7 @@ function AlbumMintModal({
             </Checkbox>
           )}
           <Select
-            label="URL lifetime"
+            label="Link lifetime"
             selectedKeys={new Set([String(ttlHours)])}
             onSelectionChange={(keys) => {
               const first = Array.from(keys)[0];
@@ -506,7 +509,7 @@ function AlbumMintModal({
           {previewError && (
             <p className="text-sm text-amber-400" role="status">
               Track list unavailable: {previewError}
-              {progress ? ' — the bake is still running.' : ''}
+              {progress ? ' — it is still being made.' : ''}
             </p>
           )}
           {error && (
@@ -543,11 +546,11 @@ function AlbumMintModal({
                 className="w-full rounded bg-gray-900 px-3 py-2 text-sm"
                 readOnly
                 value={generatedUrl}
-                aria-label="Album stream URL"
+                aria-label="Your link"
               />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button size="sm" color="primary" onPress={copyPlayLink}>
-                  {copied ? 'Copied' : 'Copy play link'}
+                  {copied ? 'Copied' : 'Copy link'}
                 </Button>
                 <Button
                   size="sm"
@@ -556,7 +559,7 @@ function AlbumMintModal({
                   isLoading={revoking}
                   onPress={killLink}
                 >
-                  Kill this link
+                  Turn off link
                 </Button>
               </div>
               {expiresAt && (
@@ -567,7 +570,7 @@ function AlbumMintModal({
               )}
               {revoked && (
                 <p className="text-xs text-red-300 mt-1" role="status">
-                  Link killed. The file is gone; record it again to make a new one.
+                  Link turned off. The file is gone; record it again to make a new one.
                 </p>
               )}
             </div>
@@ -579,7 +582,9 @@ function AlbumMintModal({
             Close
           </Button>
           <Button color="primary" isLoading={loading} onPress={handleBake}>
-            {generatedUrl ? 'Make link again' : 'Make link'}
+            {record
+              ? generatedUrl ? 'Record again' : 'Record and get link'
+              : generatedUrl ? 'Make link again' : 'Make link'}
           </Button>
         </ModalFooter>
       </ModalContent>

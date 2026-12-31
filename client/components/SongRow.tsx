@@ -193,7 +193,7 @@ function SongRow(props: Props) {
           isDisabled={props.cartState === 'in' || (props.cartState === 'add' && props.cartFull)}
           onPress={props.onAdd}
         >
-          {props.cartState === 'in' ? 'In cart' : props.cartState === 'other-version' ? 'Swap in' : 'Add'}
+          {props.cartState === 'in' ? 'In your mix' : props.cartState === 'other-version' ? 'Swap in' : 'Add'}
         </Button>
       )}
       <Dropdown>

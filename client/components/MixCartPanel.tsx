@@ -531,19 +531,19 @@ function MixCartPanel() {
       {/* Summary bar: counts and one way in. Rows live in the editor. */}
       {cart.count === 0 ? (
         <aside
-          aria-label="Mix cart"
+          aria-label="Your mix"
           className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
         >
           <div className="flex w-full flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="lounge-eyebrow">Mix cart</p>
+              <p className="lounge-eyebrow">Your mix</p>
               <p className="text-sm text-gray-300" data-testid="mix-cart-summary">
                 {cart.recorded ? 'Recorded and emptied' : 'Empty'}
               </p>
             </div>
             {taping && (
               <Button size="sm" color="primary" variant="flat" onPress={() => setBakeOpen(true)}>
-                Show that recording
+                Show that tape
               </Button>
             )}
             {cart.recorded && (
@@ -553,22 +553,22 @@ function MixCartPanel() {
             )}
             {tapesId && (
               <Button size="sm" variant="flat" onPress={showPastMixes}>
-                Past mixes
+                Tapes
               </Button>
             )}
           </div>
         </aside>
       ) : (
       <aside
-        aria-label="Mix cart"
+        aria-label="Your mix"
         className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
         <EditHintNote hint="finish" point="down" className="mb-2 ml-auto">
-          2. When the tracks are right, press Review &amp; make link.
+          2. When the tracks are right, press Review &amp; record.
         </EditHintNote>
         <div className="flex w-full items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="lounge-eyebrow">Mix cart</p>
+            <p className="lounge-eyebrow">Your mix</p>
             <p className="truncate text-sm text-gray-300" data-testid="mix-cart-summary">
               {`${cart.count} ${cart.count === 1 ? 'track' : 'tracks'} · ${formatSpanMs(cart.totalMs)}`}
             </p>
@@ -595,7 +595,7 @@ function MixCartPanel() {
             aria-describedby={cart.editing ? 'edit-hint-finish' : undefined}
             onPress={() => setEditorOpen(true)}
           >
-            Review &amp; make link
+            Review &amp; record
           </Button>
         </div>
       </aside>
@@ -609,7 +609,7 @@ function MixCartPanel() {
           <ModalHeader className="flex-col items-start gap-1">
             {/* Volume sits top right, as on the page; the padding clears the close button. */}
             <div className="flex w-full flex-wrap items-center justify-between gap-2 pr-8">
-              <span className="lounge-title">Review &amp; make link</span>
+              <span className="lounge-title">Review &amp; record</span>
               <VolumeControl className="ml-auto sm:w-80" />
             </div>
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
@@ -639,7 +639,7 @@ function MixCartPanel() {
               <p className="mt-1 text-sm text-gray-400">{STYLES.find((s) => s.id === style)?.blurb}</p>
               {style === 'continuous' && cart.count > 2 && (
                 <Checkbox color="secondary" className="mt-1" size="sm" isSelected={reorder} onValueChange={setReorder}>
-                  Let the mix choose the running order from key and tempo
+                  Let the mix choose the track order from key and tempo
                 </Checkbox>
               )}
               {(style === 'continuous' || style === 'beatmatch') && cart.count > 1 && (
@@ -668,8 +668,8 @@ function MixCartPanel() {
 
             {overRuntime && (
               <p className="text-sm text-amber-300" role="alert">
-                This set runs {totalLabel}, past the {formatSpanMs(CART_MAX_RUNTIME_MS)} ceiling for
-                one bake. Trim it before recording.
+                This mix runs {totalLabel}, past the {formatSpanMs(CART_MAX_RUNTIME_MS)} ceiling for
+                one tape. Trim it before recording.
               </p>
             )}
             {loading && <Progress color="secondary" size="sm" isIndeterminate label="Working out the mix" />}
@@ -923,7 +923,7 @@ function MixCartPanel() {
                             isIconOnly
                             size="sm"
                             variant="light"
-                            aria-label={`Remove ${track.name || 'track'} from mix cart`}
+                            aria-label={`Remove ${track.name || 'track'} from your mix`}
                             onPress={() => cart.remove(track.itemId)}
                           >
                             <XMarkIcon className="w-3 h-3" />
@@ -938,7 +938,7 @@ function MixCartPanel() {
 
             <p className="text-xs text-gray-500">
               Reorder as much as you like now. Once recorded, the order cannot change - changing
-              anything makes a new tape with a new link, and this draft stays editable.
+              anything makes a new tape with a new link, and your mix stays editable.
               {plan && plan.unmeasured.length > 0 &&
                 ` Loudness of ${plan.unmeasured.length} ${plan.unmeasured.length === 1 ? 'track' : 'tracks'} is measured while recording.`}
               {' '}Silent tracks are found and skipped while recording.
@@ -1016,7 +1016,7 @@ function MixCartPanel() {
             )}
             <span className="flex gap-2">
               <Button size="sm" variant="light" onPress={copyCartLink}>
-                {linkCopied ? 'Link copied' : 'Copy draft link'}
+                {linkCopied ? 'Link copied' : 'Copy link to your mix'}
               </Button>
               <Button size="sm" variant="light" onPress={cart.clear}>
                 Clear
@@ -1046,7 +1046,7 @@ function MixCartPanel() {
                 setBakeOpen(true);
               }}
             >
-              Make link
+              Record and get link
             </Button>
           </ModalFooter>
         </ModalContent>
@@ -1058,10 +1058,11 @@ function MixCartPanel() {
         isOpen={bakeOpen}
         onClose={() => setBakeOpen(false)}
         albumId="mix-cart"
-        albumName="Mix cart"
+        albumName="Your mix"
         trackCount={taping?.tracks.length ?? shown.length}
         streamPath="/listen/cart/stream"
-        heading="Make link"
+        heading="Record and get link"
+        record
         bakeBody={{ trackIds: taping?.trackIds ?? bakeIds, joins: (taping?.options ?? options).joins }}
         fixedOptions={taping?.options ?? options}
         story={taping?.story}

@@ -92,7 +92,7 @@ test("shows the mix, the join and what is left off, and records the order shown"
     }, SAMPLE_TRACKS.map((t) => ({ ...t, song: null, runtimeTicks: 3_000_000_000 })));
 
     await page.goto(`/listen/${LIBRARY_ID}`);
-    await page.getByRole("button", { name: /Review & make link/ }).click();
+    await page.getByRole("button", { name: /Review & record/ }).click();
     await expect(page.getByTestId("timeline-block")).toHaveCount(2);
     await expect(page.getByTestId("join-card")).toContainText("beats locked");
     await expect(page.getByTestId("left-off")).toContainText("no good point to mix out of");
@@ -145,22 +145,22 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect.poll(() => votes.length).toBe(1);
     expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });
 
-    await page.getByRole("button", { name: "Make link" }).click();
-    await page.getByRole("dialog", { name: "Make link", exact: true }).getByRole("button", { name: "Make link" }).click();
+    await page.getByRole("button", { name: "Record and get link" }).click();
+    await page.getByRole("dialog", { name: "Record and get link", exact: true }).getByRole("button", { name: "Record and get link" }).click();
     await expect.poll(() => posted.length).toBe(1);
     await expect(page.getByAltText("Latest frame of your video as it renders")).toBeVisible();
     painted = true;
     await expect(page.getByAltText("Latest frame of your video as it renders")).toBeHidden();
     // The frames stay beside the link, open large, and survive closing the window.
-    await expect(page.getByLabel("Album stream URL")).toBeVisible();
+    await expect(page.getByLabel("Your link")).toBeVisible();
     await page.getByRole("button", { name: "Enlarge frame 2" }).click();
     await expect(page.getByAltText("Frame 2 of 2, large")).toBeVisible();
     await page.getByRole("button", { name: "Close", exact: true }).last().click();
     await expect(page.getByTestId("frame-strip")).toBeHidden();
     // The cart emptied itself on success; the finished window is still one press away (#362).
-    await page.getByRole("button", { name: "Show that recording" }).click();
+    await page.getByRole("button", { name: "Show that tape" }).click();
     await expect(page.getByTestId("frame-strip")).toBeVisible();
-    await expect(page.getByLabel("Album stream URL")).toBeVisible();
+    await expect(page.getByLabel("Your link")).toBeVisible();
     expect(posted[0]).toMatchObject({ trackIds: ["t2", "t1"], continuous: true, reorder: false });
     expect(bakeRequests).toEqual([]);
 });

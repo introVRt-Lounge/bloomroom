@@ -131,7 +131,7 @@ function MixCartPastePanel({ libraryId }: { libraryId?: string }) {
           isDisabled={!text.trim()}
           onPress={() => resolve()}
         >
-          Add to mix cart
+          Add to your mix
         </Button>
         <label className="inline-flex">
           <input

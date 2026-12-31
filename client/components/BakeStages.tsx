@@ -31,7 +31,7 @@ function finishLine(etaAt: string | undefined): string {
 function BakeStages({ stages, etaAt }: { stages: BakeStage[]; etaAt?: string }) {
   return (
     <div className="space-y-1">
-      <ol className="space-y-1 text-sm" aria-label="Bake steps">
+      <ol className="space-y-1 text-sm" aria-label="Progress">
         {stages.map((stage) => (
           <li
             key={stage.id}

@@ -122,7 +122,7 @@ export async function loadAudioJobs(): Promise<void> {
             if (!row?.jobId) continue;
             if (row.status === "queued" || row.status === "baking") {
                 row.status = "failed";
-                row.error = row.error || "Server restarted during album bake";
+                row.error = row.error || "The server restarted while this was being made";
                 row.updatedAt = new Date().toISOString();
             }
             jobs.set(row.jobId, row);
@@ -201,7 +201,7 @@ export function startAudioJob(jobId: string): void {
     if (!runner) {
         void updateJob(jobId, {
             status: "failed",
-            error: "Album bake runner not configured",
+            error: "Recording is not set up on this server",
         });
         return;
     }
@@ -217,7 +217,7 @@ export function startAudioJob(jobId: string): void {
                 progress: {
                     phase: "prepare",
                     percent: 1,
-                    label: "Starting bake",
+                    label: "Starting",
                 },
             });
             const result = await runner!(job);
@@ -241,7 +241,7 @@ export function startAudioJob(jobId: string): void {
             console.log(`Album bake ready job=${jobId} proxy=${result.proxyId}`);
             await recordFinishedJob(jobId);
         } catch (err) {
-            const message = err instanceof Error ? err.message : "Album bake failed";
+            const message = err instanceof Error ? err.message : "Could not make the link";
             console.error(`Album bake failed job=${jobId}:`, err);
             await updateJob(jobId, {
                 status: "failed",

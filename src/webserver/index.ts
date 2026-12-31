@@ -641,7 +641,7 @@ app.post("/music/:libraryId/genres/:genre/mix", requireJellyfin, async (req, res
 app.get("/albums/jobs/:jobId", requireJellyfin, (req, res) => {
     const job = getAudioJob(req.params.jobId);
     if (!job) {
-        res.status(404).json({ error: "Album bake job not found" });
+        res.status(404).json({ error: "That job was not found" });
         return;
     }
     res.json(audioJobPublicView(job));
@@ -757,7 +757,7 @@ app.post("/albums/:albumId/stream", requireJellyfin, async (req, res) => {
         return;
     }
     if (!details.tracks.length) {
-        res.status(400).json({ error: "Album has no tracks to bake" });
+        res.status(400).json({ error: "This album has no tracks" });
         return;
     }
 
@@ -875,7 +875,7 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
     const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
     const trackIds = normalizeCartTrackIds(req.body?.trackIds);
     if (!trackIds.length) {
-        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        res.status(400).json({ error: "Add tracks to your mix first" });
         return;
     }
     try {
@@ -896,7 +896,7 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
     } catch (error) {
         console.error("Mix buddy failed:", error);
         res.status(500).json({
-            error: "The server hit an error working through this cart. It is recorded in the server log.",
+            error: "The server hit an error working through your mix. It is recorded in the server log.",
         });
     }
 });
@@ -905,7 +905,7 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
 app.post("/listen/cart/mixbuddy/listen", requireJellyfin, async (req, res) => {
     const trackIds = normalizeCartTrackIds(req.body?.trackIds);
     if (!trackIds.length) {
-        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        res.status(400).json({ error: "Add tracks to your mix first" });
         return;
     }
     res.set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
@@ -966,14 +966,14 @@ app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
     try {
         const set = await plannedSet(req.body);
         if (!set) {
-            res.status(400).json({ error: "Add tracks to the mix cart first" });
+            res.status(400).json({ error: "Add tracks to your mix first" });
             return;
         }
         const joins = set.preview.joins.map((join) => ({ ...join, vote: joinVote(join.fromId, join.toId) }));
         res.json({ ...set.preview, joins });
     } catch (error) {
         logJellyfinError("Error planning a mix cart:", error);
-        res.status(500).json({ error: "Could not plan this set" });
+        res.status(500).json({ error: "Could not plan your mix" });
     }
 });
 
@@ -982,7 +982,7 @@ app.post("/listen/cart/better-spot", requireJellyfin, async (req, res) => {
     try {
         const set = await plannedSet(req.body);
         if (!set) {
-            res.status(400).json({ error: "Add tracks to the mix cart first" });
+            res.status(400).json({ error: "Add tracks to your mix first" });
             return;
         }
         res.json({ spot: betterSpot(set.inputs, set.options, Number(req.body?.join)) });
@@ -1153,7 +1153,7 @@ app.get("/listen/ledger/:id/transitions/:number", async (req, res) => {
     const proxy = entry.proxyId ? ProxyManager.getProxy(entry.proxyId) : undefined;
     const source = proxy ? bakedAudioFilePath(proxy) : null;
     if (!source || !isSafeBakedPath(source, allowedBakeRoots()) || !existsSync(source)) {
-        res.status(410).json({ error: "That bake has expired; record it again to audition it" });
+        res.status(410).json({ error: "That tape has expired; record it again to audition it" });
         return;
     }
     let workDir: string | null = null;
@@ -1241,14 +1241,14 @@ app.post("/listen/cart/stream", requireJellyfin, async (req, res) => {
     // A set never carries two versions of one song.
     const trackIds = oneVersionEach(normalizeCartTrackIds(req.body?.trackIds));
     if (!trackIds.length) {
-        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        res.status(400).json({ error: "Add tracks to your mix first" });
         return;
     }
     reuseOrStartBake(
         res,
         cartBakeKey(trackIds),
         ttlMs,
-        "Mix Cart",
+        "Your mix",
         wantVisualBake(req.body?.visualize),
         crossfadeSecondsFromRequest(req.body?.crossfade),
         wantBeatmatch(req.body?.beatmatch),
@@ -1478,7 +1478,7 @@ app.get("/v/:id", async (req, res) => {
     const proxy = ProxyManager.getProxy(req.params.id);
 
     if (!proxy) {
-        res.status(404).send("Proxy not found or expired. Mint a new URL from the UI.");
+        res.status(404).send("Proxy not found or expired. Make a new link in Bloomroom.");
         return;
     }
 
@@ -1488,7 +1488,7 @@ app.get("/v/:id", async (req, res) => {
         // a URL minted before AUDIO_BAKE_DIR moved still points at a real file
         // and must keep serving it (#221).
         if (!filePath || !isSafeBakedPath(filePath, allowedBakeRoots()) || !existsSync(filePath)) {
-            res.status(404).send("Album bake not found or expired. Mint a new URL from the UI.");
+            res.status(404).send("Link not found or expired. Make a new link in Bloomroom.");
             return;
         }
         res.setHeader("Content-Type", "video/mp4");

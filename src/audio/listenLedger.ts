@@ -112,7 +112,7 @@ export function describeBakeKey(bakeKey: string): { kind: LedgerEntry["kind"] } 
 }
 
 const KIND_LABEL: Record<LedgerEntry["kind"], string> = {
-    cart: "Mix cart",
+    cart: "Mix",
     "album-radio": "Instant Mix",
     "genre-radio": "Genre mix",
     album: "Album",
@@ -250,6 +250,7 @@ export function migrateLedgerEntry(raw: unknown): LedgerEntry | null {
     void pressedAt;
     return {
         ...(rest as unknown as LedgerEntry),
+        ...(typeof row.label === "string" ? { label: row.label.replace(/^Mix cart\b/, "Mix") } : {}),
         requested: list(row.requested),
         recorded: list(row.recorded ?? row.pressed),
         skipped: list(row.skipped),
