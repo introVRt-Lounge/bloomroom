@@ -28,6 +28,22 @@ Limits: 30 tracks, 10 per person; 20 searches in 10 seconds and 6 previews a
 minute per person; 3 previews at once; one join rendering per room; one recording
 at a time, 5 minutes apart.
 
+## Visuals
+
+MilkDrop visuals play over a tape, drawn on each listener's own device by
+[Butterchurn](https://github.com/jberg/butterchurn). The server renders nothing.
+
+- **Turn visuals off** hides them, and the choice is remembered. Phones, and any
+  device set to reduce motion, start with them off. They move and can flash.
+- Everyone in the room sees the same preset for the same track. It is not the
+  preset a baked video of that tape would show: the baker picks at random.
+- The presets are those in Butterchurn's converted set that are also in Cream of
+  the Crop, the pack LumiBake paints with, screened to leave out ones that wash
+  out, stay dark or still, flash more than about once a second, or render slowly.
+  The list is `client/activity/visual-presets.json`.
+- They draw at 640x360, 30 frames a second. Nothing is downloaded while they are off.
+- No `eval` is needed: preset equations compile to WebAssembly.
+
 ## Choosing the tape
 
 In the tape history, name a tape `discord` (or whatever `DISCORD_ACTIVITY_TAPE`
@@ -43,6 +59,7 @@ routes.
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /`, `GET /assets/*` | anyone | the Activity page and its licences |
+| `GET /presets/*` | anyone | visual presets |
 | `GET /api/config` | anyone | the Discord client id |
 | `POST /api/session` | anyone, answers members only | sign in with a Discord OAuth code |
 | `GET /api/mix/<session>/search?q=` | signed in | music tracks: title, artist, tempo, length, item id |

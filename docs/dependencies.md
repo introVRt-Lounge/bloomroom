@@ -15,6 +15,11 @@ What Bloomroom is built from, how each piece is obtained, and which version. Lic
 | yt-dlp | latest at image build | not pinned |
 | npm packages | see `package.json` | `package-lock.json` |
 
+The Discord Activity also carries [Butterchurn](https://github.com/jberg/butterchurn)
+(3.0 beta, MIT) and presets from
+[butterchurn-presets](https://github.com/jberg/butterchurn-presets) for visuals
+drawn in the listener's browser.
+
 ## Inside the analyser image (`ghcr.io/introvrt-lounge/bloomroom-dj-analyze`)
 
 Separate because madmom and librosa need scipy and numba, which the Alpine app image cannot install without compiling them.
