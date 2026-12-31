@@ -8,12 +8,13 @@ import {
   Button,
   Select,
   SelectItem,
-  Progress,
   Checkbox,
 } from '@heroui/react';
 import { fetchUiConfig, type StreamDurationOption } from '../uiConfig';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import FrameStrip from './FrameStrip';
+import BakeStages from './BakeStages';
+import type { BakeStage } from '../../src/audio/bakeStages';
 
 interface AlbumMintModalProps {
   isOpen: boolean;
@@ -44,8 +45,15 @@ type BakeTrack = {
 
 type BakeProgress = {
   phase?: string;
-  percent?: number;
   label?: string;
+  stages?: BakeStage[];
+  etaAt?: string;
+};
+
+/** The running order and what was left out, as far as the bake has decided them. */
+type BakeOrder = {
+  tracks?: Array<{ itemId: string }>;
+  dropped?: Array<{ itemId: string; reason: string }>;
 };
 
 const STAGE_LABEL: Record<string, string> = {
@@ -129,9 +137,15 @@ function AlbumMintModal({
   const [revoking, setRevoking] = useState(false);
   const [revoked, setRevoked] = useState(false);
 
-  /** Why each left-out track was left out, from what the bake recorded. */
-  const [dropReasons, setDropReasons] = useState<Record<string, string>>({});
+  const [order, setOrder] = useState<BakeOrder | null>(null);
   const skipped = mixTracks.filter((track) => track.stage === 'skipped');
+  const dropReasons = Object.fromEntries((order?.dropped ?? []).map((drop) => [drop.itemId, drop.reason]));
+  // Once the mix is planned, list it as it plays, with what was left out last.
+  const played = new Map((order?.tracks ?? []).map((track, at) => [track.itemId, at]));
+  const listed = played.size
+    ? [...mixTracks].sort((a, b) => (played.get(a.itemId) ?? played.size) - (played.get(b.itemId) ?? played.size))
+    : mixTracks;
+  const inMix = mixTracks.length - skipped.length;
 
   const copyPlayLink = async () => {
     try {
@@ -196,7 +210,7 @@ function AlbumMintModal({
     setCopied(false);
     setProgress(null);
     setMixTracks(initialTracks || []);
-    setDropReasons({});
+    setOrder(null);
     setMixCanExtend(false);
     setMixCount(20);
     setVisualize(false);
@@ -247,9 +261,9 @@ function AlbumMintModal({
     setError(null);
     setPreview(null);
     setFrames([]);
-    setDropReasons({});
+    setOrder(null);
     baked.current = target;
-    setProgress({ phase: 'queued', percent: 0, label: 'Starting album bake…' });
+    setProgress({ phase: 'queued', label: 'Starting album bake…' });
     try {
       const response = await apiFetch(streamPath || `/albums/${albumId}/stream`, {
         method: 'POST',
@@ -289,16 +303,17 @@ function AlbumMintModal({
           const p = rawProgress as BakeProgress;
           setProgress({
             phase: typeof p.phase === 'string' ? p.phase : status,
-            percent: typeof p.percent === 'number' ? p.percent : 0,
             label: typeof p.label === 'string' ? p.label : 'Working…',
+            stages: Array.isArray(p.stages) ? p.stages : undefined,
+            etaAt: typeof p.etaAt === 'string' ? p.etaAt : undefined,
           });
         } else {
           setProgress({
             phase: status,
-            percent: status === 'baking' ? 5 : 0,
             label: status === 'baking' ? 'Preparing tracks for the MP4…' : 'Queued…',
           });
         }
+        if (data.timeline) setOrder(data.timeline as BakeOrder);
         if (Array.isArray(data.tracks)) {
           setMixTracks(data.tracks as BakeTrack[]);
         }
@@ -314,14 +329,13 @@ function AlbumMintModal({
         throw new Error('Album bake timed out');
       }
       showFrames();
-      const timeline = data.timeline as { dropped?: Array<{ itemId: string; reason: string }> } | undefined;
-      setDropReasons(Object.fromEntries((timeline?.dropped ?? []).map((drop) => [drop.itemId, drop.reason])));
+      if (data.timeline) setOrder(data.timeline as BakeOrder);
       setWarning(typeof data.warning === 'string' && data.warning ? data.warning : null);
       const url = `${window.location.origin}/v/${data.proxyId}`;
       setGeneratedUrl(url);
       setProxyId(data.proxyId);
       setExpiresAt(typeof data.expiresAt === 'string' ? data.expiresAt : null);
-      setProgress({ phase: 'ready', percent: 100, label: 'Ready' });
+      setProgress({ phase: 'ready', label: 'Ready' });
       if (Array.isArray(data.tracks)) {
         setMixTracks(data.tracks as BakeTrack[]);
       }
@@ -349,13 +363,13 @@ function AlbumMintModal({
         <ModalHeader>{heading || 'Make one stream'}</ModalHeader>
         <ModalBody>
           <p className="text-gray-300">
-            {albumName} · {mixTracks.length || trackCount}{' '}
+            {albumName} · {skipped.length ? `${inMix} of ${mixTracks.length}` : mixTracks.length || trackCount}{' '}
             {(mixTracks.length || trackCount) === 1 ? 'track' : 'tracks'} joined into one MP4.
             The headset gets one URL, the same paste flow as movies.
           </p>
           {mixTracks.length > 0 && (
             <ol className="max-h-56 overflow-auto text-sm text-gray-300 space-y-1">
-              {mixTracks.map((track, index) => (
+              {listed.map((track, index) => (
                 <li
                   key={track.itemId}
                   className={`flex items-start justify-between gap-3 rounded px-2 py-1 ${
@@ -363,7 +377,8 @@ function AlbumMintModal({
                   }`}
                 >
                   <span>
-                    {index + 1}. {track.artist ? `${track.artist} - ` : ''}
+                    {track.stage === 'skipped' ? '– ' : `${index + 1}. `}
+                    {track.artist ? `${track.artist} - ` : ''}
                     {track.name || 'Untitled'}
                   </span>
                   <span className="shrink-0 text-xs text-gray-400">{stageLabel(track)}</span>
@@ -461,12 +476,9 @@ function AlbumMintModal({
           </Select>
           {progress && (
             <div className="space-y-2">
-              <Progress
-                aria-label="Bake progress"
-                value={Math.max(0, Math.min(100, progress?.percent ?? 0))}
-                color="secondary"
-                showValueLabel
-              />
+              {progress.stages && progress.phase !== 'ready' && (
+                <BakeStages stages={progress.stages} etaAt={progress.etaAt} />
+              )}
               <p className="text-sm text-blue-300">{progress?.label}</p>
               {story && story.length > 0 && progress.phase !== 'ready' && (
                 <ul className="space-y-1 text-sm text-gray-300" aria-label="What is being recorded">
@@ -508,7 +520,7 @@ function AlbumMintModal({
           {generatedUrl && skipped.length > 0 && (
             <div className="text-sm text-amber-300" role="status">
               <p>
-                This tape has {mixTracks.length - skipped.length} of {mixTracks.length} tracks. Left
+                This tape has {inMix} of {mixTracks.length} tracks. Left
                 out:
               </p>
               <ul className="mt-1 max-h-40 space-y-1 overflow-auto">

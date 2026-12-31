@@ -9,9 +9,9 @@ const modal = fs.readFileSync(
 );
 
 describe("bake modal progress", () => {
-    it("renders a progress bar and per-track bake stages instead of a spinner-only wait", () => {
-        assert.match(modal, /Progress/);
-        assert.match(modal, /progress\?\.percent|progress\.percent/);
+    it("renders the bake's steps and per-track stages, with no overall percentage (#374)", () => {
+        assert.match(modal, /<BakeStages stages=\{progress\.stages\} etaAt=\{progress\.etaAt\}/);
+        assert.doesNotMatch(modal, /progress\??\.percent/);
         assert.match(modal, /progress\?\.label|progress\.label/);
         assert.match(modal, /track\.stage|row\.stage/);
         assert.doesNotMatch(modal, /Joining tracks into one MP4/);

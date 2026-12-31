@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@heroui/react';
 
 /** Frames from a render, in order, to look through; tap one to see it large (#342). */
@@ -6,6 +6,12 @@ function FrameStrip({ frames }: { frames: string[] }) {
   // By address, not position: frames are thinned while the render runs.
   const [picked, setPicked] = useState('');
   const at = frames.indexOf(picked);
+  // At the right-hand end it follows the newest frame; anywhere else it stays.
+  const strip = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    if (strip.current && following.current) strip.current.scrollLeft = strip.current.scrollWidth;
+  }, [frames]);
   if (!frames.length) return null;
   return (
     <section aria-label="Frames from your video" data-testid="frame-strip">
@@ -28,7 +34,13 @@ function FrameStrip({ frames }: { frames: string[] }) {
           </figcaption>
         </figure>
       )}
-      <div className="mt-1 flex gap-2 overflow-x-auto pb-2">
+      <div
+        ref={strip}
+        onScroll={({ currentTarget: el }) => {
+          following.current = el.scrollWidth - el.clientWidth - el.scrollLeft <= 4;
+        }}
+        className="mt-1 flex gap-2 overflow-x-auto pb-2"
+      >
         {frames.map((frame, i) => (
           <button
             key={frame}
