@@ -3,6 +3,7 @@ import { withBeatmatchBakeKey } from "./beatmatch";
 import { withContinuousBakeKey } from "./djStructure";
 import { withSetOrderBakeKey } from "./djSetOrder";
 import { withKeyShiftBakeKey } from "./camelot";
+import { withJoinShiftBakeKey, type JoinShift } from "./joinShifts";
 import { withVisualBakeKey } from "./visualBake";
 
 export type RenderProfile = {
@@ -15,6 +16,8 @@ export type RenderProfile = {
     keepOrder?: boolean;
     /** Move a clashing track one semitone (#289). Needs the analysis, like tempo matching. */
     keyShift?: boolean;
+    /** Key shift for single joins of a cart (#369); `trackIds` is that cart's list. */
+    joinShifts?: { trackIds: string[]; shifts: JoinShift[] };
 };
 
 /**
@@ -39,7 +42,13 @@ export function composeBakeKey(bakeKey: string, opts: RenderProfile = {}): strin
         // Only a continuous mix arranges the order, so only it can keep one.
         continuous && Boolean(opts.keepOrder),
     );
-    return withVisualBakeKey(withKeyShiftBakeKey(ordered, matched && Boolean(opts.keyShift)), Boolean(opts.visualize));
+    const shifted = withKeyShiftBakeKey(ordered, matched && Boolean(opts.keyShift));
+    // Mix-wide key shift already covers every join.
+    const joins = matched && !opts.keyShift ? opts.joinShifts : undefined;
+    return withVisualBakeKey(
+        joins ? withJoinShiftBakeKey(shifted, joins.trackIds, joins.shifts) : shifted,
+        Boolean(opts.visualize),
+    );
 }
 
 export type BakeProxyLike = {

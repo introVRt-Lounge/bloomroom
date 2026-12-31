@@ -4,8 +4,16 @@ import type { SetPreview } from '../../../src/audio/setPreview';
 
 export type MixStyle = 'continuous' | 'beatmatch' | 'crossfade' | 'cut';
 
-export function mixOptions(style: MixStyle, reorder: boolean, keyShift: boolean) {
+export function mixOptions(style: MixStyle, reorder: boolean, keyShift: boolean, shiftPairs: string[] = []) {
+  const matched = style === 'continuous' || style === 'beatmatch';
   return {
+    // Key shift for single joins, each written "fromId>toId".
+    joins: matched
+      ? shiftPairs.map((pair) => {
+          const [from, to] = pair.split('>');
+          return { from, to, keyShift: true };
+        })
+      : [],
     keyShift: keyShift && (style === 'continuous' || style === 'beatmatch'),
     crossfade: style !== 'cut',
     beatmatch: style === 'continuous' || style === 'beatmatch',
@@ -21,12 +29,14 @@ export function useSetPreview(
   reorder: boolean,
   keyShift: boolean,
   open: boolean,
+  shiftPairs: string[] = [],
 ) {
   const [preview, setPreview] = useState<SetPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const ids = trackIds.join(',');
+  const pairs = shiftPairs.join(',');
 
   useEffect(() => {
     if (!open || !ids) return;
@@ -38,7 +48,7 @@ export function useSetPreview(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ trackIds: ids.split(','), ...mixOptions(style, reorder, keyShift) }),
+        body: JSON.stringify({ trackIds: ids.split(','), ...mixOptions(style, reorder, keyShift, pairs ? pairs.split(',') : []) }),
       },
       { repeatable: true },
     )
@@ -57,7 +67,7 @@ export function useSetPreview(
     return () => {
       cancelled = true;
     };
-  }, [open, ids, style, reorder, keyShift, attempt]);
+  }, [open, ids, style, reorder, keyShift, pairs, attempt]);
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
   return { preview, loading, error, refresh };

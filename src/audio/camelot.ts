@@ -59,13 +59,17 @@ export function transposeKey(key: string, semitones: number): string {
  * track before it (as that one is played) and the move makes them mixable, and
  * never at the price of a new clash with the track after it.
  */
-export function planKeyShifts(keys: Array<string | null | undefined>): number[] {
+export function planKeyShifts(
+    keys: Array<string | null | undefined>,
+    /** Which positions may move at all; every one by default (#369). */
+    allowed: (index: number) => boolean = () => true,
+): number[] {
     const shifts = keys.map(() => 0);
     let playing = keys[0];
     for (let i = 1; i < keys.length; i += 1) {
         const key = keys[i];
         let played = key;
-        if (key && keyRelation(playing, key) === "clash") {
+        if (key && allowed(i) && keyRelation(playing, key) === "clash") {
             const next = keys[i + 1];
             const options = [-1, 1]
                 .map((shift) => ({ shift, key: transposeKey(key, shift) }))

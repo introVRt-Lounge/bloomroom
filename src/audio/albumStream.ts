@@ -34,6 +34,7 @@ import {
 import { stripBeatmatchBakeKey } from "./beatmatch";
 import { stripContinuousBakeKey } from "./djStructure";
 import { stripKeyShiftBakeKey } from "./camelot";
+import { shiftAfter, stripJoinShiftBakeKey } from "./joinShifts";
 import { evenOctave } from "./beatOctave";
 import { readGrids, writeGrid, writeMeasurement, sourceStamp } from "./djGridStore";
 import { arrangeSet } from "./djArrange";
@@ -207,7 +208,8 @@ export async function runAlbumBakeJob(
   if (visual.visualize && !visualBakerConfigured()) {
     throw new Error("Visualization baker is not configured");
   }
-  const shifting = stripKeyShiftBakeKey(visual.bakeKey);
+  const joinShifting = stripJoinShiftBakeKey(visual.bakeKey);
+  const shifting = stripKeyShiftBakeKey(joinShifting.bakeKey);
   const running = stripSetOrderBakeKey(shifting.bakeKey);
   const continuous = stripContinuousBakeKey(running.bakeKey);
   const beat = stripBeatmatchBakeKey(continuous.bakeKey);
@@ -218,6 +220,10 @@ export async function runAlbumBakeJob(
     throw new Error("DJ analyser is not configured");
   }
   const source = await resolveBakeSource(fade.bakeKey);
+  const cartIds = parseCartBakeKey(fade.bakeKey) ?? [];
+  const cartShifts = joinShifting.pairs.flatMap(([from, to]) =>
+    cartIds[from] && cartIds[to] ? [{ from: cartIds[from], to: cartIds[to] }] : [],
+  );
   const stages: Array<Pick<AudioJobTrack, "stage" | "percent">> =
     source.tracks.map(() => ({
       stage: "waiting",
@@ -551,6 +557,8 @@ export async function runAlbumBakeJob(
         loudnessLufs: analysis[i].integratedLufs ?? null,
         artist: track.artist,
         name: track.name,
+        id: track.itemId,
+        shiftAfter: shiftAfter(cartShifts, track.itemId),
       })),
       {
         continuous: continuous.continuous,
