@@ -340,7 +340,7 @@ export function describeUnfitReason(row: DjSetRow, isLast = false, isFirst = fal
         return `grid unreliable at ${end} (${residualMs.toFixed(1)}ms residual > ${MAX_FIT_RESIDUAL_MS}ms)`;
     }
     if (row.track && row.track.playMs < MIN_PLAYABLE_MS) {
-        return `cue window too short (${Math.round(row.track.playMs / 1000)}s < ${Math.round(MIN_PLAYABLE_MS / 1000)}s)`;
+        return `cue window too short (${Math.floor(row.track.playMs / 1000)}s < ${Math.round(MIN_PLAYABLE_MS / 1000)}s)`;
     }
     if (row.track && row.track.playMs > MAX_PLAYABLE_MS) {
         return `cue window too long with nothing shorter available (${Math.round(row.track.playMs / 1000)}s > ${Math.round(MAX_PLAYABLE_MS / 1000)}s)`;

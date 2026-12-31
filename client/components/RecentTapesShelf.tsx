@@ -28,6 +28,7 @@ type Tape = {
   requested: LedgerTrack[];
   recorded: LedgerTrack[];
   skipped: LedgerTrack[];
+  timeline?: { dropped: Array<{ itemId: string; reason: string }> };
   visualize: boolean;
   crossfadeMs: number;
   proxyId: string | null;
@@ -249,11 +250,18 @@ function RecentTapesShelf() {
                   )}
 
                   {(tape.skipped?.length ?? 0) > 0 && (
-                    <p className="mt-1 text-xs text-amber-300">
-                      Recorded without{' '}
-                      {(tape.skipped ?? []).map((track) => `"${track.name || 'Untitled'}"`).join(', ')} —
-                      silence.
-                    </p>
+                    <div className="mt-1 text-xs text-amber-300">
+                      <p>Recorded without:</p>
+                      <ul className="max-h-24 overflow-auto">
+                        {(tape.skipped ?? []).map((track) => (
+                          <li key={track.itemId}>
+                            "{track.name || 'Untitled'}":{' '}
+                            {tape.timeline?.dropped.find((drop) => drop.itemId === track.itemId)?.reason ??
+                              'no reason was recorded'}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </li>
               ))}

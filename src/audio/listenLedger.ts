@@ -7,8 +7,8 @@
  * the thing you reach for when a set went well. Naming (#147) becomes a label
  * on an entry here rather than a separate store.
  *
- * A bake key names the order that was *requested*. Silent tracks are dropped
- * during the encode, so the entry records the manifest that was actually
+ * A bake key names the order that was *requested*. Some tracks are left out
+ * during the bake (see `timeline.dropped`), so the entry records the manifest that was actually
  * pressed alongside the request - otherwise the history lies about itself.
  */
 

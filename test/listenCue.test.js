@@ -184,10 +184,11 @@ describe("review as proof", () => {
         assert.match(context, /setUndoState\(\{ tracks: current, action \}\)/);
     });
 
-    it("states the silence delta and expiry in clock terms", () => {
+    it("states what was left out, why, and expiry in clock terms", () => {
         assert.match(modal, /stage === 'skipped'/);
-        assert.match(modal, /Recorded without/);
-        assert.match(modal, /it was|they were/);
+        assert.match(modal, /Left\s+out/);
+        assert.match(modal, /dropReasons\[track\.itemId\]/);
+        assert.doesNotMatch(modal, /they were'\} silence/);
         assert.match(modal, /Anyone with this link can play it until/);
         assert.match(modal, /Copy play link/);
     });
