@@ -29,7 +29,7 @@ fi
 # A power cut can leave empty files, and a kill leaves partial ones: both get redone.
 find /data/audio /data/grids /data/extras /data/sections /data/embeddings /data/vocals /data/raw \
     -type f \( -empty -o -name '*.part' -o -name '*.part.npy' -o -name '*.part.npz' \) -delete 2>/dev/null || true
-pkill -KILL -f '[q]ueue.sh|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)' || true
+pkill -KILL -f '[q]ueue.sh|[m]admom_run.py|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)' || true
 ./start-fetch.sh
 gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
 left=$(python3 run.py pending --manifest manifest.jsonl --data /data)
@@ -37,7 +37,7 @@ left=$(python3 run.py pending --manifest manifest.jsonl --data /data)
 # Two cards: beat grids on the first while any are left, SongFormer on the other
 # (or on both). One: they share it. None (card released): fetch and CPU work only.
 case "$gpus" in
-0) OMP_NUM_THREADS=1 ./start-sections.sh "" 4; exit ;;
+0) OMP_NUM_THREADS=1 ./start-sections.sh "" 4; ./start-madmom.sh; exit ;;
 1) gpu=0 songformer=0 grids=3 ;;
 *) gpu=1 songformer=1 grids=8 ;;
 esac
@@ -55,5 +55,6 @@ if [ "$left" -eq 0 ] && [ "$gpus" -ge 2 ]; then
     [ -z "$(python3 backfill.py sections manifest.jsonl --data /data | head -c 1)" ] || songformer=1
 fi
 ./start-sections.sh $songformer 6
+./start-madmom.sh
 [ -z "$backfill" ] || ./start-backfill.sh $backfill
 nohup ./queue.sh $gpu >>/data/logs/queue.log 2>&1 &
