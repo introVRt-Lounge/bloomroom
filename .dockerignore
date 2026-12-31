@@ -13,6 +13,7 @@ node_modules
 **/__pycache__
 
 *.md
+!THIRD_PARTY_NOTICES.md
 docs
 test
 scripts/library

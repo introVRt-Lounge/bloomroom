@@ -6,6 +6,21 @@ together, and the capability URL plays as one continuous set.
 
 Issue: [#141](https://github.com/introVRt-Lounge/bloomroom/issues/141).
 
+## Licence limits
+
+Bloomroom's code is MIT, but **DJ analysis is for non-commercial use only**.
+Bloomroom is not run to make money. Anyone who runs it commercially needs
+permission from the model authors, or different models.
+
+| What | Comes from | Limit |
+|---|---|---|
+| Beat grids, downbeats and keys; the analyser image | [madmom](https://github.com/CPJKU/madmom/blob/main/LICENSE) model files | CC BY-NC-SA 4.0: non-commercial. The `beat-this` tracker still takes its key from madmom |
+| Section maps and embeddings | [MuQ weights](https://github.com/tencent-ailab/MuQ/blob/main/LICENSE_weights), used by SongFormer and SCALE | CC BY-NC 4.0: non-commercial |
+| Vocal maps | Demucs weights | Not covered by Demucs' MIT licence; [a maintainer states](https://github.com/facebookresearch/demucs/issues/327) they are for scientific purposes only |
+
+[beat-this](https://github.com/CPJKU/beat_this#license) code and weights are MIT,
+with a note from its authors about the training data.
+
 ## Using it
 
 The mint modal shows **DJ join: crossfade tracks into one continuous set** for

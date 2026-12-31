@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import license from "rollup-plugin-license";
+import { fileURLToPath } from "node:url";
 
 /**
  * Cloudflare Access + Vite's crossorigin=anonymous on scripts means Access
@@ -29,6 +31,14 @@ export default defineConfig({
         cssCodeSplit: false,
         modulePreload: false,
         rollupOptions: {
+            plugins: [
+                // Minifying strips the notices that bundled packages require to travel with them.
+                license({
+                    thirdParty: {
+                        output: fileURLToPath(new URL("./dist/client/THIRD_PARTY_LICENSES.txt", import.meta.url)),
+                    },
+                }),
+            ],
             output: {
                 // One JS file - no lazy index2.js fetch under Access.
                 inlineDynamicImports: true,

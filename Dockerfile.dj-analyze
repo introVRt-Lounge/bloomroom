@@ -28,6 +28,13 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY scripts/dj-analyze-server.py /app/dj-analyze-server.py
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/
+COPY licenses /app/licenses
+
+# Exact versions, so anyone can fetch the matching source (THIRD_PARTY_NOTICES.md).
+# madmom's model files make this image non-commercial.
+RUN { dpkg-query -W -f='${Package} ${Version} (source: ${source:Package} ${source:Version})\n'; pip freeze; } > /app/THIRD_PARTY_PACKAGES.txt
+LABEL org.opencontainers.image.licenses="MIT AND BSD-2-Clause AND GPL-2.0-or-later AND CC-BY-NC-SA-4.0"
 
 # The RNN models ship inside madmom, so the first analysis does not download
 # anything; it is slow only because it is a neural net on a CPU.
