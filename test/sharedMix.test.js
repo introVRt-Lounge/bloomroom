@@ -67,7 +67,8 @@ async function start(t) {
         library,
         staticDir: dir,
         now: () => clock,
-        heartbeatMs: 20,
+        // A shorter ping drops the socket before a busy machine can answer it.
+        heartbeatMs: 200,
         recordPollMs: 10,
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

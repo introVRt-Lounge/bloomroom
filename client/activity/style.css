@@ -18,7 +18,7 @@ ol { padding: 0; list-style: none; margin: 0; }
 .make { display: block; width: 100%; padding: .7rem; font-weight: 600; }
 .now { display: flex; align-items: center; justify-content: space-between; gap: .5rem; background: #14382f; border-radius: .5rem; padding: .5rem .75rem; margin: 0 0 .5rem; }
 .now small { display: block; opacity: .7; }
-.shelf { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.shelf { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1.6rem 1rem; }
 .shelf p { opacity: 1; }
 .shelf .acts { display: flex; justify-content: center; min-height: 2.4rem; align-items: center; margin-top: .4rem; text-align: center; }
 .shelf .cassette-more, .shelf .contributors { background: none; color: inherit; padding: 0; border-radius: 0; }
