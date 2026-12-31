@@ -27,6 +27,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -41,6 +42,7 @@ ELECTRONIC = re.compile(
 )
 ACCEPTED = ("madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1")
 FETCHERS = 6
+OUTAGE_AFTER = 40
 
 
 def read_manifest(path):
@@ -117,20 +119,41 @@ def fetch(args):
     ]
     print(f"{len(pending)} to fetch", flush=True)
     started, size = time.time(), 0
+    # A dead media disk answers 500 to everything, which looks like every file
+    # having been deleted. A long unbroken run of them is the server's fault:
+    # stop, and forget every mark this run made (a real one costs one request to
+    # make again).
+    streak, marked, lock, outage = [], [], threading.Lock(), threading.Event()
+
+    def missing(item, code):
+        with lock:
+            write_atomic(errors / item, f"HTTP {code}")
+            streak.append(item)
+            marked.append(errors / item)
+            if len(streak) >= OUTAGE_AFTER:
+                outage.set()
 
     def one(row):
         item = row["itemId"]
         url = f"{host}/Audio/{item}/stream?" + urllib.parse.urlencode({"api_key": token, "static": "true"})
         for attempt in range(3):
+            if outage.is_set():
+                return 0
             try:
                 part = audio / f"{item}.part"
                 with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as handle:
                     shutil.copyfileobj(response, handle, 1 << 20)
+                    expected = response.headers.get("Content-Length")
+                # A connection cut mid-file ends the read without an error.
+                if expected is not None and part.stat().st_size != int(expected):
+                    raise OSError(f"got {part.stat().st_size} of {expected} bytes")
                 os.replace(part, audio / item)
+                with lock:
+                    streak.clear()
                 return (audio / item).stat().st_size
             except urllib.error.HTTPError as err:
                 if err.code in (404, 500):  # listed but no longer on disk
-                    write_atomic(errors / item, f"HTTP {err.code}")
+                    missing(item, err.code)
                     return 0
                 reason = f"HTTP {err.code}"
             except OSError as err:
@@ -145,6 +168,10 @@ def fetch(args):
             if count % 100 == 0 or count == len(pending):
                 elapsed = time.time() - started
                 print(f"fetched {count}/{len(pending)} {size / 1e9:.1f} GB {size / 1e6 / elapsed:.0f} MB/s", flush=True)
+    if outage.is_set():
+        for path in marked:
+            path.unlink(missing_ok=True)
+        sys.exit(f"stopped: {len(streak)} failures in a row; the media server or its disk is down")
 
 
 def load_analyser():
