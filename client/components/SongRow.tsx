@@ -88,7 +88,7 @@ function SongRow(props: Props) {
       >
         {props.isPlaying ? <ForwardIcon className={icon} /> : <PlayIcon className={icon} />}
       </Button>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 grow basis-3/5 sm:basis-0">
         <span className="block truncate">
           {row.name || 'Untitled'}
           {row.favorite && <span className="ml-2 text-amber-300" title="Favourite in Jellyfin">★</span>}

@@ -719,8 +719,8 @@ function BuildMixPage() {
             {busy
               ? 'Searching…'
               : hasMore
-                ? `${rows.length.toLocaleString()} of ${total.toLocaleString()} tracks, scroll for more`
-                : `${rows.length.toLocaleString()} ${rows.length === 1 ? 'track' : 'tracks'}`}
+                ? `${rows.length.toLocaleString()} of ${total.toLocaleString()} songs, scroll for more`
+                : `${rows.length.toLocaleString()} ${rows.length === 1 ? 'song' : 'songs'}`}
             {genre ? ` in ${genre}` : ''}
           </p>
           {playing && (
@@ -820,7 +820,7 @@ function BuildMixPage() {
                   data-level={level}
                   aria-level={level}
                   ref={virtualizer.measureElement}
-                  className={`absolute left-0 top-0 flex w-full items-center gap-3 border-b border-gray-800 py-2 text-sm ${
+                  className={`absolute left-0 top-0 flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 sm:flex-nowrap border-b border-gray-800 py-2 text-sm ${
                     i === cursor ? 'bg-gray-800/70' : ''
                   }`}
                   style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}
