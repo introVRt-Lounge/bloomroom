@@ -14,6 +14,7 @@ const planned = (itemId: string, name: string, startMs: number) => ({
     runtimeMs: 300_000,
     tempoRatio: 1,
     playedBpm: 126,
+    loudnessLufs: -9,
     camelot: "8A",
     keyShift: 0,
     analysed: true,
@@ -89,6 +90,8 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect(page.getByTestId("timeline-block")).toHaveCount(2);
     await expect(page.getByTestId("join-card")).toContainText("beats locked");
     await expect(page.getByTestId("left-off")).toContainText("no good point to mix out of");
+    await expect(page.getByTestId("set-arc")).toContainText("Tempo holds at 126 BPM.");
+    await expect(page.getByRole("button", { name: "Copy liner notes" })).toBeVisible();
 
     await page.route("**/listen/cart/join-preview", (route) =>
         route.fulfill({ contentType: "audio/wav", headers: { "X-Levels": "unmatched" }, body: Buffer.alloc(64) }),

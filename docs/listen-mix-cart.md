@@ -293,3 +293,9 @@ returns that one handover as a WAV, mixed by the bake's mixer from only the
 seconds it needs. `POST /listen/cart/join-vote` with
 `{ "fromId", "toId", "vote": 1 | -1 | 0 }` records what you thought of it in
 `songs.db`.
+
+**The journey** sits under the timeline: sentences on what tempo, keys and loudness do
+(`src/audio/setStory.ts`), a line each for tempo and loudness where they change, and the Camelot
+keys in order. A track with no figure is counted as unknown. **Copy liner notes** puts a
+timestamped tracklist on the clipboard, and the recording dialog repeats the same sentences.
+The video itself already names the next track (lumibake's UP NEXT).

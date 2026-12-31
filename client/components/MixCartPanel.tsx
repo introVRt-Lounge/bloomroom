@@ -43,6 +43,8 @@ import { apiFetch, failureReason } from '../../src/httpRetry';
 import JoinAudition from './setReview/JoinAudition';
 import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
+import SetArc from './setReview/SetArc';
+import { linerNotes, setStory } from '../../src/audio/setStory';
 import TrackCover from './setReview/TrackCover';
 import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
 
@@ -90,6 +92,7 @@ function MixCartPanel() {
   /** Touch path: tap a handle to pick up, tap a gap to drop. No sustained contact. */
   const [heldIndex, setHeldIndex] = useState<number | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [notesCopied, setNotesCopied] = useState(false);
   const [reuse, setReuse] = useState<ReuseState | null>(null);
   const [style, setStyle] = useState<MixStyle>(storedStyle);
   const [reorder, setReorder] = useState(true);
@@ -159,6 +162,8 @@ function MixCartPanel() {
   const overRuntime = totalMs > CART_MAX_RUNTIME_MS;
   const count = plan ? shown.length : cart.count;
   const summary = `${count} ${count === 1 ? 'track' : 'tracks'} · ${totalLabel}`;
+
+  useEffect(() => setNotesCopied(false), [preview]);
 
   const copyText = async (text: string) => {
     try {
@@ -430,6 +435,18 @@ function MixCartPanel() {
             {preview && preview.tracks.length > 0 && (
               <div className={loading ? 'opacity-50' : ''}>
                 <SetTimeline preview={preview} onPick={pick} />
+                <div className="mt-4">
+                  <SetArc
+                    preview={preview}
+                    copied={notesCopied}
+                    onCopy={() => {
+                      void navigator.clipboard.writeText(linerNotes(preview)).then(
+                        () => setNotesCopied(true),
+                        () => window.prompt('Copy the liner notes', linerNotes(preview)),
+                      );
+                    }}
+                  />
+                </div>
               </div>
             )}
 
@@ -629,6 +646,7 @@ function MixCartPanel() {
         heading="Record this tape"
         bakeBody={{ trackIds: bakeIds }}
         fixedOptions={options}
+        story={preview ? setStory(preview) : undefined}
         initialTracks={shown.map((track) => ({
           itemId: track.itemId,
           name: track.name,

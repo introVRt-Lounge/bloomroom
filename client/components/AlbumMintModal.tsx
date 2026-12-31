@@ -29,6 +29,8 @@ interface AlbumMintModalProps {
   /** Set when the caller has already shown what these options do; no toggles. */
   fixedOptions?: { crossfade: boolean; beatmatch: boolean; continuous: boolean; reorder: boolean; keyShift: boolean };
   initialTracks?: BakeTrack[];
+  /** What this set does, as the review screen told it; repeated while recording. */
+  story?: string[];
 }
 
 type BakeTrack = {
@@ -86,6 +88,7 @@ function AlbumMintModal({
   previewPath,
   bakeBody,
   initialTracks,
+  story,
   fixedOptions,
 }: AlbumMintModalProps) {
   const [generatedUrl, setGeneratedUrl] = useState('');
@@ -442,6 +445,13 @@ function AlbumMintModal({
                 showValueLabel
               />
               <p className="text-sm text-blue-300">{progress?.label}</p>
+              {story && story.length > 0 && progress.phase !== 'ready' && (
+                <ul className="space-y-1 text-sm text-gray-300" aria-label="What is being recorded">
+                  {story.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
               {preview && progress.phase !== 'ready' && (
                 <figure className="space-y-1">
                   <img
