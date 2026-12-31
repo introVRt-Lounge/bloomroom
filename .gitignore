@@ -23,3 +23,8 @@ recovered_agent_chats/
 scripts/library/analysis-run/host.env
 bakes/
 bakes-dev/
+
+# Docs site
+docs/node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
