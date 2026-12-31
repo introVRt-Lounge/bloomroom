@@ -11,6 +11,7 @@
 
 import { fitBeatGrid, GRID_TOLERANCE_MS, MAX_STRETCH } from "./djAnalyze";
 import type { StoredGrid } from "./djGridStore";
+import { tempoInDoubt } from "./beatOctave";
 import { sectionCuePoints, type TrackSections } from "./djSections";
 
 /** Beats per marker, on average, below which the tracker is just being chased. */
@@ -296,9 +297,11 @@ export function fileCues(grid: StoredGrid, map: TrackSections): Array<{ label: s
 
 /** One track as a JAMS object, or null if it has neither a tempo nor a key. */
 export function toJams(grid: StoredGrid, filePath: string, map: TrackSections | null = null): JamsTrack | null {
-    const fitted = fitFileGrid(grid.beats, grid.barPositions);
+    // A halved tempo written to a file outlives the mistake: say nothing instead.
+    const doubt = tempoInDoubt(grid.beats);
+    const fitted = doubt ? null : fitFileGrid(grid.beats, grid.barPositions);
     if (!(grid.durationSec > 0)) return null;
-    const tempo = fitted ? { bpm: fitted.bpm, agreement: 1 } : intervalTempo(grid.beats);
+    const tempo = fitted ? { bpm: fitted.bpm, agreement: 1 } : doubt ? null : intervalTempo(grid.beats);
 
     const duration = grid.durationSec;
     const annotation = (namespace: string, data: object[], sandbox: object = {}) => ({

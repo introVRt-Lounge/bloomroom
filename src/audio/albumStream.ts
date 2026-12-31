@@ -31,6 +31,7 @@ import {
 import { stripBeatmatchBakeKey } from "./beatmatch";
 import { stripContinuousBakeKey } from "./djStructure";
 import { stripKeyShiftBakeKey } from "./camelot";
+import { evenOctave } from "./beatOctave";
 import { readGrids, writeGrid, writeMeasurement, sourceStamp } from "./djGridStore";
 import { arrangeSet } from "./djArrange";
 import {
@@ -453,7 +454,7 @@ export async function runAlbumBakeJob(
           );
           fresh.forEach((report, n) => {
             const slot = pending[n];
-            analysed[slot] = report;
+            analysed[slot] = report && evenOctave(report);
             if (report) {
               const track = keptTracks[slot];
               try {

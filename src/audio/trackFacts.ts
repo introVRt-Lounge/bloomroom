@@ -9,6 +9,7 @@
 
 import { fitFileGrid, intervalTempo } from "./analysisExport";
 import { camelotCode } from "./camelot";
+import { evenOctave } from "./beatOctave";
 import { acceptedGridRows, gridStamps } from "./djGridStore";
 
 export type TrackFact = { bpm: number | null; key: string | null; camelot: string | null };
@@ -26,8 +27,10 @@ function compute(ids: string[]): void {
     for (const row of acceptedGridRows(ids)) {
         let bpm: number | null = null;
         try {
-            const beats = JSON.parse(row.beats) as number[];
-            const bars = JSON.parse(row.barPositions) as number[];
+            const { beats, barPositions: bars } = evenOctave({
+                beats: JSON.parse(row.beats) as number[],
+                barPositions: JSON.parse(row.barPositions) as number[],
+            });
             const tempo = fitFileGrid(beats, bars)?.bpm ?? intervalTempo(beats)?.bpm;
             bpm = tempo ? Math.round(tempo * 10) / 10 : null;
         } catch {

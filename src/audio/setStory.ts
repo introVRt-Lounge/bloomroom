@@ -11,8 +11,16 @@ const title = (t: { name: string | null; artist: string | null }) =>
     [t.artist, t.name || "Untitled"].filter(Boolean).join(" - ");
 
 function tempoLine(tracks: SetPreview["tracks"]): string | null {
-    const bpm = tracks.map((t) => t.playedBpm).filter((v): v is number => v != null);
-    if (bpm.length < 2) return null;
+    const played = tracks.map((t) => t.playedBpm).filter((v): v is number => v != null);
+    if (played.length < 2) return null;
+    // Half and double time mix as the same tempo, so each is read beside the one before.
+    const bpm = played.reduce<number[]>((read, value) => {
+        const before = read[read.length - 1] ?? value;
+        let beside = value;
+        while (beside / before > Math.SQRT2) beside /= 2;
+        while (beside / before < Math.SQRT1_2) beside *= 2;
+        return [...read, beside];
+    }, []);
     const low = Math.round(Math.min(...bpm));
     const high = Math.round(Math.max(...bpm));
     const steps = bpm.slice(1).map((v, i) => v - bpm[i]);

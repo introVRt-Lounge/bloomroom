@@ -171,3 +171,15 @@ describe("toJams cue points", () => {
         assert.ok(Math.abs(found.data[1].time - 30) < 2 && Math.abs(found.data[2].time - 150) < 2);
     });
 });
+
+describe("toJams tempo in doubt", () => {
+    it("writes no tempo or grid for a slow reading with a stretch at double speed", () => {
+        const { beats, bars } = track([65, 300], [130, 24]);
+        const grid = {
+            itemId: "abc", analyzerVersion: "v1", analyzedAt: "2026-12-30T00:00:00.000Z",
+            beats, barPositions: bars, beatsPerBar: 4, key: "A minor", durationSec: 290, medianBpm: 65,
+        };
+        const names = toJams(grid, "/m/a.mp3").annotations.map((a) => a.namespace);
+        assert.deepStrictEqual(names, ["key_mode"]);
+    });
+});
