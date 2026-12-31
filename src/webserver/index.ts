@@ -52,7 +52,7 @@ import {
     normalizeMixCount,
     normalizeMixSeed,
 } from "../audio/listenMix";
-import { ALL_KEYS, camelotCode, compatibleKeys } from "../audio/camelot";
+import { ALL_KEYS, camelotCode, compatibleKeys, wantKeyShift } from "../audio/camelot";
 import { factFilter, withFacts } from "../audio/mixFilters";
 import { runMixBuddy } from "../audio/mixBuddyService";
 import { listenToCart } from "../audio/mixBuddyListen";
@@ -566,6 +566,7 @@ app.post("/music/:libraryId/genres/:genre/mix", requireJellyfin, async (req, res
         wantBeatmatch(req.body?.beatmatch),
         wantContinuousMix(req.body?.continuous),
         wantKeepOrder(req.body?.reorder),
+        wantKeyShift(req.body?.keyShift),
     );
 });
 
@@ -617,6 +618,7 @@ function reuseOrStartBake(
     beatmatch = false,
     continuous = false,
     keepOrder = false,
+    keyShift = false,
 ) {
     if (visualize && !visualBakerConfigured()) {
         res.status(503).json({ error: "Visualization baker is not configured" });
@@ -628,7 +630,7 @@ function reuseOrStartBake(
         });
         return;
     }
-    bakeKey = composeBakeKey(bakeKey, { visualize, crossfadeSeconds, beatmatch, continuous, keepOrder });
+    bakeKey = composeBakeKey(bakeKey, { visualize, crossfadeSeconds, beatmatch, continuous, keepOrder, keyShift });
     const reused = findReusableBake(ProxyManager.getProxies(), bakeKey);
     if (reused) {
         res.json({
@@ -673,6 +675,7 @@ app.post("/albums/:albumId/stream", requireJellyfin, async (req, res) => {
         wantBeatmatch(req.body?.beatmatch),
         wantContinuousMix(req.body?.continuous),
         wantKeepOrder(req.body?.reorder),
+        wantKeyShift(req.body?.keyShift),
     );
 });
 
@@ -719,6 +722,7 @@ app.post("/albums/:albumId/mix", requireJellyfin, async (req, res) => {
         wantBeatmatch(req.body?.beatmatch),
         wantContinuousMix(req.body?.continuous),
         wantKeepOrder(req.body?.reorder),
+        wantKeyShift(req.body?.keyShift),
     );
 });
 
@@ -839,6 +843,7 @@ app.get("/listen/cart/reuse", requireJellyfin, (req, res) => {
         beatmatch: wantBeatmatch(req.query.beatmatch),
         continuous: wantContinuousMix(req.query.continuous),
         keepOrder: wantKeepOrder(req.query.reorder),
+        keyShift: wantKeyShift(req.query.keyShift),
     });
     const reused = findReusableBake(ProxyManager.getProxies(), bakeKey);
     if (!reused) {
@@ -980,6 +985,7 @@ app.post("/listen/cart/stream", requireJellyfin, async (req, res) => {
         wantBeatmatch(req.body?.beatmatch),
         wantContinuousMix(req.body?.continuous),
         wantKeepOrder(req.body?.reorder),
+        wantKeyShift(req.body?.keyShift),
     );
 });
 

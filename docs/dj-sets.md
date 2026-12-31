@@ -445,6 +445,18 @@ The GPU can be taken back at any point. On the hypervisor:
 Results are renamed into place whole and SCALE keeps its features on disk, so a
 stop costs only the tracks in flight.
 
+## Key shift
+
+Off by default. With `keyShift: true` on a beat-matched or continuous bake, a
+track that clashes with the one before it is played one semitone up or down
+(Rubber Band `pitch`, tempo untouched) if that makes the two keys the same,
+relative or neighbouring. It never moves further, and never where the move would
+start a clash with the track after. The running order is chosen first. Real DJ
+mixes transpose rarely, mostly by one semitone
+([Kim et al. 2020](https://arxiv.org/abs/2008.10267)). The keys are detected
+([about one in three is wrong](#how-often-the-key-is-right)), so listen before
+you trust it.
+
 ## Bake time
 
 Measured in production, not on a dev box. All times are wall clock from the

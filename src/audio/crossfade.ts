@@ -100,6 +100,8 @@ export type DjTrackAnalysis = {
     /** EBU R128 integrated loudness; null when the probe could not measure it. */
     integratedLufs?: number | null;
     truePeakDb?: number | null;
+    /** Semitones the pitch is moved by, tempo unchanged (#289). */
+    keyShift?: number;
     /** `atempo` factor from beatmatching; 1 or absent leaves the tempo alone. */
     tempoRatio?: number;
     /**
@@ -119,6 +121,7 @@ export type DjInput = {
     gainDb: number;
     /** `atempo` factor; 1 plays the track at its own tempo. */
     tempoRatio: number;
+    keyShift?: number;
 };
 
 /** Source seconds become `source / ratio` seconds of set once stretched. */
@@ -241,6 +244,7 @@ export function planDjMix(opts: {
             durationMs,
             gainDb: autoGainDb(track, target),
             tempoRatio: track.tempoRatio && track.tempoRatio > 0 ? track.tempoRatio : 1,
+            ...(track.keyShift ? { keyShift: track.keyShift } : {}),
         };
     });
     const playable = inputs.map(stretchedMs);
@@ -312,7 +316,11 @@ export function buildCrossfadeFilter(
         const stage = [`volume=${input.gainDb}dB`];
         // Rubber Band over atempo: it is the stretcher DJ software uses, and the
         // bundled ffmpeg already carries the filter.
-        if (input.tempoRatio !== 1) stage.push(`rubberband=tempo=${input.tempoRatio}`);
+        const stretch = [
+            ...(input.tempoRatio !== 1 ? [`tempo=${input.tempoRatio}`] : []),
+            ...(input.keyShift ? [`pitch=${(2 ** (input.keyShift / 12)).toFixed(6)}`] : []),
+        ];
+        if (stretch.length) stage.push(`rubberband=${stretch.join(":")}`);
         return stage;
     };
 

@@ -127,3 +127,9 @@ test("names the figure that is missing from a join", () => {
     assert.equal(c.joins[0].verdict, "unknown");
     assert.deepEqual(c.joins[0].gaps, ["no tempo for song b"]);
 });
+
+test("a clash one semitone would fix says so, and is still judged a clash", () => {
+    const { joins } = critiqueMix([track("a", 128, "A minor"), track("b", 128, "A# minor")], { keepOrder: true });
+    assert.equal(joins[0].verdict, "clash");
+    assert.match(joins[0].advice, /Key shift when you bake: song b plays one semitone down/);
+});
