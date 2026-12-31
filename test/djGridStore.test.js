@@ -183,3 +183,30 @@ describe("analyser provenance (#265)", () => {
         assert.strictEqual(parseDjReport({ ...report(), analyzer: "something-else" }), null);
     });
 });
+
+describe("replacing a librosa key (#277)", () => {
+    const { setGridKey } = require("../dist/audio/djGridStore");
+
+    beforeEach(() => {
+        closeDjGridStore();
+        openDjGridStore(":memory:");
+    });
+    after(() => closeDjGridStore());
+
+    it("changes the key and its label, keeps the beats, and only once", () => {
+        const r = report({ analyzerVersion: "beat-this-dbn+librosa/1" });
+        writeGrid("t", "1", r);
+        assert.strictEqual(setGridKey("t", "1", "F# minor"), true);
+        const got = readGrid("t", "1");
+        assert.strictEqual(got.key, "F# minor");
+        assert.strictEqual(got.analyzerVersion, "beat-this-dbn+madmom-cnnkey/1");
+        assert.deepStrictEqual(got.beats, r.beats);
+        assert.strictEqual(setGridKey("t", "1", "C major"), false);
+    });
+
+    it("leaves a grid for another version of the track alone", () => {
+        writeGrid("t", "1", report({ analyzerVersion: "madmom-dbn-downbeat+librosa/1" }));
+        assert.strictEqual(setGridKey("t", "2", "C major"), false);
+        assert.strictEqual(readGrid("t", "1").key, "A minor");
+    });
+});

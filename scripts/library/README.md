@@ -67,3 +67,9 @@ already reports, or fit a local window and check the residual.
 
 That mistake cost an afternoon and nearly got a perfectly good tracker blamed
 for it.
+
+## compare-key-estimators.py
+
+Score the analyser's key model (and Essentia's profiles, if installed) against
+annotated audio such as GiantSteps Key. Use it before swapping the key source:
+the chroma template this app started with was right 43% of the time (#277).
