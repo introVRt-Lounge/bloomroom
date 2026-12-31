@@ -18,7 +18,7 @@ import {
     resolveTtlMs,
 } from "../jellyfin/proxy/streamTtl";
 import path from "path";
-import { mkdtemp, rm } from "fs/promises";
+import { mkdtemp, readFile, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { cutAudio, timelineCueSheet, transitionWindow } from "../audio/mixTimeline";
 import { buildOciHlsPublishConfig } from "../oci/config";
@@ -118,7 +118,8 @@ import {
 import { stripBeatmatchBakeKey, wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
 import { stripContinuousBakeKey, wantContinuousMix } from "../audio/djStructure";
 import { buildSet } from "../audio/setPreview";
-import { joinWindow, renderAudition } from "../audio/joinAudition";
+import { joinWindow, renderAudition, waveformsPath } from "../audio/joinAudition";
+import { joinPicture } from "../audio/joinPicture";
 import { joinVote, saveJoinVote } from "../audio/songStore";
 import { previewInput } from "../audio/setPreviewStore";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
@@ -910,22 +911,37 @@ app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
     }
 });
 
+/** Plan the posted set and render (or reuse) the asked-for join of it. */
+async function auditionedJoin(body: Record<string, unknown>) {
+    const set = await plannedSet(body);
+    const index = Number(body?.join);
+    const window = set?.mix && Number.isInteger(index) ? joinWindow(set.mix, index) : null;
+    if (!set || !window) return null;
+    const file = await renderAudition({
+        itemIds: [set.preview.joins[index].fromId, set.preview.joins[index].toId],
+        window,
+        bassSwap: set.continuous,
+        sourceUrl: (itemId) => client.buildStaticAudioUrl(itemId),
+    });
+    return { set, index, window, file };
+}
+
+function sendJoinFailure(res: express.Response, error: unknown) {
+    // ffmpeg quotes its input, and that URL carries the media server's key.
+    const detail = redact(String(error instanceof Error ? error.message : error));
+    console.error("Join audition failed:", detail);
+    res.status(500).json({ error: joinFailureReason(error) });
+}
+
 /** One join of that plan, mixed: `join` 0 leads into the second track. */
 app.post("/listen/cart/join-preview", requireJellyfin, async (req, res) => {
     try {
-        const set = await plannedSet(req.body);
-        const index = Number(req.body?.join);
-        const window = set?.mix && Number.isInteger(index) ? joinWindow(set.mix, index) : null;
-        if (!set || !window) {
+        const heard = await auditionedJoin(req.body);
+        if (!heard) {
             res.status(404).json({ error: "There is no join there to hear" });
             return;
         }
-        const file = await renderAudition({
-            itemIds: [set.preview.joins[index].fromId, set.preview.joins[index].toId],
-            window,
-            bassSwap: set.continuous,
-            sourceUrl: (itemId) => client.buildStaticAudioUrl(itemId),
-        });
+        const { set, index, file } = heard;
         res.type("audio/wav");
         // Without measured loudness the recording will level these; this has not.
         const unmatched = set.preview.unmeasured.some(
@@ -934,10 +950,32 @@ app.post("/listen/cart/join-preview", requireJellyfin, async (req, res) => {
         res.setHeader("X-Levels", unmatched ? "unmatched" : "matched");
         res.sendFile(file);
     } catch (error) {
-        // ffmpeg quotes its input, and that URL carries the media server's key.
-        const detail = redact(String(error instanceof Error ? error.message : error));
-        console.error("Join audition failed:", detail);
-        res.status(500).json({ error: joinFailureReason(error) });
+        sendJoinFailure(res, error);
+    }
+});
+
+/** The same join as data to draw: waveforms, envelopes, beats and sections. */
+app.post("/listen/cart/join-picture", requireJellyfin, async (req, res) => {
+    try {
+        const heard = await auditionedJoin(req.body);
+        if (!heard) {
+            res.status(404).json({ error: "There is no join there to draw" });
+            return;
+        }
+        const { set, index, window, file } = heard;
+        const waveforms = JSON.parse(await readFile(waveformsPath(file), "utf8"));
+        res.json(
+            joinPicture({
+                window,
+                bassSwap: set.continuous,
+                waveforms,
+                preview: set.preview,
+                index,
+                reports: set.reports,
+            }),
+        );
+    } catch (error) {
+        sendJoinFailure(res, error);
     }
 });
 

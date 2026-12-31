@@ -3,7 +3,9 @@ import { Button, Spinner } from '@heroui/react';
 import { HandThumbDownIcon, HandThumbUpIcon, PlayIcon } from '@heroicons/react/24/outline';
 import { apiFetch, failureReason } from '../../../src/httpRetry';
 import type { PreviewJoin } from '../../../src/audio/setPreview';
+import type { JoinPicture } from '../../../src/audio/joinPicture';
 import { followPlayback, setPlayback } from '../../playbackVolume';
+import JoinPictureView from './JoinPictureView';
 
 /**
  * Hear the join the recording will have, say what you think, or try another
@@ -16,6 +18,7 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   onTryAnother: () => Promise<string>;
 }) {
   const [url, setUrl] = useState('');
+  const [picture, setPicture] = useState<JoinPicture | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'hear' | 'swap' | ''>('');
   const [vote, setVote] = useState<1 | -1 | 0>(join.vote ?? 0);
@@ -28,6 +31,7 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   // A changed set is a different join: drop the audio that no longer applies.
   useEffect(() => {
     setUrl('');
+    setPicture(null);
     setNote('');
   }, [body]);
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
@@ -46,6 +50,16 @@ function JoinAudition({ join, index, request, onTryAnother }: {
         setNote('Loudness is not measured yet, so levels are matched only in the recording.');
       }
       setUrl(URL.createObjectURL(await response.blob()));
+      try {
+        const drawn = await apiFetch(
+          '/listen/cart/join-picture',
+          { method: 'POST', headers: json, body },
+          { repeatable: true },
+        );
+        setPicture(await drawn.json());
+      } catch (err) {
+        setNote(`The join plays, but could not be drawn. ${failureReason(err)}`);
+      }
     } catch (err) {
       setNote(failureReason(err));
     } finally {
@@ -117,6 +131,7 @@ function JoinAudition({ join, index, request, onTryAnother }: {
           Try another track
         </Button>
       </div>
+      {url && picture && <JoinPictureView picture={picture} audio={audioRef} />}
       {url && (
         <audio
           ref={audioRef}
