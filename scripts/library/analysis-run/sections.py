@@ -27,6 +27,7 @@ import numpy as np
 
 RATE = 24000
 FRAMES_PER_SEC = 25
+OOM_TRIES = 5
 
 
 def load_songformer_script():
@@ -127,6 +128,7 @@ def main():
     model.muq.register_forward_hook(keep)
 
     done = 0
+    tries: dict[str, int] = {}
     while True:
         waiting = 0
         worked = False
@@ -163,8 +165,12 @@ def main():
                 print(f"ok {item} {time.time() - started:.1f} s wall, {len(wav) / RATE:.0f} s audio", flush=True)
             except torch.cuda.OutOfMemoryError as exc:
                 torch.cuda.empty_cache()
-                error.write_text(f"OutOfMemoryError: {exc}")
+                # Another job's spike passes; a track that never fits is set aside.
+                tries[item] = tries.get(item, 0) + 1
+                if tries[item] >= OOM_TRIES:
+                    error.write_text(f"OutOfMemoryError: {exc}")
                 print(f"FAILED {item}: out of GPU memory, {len(wav) / RATE:.0f} s audio", flush=True)
+                time.sleep(5)
             except Exception as exc:  # one bad file must not end a long run
                 error.write_text(f"{type(exc).__name__}: {exc}")
                 print(f"FAILED {item}: {exc}", flush=True)
