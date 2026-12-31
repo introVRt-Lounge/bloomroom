@@ -55,6 +55,7 @@ import {
 import { ALL_KEYS, camelotCode, compatibleKeys } from "../audio/camelot";
 import { factFilter, withFacts } from "../audio/mixFilters";
 import { runMixBuddy } from "../audio/mixBuddyService";
+import { listenToCart } from "../audio/mixBuddyListen";
 import { warmTrackFacts } from "../audio/trackFacts";
 import { cartBakeKey, normalizeCartQueries, normalizeCartTrackIds } from "../audio/listenCart";
 import {
@@ -770,7 +771,7 @@ app.get("/listen/cart/tracks", requireJellyfin, async (req, res) => {
 });
 
 /** Mix buddy: how a cart will bake, and on `fix` which tracks to swap (#270). */
-app.post("/listen/cart/mixbuddy", requireJellyfin, (req, res) => {
+app.post("/listen/cart/mixbuddy", requireJellyfin, async (req, res) => {
     const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
     const trackIds = normalizeCartTrackIds(req.body?.trackIds);
     if (!trackIds.length) {
@@ -779,17 +780,45 @@ app.post("/listen/cart/mixbuddy", requireJellyfin, (req, res) => {
     }
     try {
         res.json(
-            runMixBuddy({
-                trackIds,
-                pinnedIds: ids(req.body?.pinnedIds),
-                seenIds: ids(req.body?.seenIds),
-                fix: req.body?.fix === true,
-            }),
+            await runMixBuddy(
+                {
+                    trackIds,
+                    pinnedIds: ids(req.body?.pinnedIds),
+                    seenIds: ids(req.body?.seenIds),
+                    fix: req.body?.fix === true,
+                },
+                (unindexed) => client.getAudioTracksByIds(unindexed),
+            ),
         );
     } catch (error) {
         console.error("Mix buddy failed:", error);
         res.status(500).json({ error: "Mix buddy could not read this cart" });
     }
+});
+
+/** Analyse whatever the cart has not had analysed, one NDJSON line per step (#288). */
+app.post("/listen/cart/mixbuddy/listen", requireJellyfin, async (req, res) => {
+    const trackIds = normalizeCartTrackIds(req.body?.trackIds);
+    if (!trackIds.length) {
+        res.status(400).json({ error: "Add tracks to the mix cart first" });
+        return;
+    }
+    res.set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+    res.flushHeaders();
+    let gone = false;
+    res.on("close", () => (gone = true));
+    try {
+        await listenToCart(trackIds, {
+            lookup: (unindexed) => client.getAudioTracksByIds(unindexed),
+            emit: (event) => {
+                if (!gone) res.write(`${JSON.stringify(event)}\n`);
+            },
+            shouldStop: () => gone,
+        });
+    } catch (error) {
+        console.error("Mix buddy could not listen:", error);
+    }
+    res.end();
 });
 
 /**

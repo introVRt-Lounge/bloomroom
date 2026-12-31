@@ -96,7 +96,11 @@ const ANALYZE_TIMEOUT_MS = 600000;
 /** Consecutive track failures that mean the ring is gone, not the track bad. */
 const FAILURE_LIMIT = 10;
 
-async function analyseOne(base: string, itemId: string): Promise<DjTrackReport | null> {
+export async function analyseOne(
+    base: string,
+    itemId: string,
+    onListening?: () => void,
+): Promise<DjTrackReport | null> {
     const token = (process.env.DJ_ANALYZE_TOKEN || "").trim();
     const response = await fetch(client.buildStaticAudioUrl(itemId), {
         signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
@@ -110,6 +114,7 @@ async function analyseOne(base: string, itemId: string): Promise<DjTrackReport |
     form.append("audio", new Blob([bytes]), `${itemId}${path.extname(new URL(client.buildStaticAudioUrl(itemId)).pathname) || ".audio"}`);
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
+    onListening?.();
     const analysed = await fetch(`${base}/analyze`, {
         method: "POST",
         headers,
