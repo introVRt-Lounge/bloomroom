@@ -38,6 +38,77 @@ services:
       - DJ_ANALYZE_URL=${DJ_ANALYZE_URL:-http://dj-analyze-prod:8768}
       - DJ_ANALYZE_URLS=${DJ_ANALYZE_URLS:-}
       - DJ_ANALYZE_TOKEN=${DJ_ANALYZE_TOKEN:-}
+      # Optional features. A bare name passes the setting through from your shell
+      # or .env, and leaves it unset in the container when you have not set it.
+      - ALBUM_REQUEST_POLL_MS
+      - ALBUM_REQUEST_STORE_PATH
+      - CF_ACCESS_IDENTITY_URL
+      - CROSSFADE_SECONDS
+      - DFFMPEG_CLIENT_ID
+      - DFFMPEG_COORDINATOR_URL
+      - DFFMPEG_FANOUT_LOCAL_DIR
+      - DFFMPEG_FANOUT_PATH_VAR
+      - DFFMPEG_HMAC_KEY
+      - DISCORD_ACTIVITY_PORT
+      - DISCORD_ACTIVITY_TAPE
+      - DISCORD_APP_ID
+      - DISCORD_BOT_TOKEN
+      - DISCORD_CLIENT_SECRET
+      - DISCORD_PUBLIC_KEY
+      - DISCORD_REQUEST_READY_WEBHOOK_URL
+      - DJ_ANALYZE_CONCURRENCY
+      - DJ_GRID_STORE_PATH
+      - DJ_PREWARM_AT
+      - DJ_PREWARM_GENRES
+      - DJ_PREWARM_SCHEDULE
+      - DJ_SECTIONS_DIR
+      - DJ_TARGET_LUFS
+      - JELLYFIN_AUTH_RETRIES
+      - JELLYFIN_AUTH_RETRY_MS
+      - LIDARR_API_KEY
+      - LIDARR_METADATA_PROFILE_ID
+      - LIDARR_QUALITY_PROFILE_ID
+      - LIDARR_ROOT_FOLDER
+      - LIDARR_URL
+      - LISTEN_INDEX_PATH
+      - LISTEN_LEDGER_PATH
+      - LUMIBAKE_BAKE_TOKEN
+      - LUMIBAKE_BAKE_URL
+      - LUMIBAKE_BAKE_URLS
+      - MOVIE_REQUEST_POLL_MS
+      - MOVIE_REQUEST_STORE_PATH
+      - OCI_HLS_BAKE_MODE
+      - OCI_HLS_HEAD_START_SEGMENTS
+      - OCI_HLS_KEY_PREFIX
+      - OCI_HLS_MAX_SECONDS
+      - OCI_HLS_PUBLISH
+      - OCI_HLS_SOURCE_BASE
+      - OCI_HLS_TIME
+      - OCI_HLS_VIDEO_ENCODER
+      - OCI_HLS_WORK_DIR
+      - OCI_PUBLIC_BASE
+      - OCI_S3_ACCESS_KEY
+      - OCI_S3_BUCKET
+      - OCI_S3_ENDPOINT
+      - OCI_S3_NAMESPACE
+      - OCI_S3_REGION
+      - OCI_S3_SECRET_KEY
+      - PROXY_TTL_MAX_MS
+      - PROXY_TTL_MS
+      - RADARR_API_KEY
+      - RADARR_QUALITY_PROFILE_ID
+      - RADARR_ROOT_FOLDER
+      - RADARR_URL
+      - SONG_STORE_PATH
+      - SONG_WORK_LOOKUP
+      - STREAM_URL_EXTENDED_ROLE_IDS
+      - WATCH_TOGETHER_ALLOW_PROXY
+      - WATCH_TOGETHER_STORE_PATH
+      - YOUTUBE_ACQUIRE
+      - YOUTUBE_ACQUIRE_DIR
+      - YOUTUBE_API_KEY
+      - YOUTUBE_PASTE
+      - YTDLP_PATH
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4000/healthz"]
       interval: 30s

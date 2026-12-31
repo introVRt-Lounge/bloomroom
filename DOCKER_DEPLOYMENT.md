@@ -28,9 +28,10 @@ so two stacks sharing one would collect each other's mixes.
 1. Set environment variables
 2. Deploy with Docker Compose
 
-Only the variables listed under `environment:` in a compose file reach the
-container. Optional features (requests, visual baker, object storage, pre-warm)
-need their variables added there.
+The bundled compose files pass the app's settings through from your
+shell or `.env`; one you have not set stays unset in the container. The visual
+baker is reached over the network (`LUMIBAKE_BAKE_URLS`), and the Discord
+Activity also needs a route to its port.
 
 `docker-compose.yml` expects an existing external network called `traefik_net`
 and carries Traefik labels for the maintainers' hostname; change or remove both.

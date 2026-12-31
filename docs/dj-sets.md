@@ -313,8 +313,7 @@ that order and the bake job unwraps it in reverse.
 | `LUMIBAKE_PROBE_OFF` (set on the baker host) | unset | Set to disable preset screening in the baker |
 | `LUMIBAKE_PROBE_LUMA_MAX` / `_CLIP_MAX` / `_CHROMA_MAX` | `150` / `0.20` / `20` | Preset rejection thresholds, tunable without a rebuild |
 
-With the bundled compose files, only the three `DJ_ANALYZE_URL`, `_URLS` and `_TOKEN`
-variables reach the app; add any other under `environment:`.
+The bundled compose files pass all of these through from your shell or `.env`.
 
 The analyser ships as its own image, published alongside the app image on
 every push to master. Running one takes no Python setup at all:
