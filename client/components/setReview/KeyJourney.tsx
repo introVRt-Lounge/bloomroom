@@ -58,10 +58,10 @@ function KeyJourney({ preview, names }: { preview: SetPreview; names: string[] }
   return (
     <div>
       <p className="text-xs text-gray-400">Keys (Camelot wheel)</p>
-      <div className="mt-1 flex flex-wrap items-center gap-4">
+      <div className="mt-1 flex flex-col gap-3">
         <svg
           viewBox={`0 0 ${SIZE} ${SIZE}`}
-          className="w-full max-w-xs shrink-0"
+          className="mx-auto w-full max-w-xs"
           role="img"
           data-testid="key-wheel"
           aria-label={`Keys in order: ${preview.tracks.map((t, i) => `${names[i]} ${t.camelot ?? 'unknown'}`).join(', ')}`}
@@ -122,7 +122,7 @@ function KeyJourney({ preview, names }: { preview: SetPreview; names: string[] }
             );
           })}
         </svg>
-        <div className="min-w-0 flex-1 space-y-2">
+        <div className="min-w-0 space-y-2">
           <ol className="flex flex-wrap items-center gap-1 text-xs">
             {preview.tracks.map((track, i) => {
               const relation = preview.joins[i]?.keyRelation;

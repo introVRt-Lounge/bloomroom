@@ -71,12 +71,23 @@ test("draws a steady tempo and the key path, with volume top right", async ({ pa
     expect(volume.x).toBeGreaterThan(box.x + box.width / 2);
     expect(volume.y).toBeLessThan(title.y + title.height);
 
-    if (process.env.SHOTS) {
+    const chart = arc.getByRole("img", { name: /^Loudness/ });
+    const wheel = page.getByTestId("key-wheel");
+    const shoot = async (name: string) => {
+        if (!process.env.SHOTS) return;
         await page.waitForTimeout(800); // the dialog fades in
-        await page.screenshot({ path: `${process.env.SHOTS}/dialog-top.png` });
-        await arc.screenshot({ path: `${process.env.SHOTS}/journey.png` });
-        await page.getByRole("button", { name: "Close" }).first().click();
-        await page.waitForTimeout(800);
-        await page.screenshot({ path: `${process.env.SHOTS}/page.png` });
-    }
+        await arc.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+    };
+    // Wide: charts left, wheel right.
+    const left = (await chart.boundingBox())!;
+    expect((await wheel.boundingBox())!.x).toBeGreaterThan(left.x + left.width);
+    await shoot("journey-wide");
+
+    // Narrow: stacked, with the chart drawn at the width it is shown.
+    await page.setViewportSize({ width: 390, height: 2200 });
+    await expect.poll(async () => (await wheel.boundingBox())!.y).toBeGreaterThan((await chart.boundingBox())!.y);
+    await expect
+        .poll(async () => Number((await chart.getAttribute("viewBox"))!.split(" ")[2]))
+        .toBeLessThan(390);
+    await shoot("journey-narrow");
 });
