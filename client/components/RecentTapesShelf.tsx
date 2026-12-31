@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  ButtonGroup,
   Card,
   CardBody,
   Input,
@@ -21,10 +22,21 @@ import {
   ModalHeader,
   addToast,
 } from '@heroui/react';
-import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
+import CassetteTape from './CassetteTape';
+
+type View = 'cassettes' | 'list';
+const VIEW_KEY = 'listen.tapesView.v1';
+
+function storedView(): View {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cassettes';
+  } catch {
+    return 'cassettes';
+  }
+}
 
 type LedgerTrack = {
   itemId: string;
@@ -58,6 +70,14 @@ function when(iso: string): string {
   return sameDay ? `${time} today` : `${date.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
+/** A label keeps the calendar date: named tapes outlive the week. */
+function labelDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short', year });
+}
+
 function lifeLabel(tape: Tape): string {
   if (tape.status === 'revoked') return 'Killed';
   if (tape.status === 'failed') return tape.error || 'Failed';
@@ -82,6 +102,16 @@ function RecentTapesShelf() {
   const [namedOnly, setNamedOnly] = useState(false);
   const [naming, setNaming] = useState<{ id: string; value: string } | null>(null);
   const [recall, setRecall] = useState<Tape | null>(null);
+  const [view, setView] = useState<View>(storedView);
+
+  const chooseView = (next: View) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Private browsing: the choice lasts for this visit.
+    }
+  };
 
   const load = useCallback(() => {
     const query = namedOnly ? '?limit=20&named=true' : '?limit=8';
@@ -173,19 +203,149 @@ function RecentTapesShelf() {
     else loadTape(tape, 'replace');
   };
 
+  const actions = (tape: Tape) => (
+    <span className="flex flex-wrap gap-1">
+      {tape.status === 'live' && (
+        <>
+          <Button size="sm" variant="light" onPress={() => copyLink(tape)}>
+            {copied === tape.id ? 'Copied' : 'Copy link'}
+          </Button>
+          <Button size="sm" variant="light" onPress={() => extend(tape)}>
+            Extend
+          </Button>
+          <Button
+            size="sm"
+            variant="light"
+            color="danger"
+            onPress={() => revoke(tape)}
+          >
+            Kill
+          </Button>
+        </>
+      )}
+      {(tape.requested?.length ?? 0) > 0 && (
+        <>
+          <Button size="sm" variant="light" onPress={() => editOrder(tape)}>
+            Edit this order
+          </Button>
+          <Button size="sm" variant="flat" onPress={() => setRecall(tape)}>
+            {tape.status === 'live' ? 'Make link again' : 'Make link'}
+          </Button>
+        </>
+      )}
+      <Button
+        size="sm"
+        variant="light"
+        onPress={() =>
+          setNaming({ id: tape.id, value: tape.name || '' })
+        }
+      >
+        {tape.name ? 'Rename' : 'Name this set'}
+      </Button>
+    </span>
+  );
+
+  const nameForm = (tape: Tape) =>
+    naming?.id === tape.id && (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          size="sm"
+          autoFocus
+          aria-label="Set name"
+          placeholder="sleep, afterparty, last Friday"
+          value={naming.value}
+          onValueChange={(value) => setNaming({ id: tape.id, value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void saveName(tape.id, naming.value);
+            if (e.key === 'Escape') setNaming(null);
+          }}
+          className="max-w-xs"
+        />
+        <Button
+          size="sm"
+          color="primary"
+          onPress={() => void saveName(tape.id, naming.value)}
+        >
+          Save
+        </Button>
+        {tape.name && (
+          <Button size="sm" variant="light" onPress={() => void saveName(tape.id, '')}>
+            Remove name
+          </Button>
+        )}
+        <Button size="sm" variant="light" onPress={() => setNaming(null)}>
+          Cancel
+        </Button>
+      </div>
+    );
+
+  const leftOut = (tape: Tape) => (
+    <ul className="max-h-24 overflow-auto">
+      {(tape.skipped ?? []).map((track) => (
+        <li key={track.itemId}>
+          "{track.name || 'Untitled'}":{' '}
+          {tape.timeline?.dropped.find((drop) => drop.itemId === track.itemId)?.reason ??
+            'no reason was recorded'}
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <section id="recent-tapes" aria-label="Recent tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{namedOnly ? 'Named sets' : 'Recent tapes'}</h2>
-        <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
-          {namedOnly ? 'Show all tapes' : 'Show named sets'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ButtonGroup size="sm" role="group" aria-label="View tapes as">
+            {(['cassettes', 'list'] as const).map((option) => (
+              <Button
+                key={option}
+                variant={view === option ? 'solid' : 'flat'}
+                color={view === option ? 'primary' : 'default'}
+                aria-pressed={view === option}
+                onPress={() => chooseView(option)}
+              >
+                {option === 'list' ? 'List' : 'Cassettes'}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
+            {namedOnly ? 'Show all tapes' : 'Show named sets'}
+          </Button>
+        </div>
       </div>
       <p className="text-sm text-gray-400 mb-3">
         {namedOnly
           ? 'Named sets are kept even after history rolls over. Make link again records the same order.'
           : 'Every tape is kept here, including the ones whose links have expired. Name one to keep it.'}
       </p>
+      {view === 'cassettes' && tapes.length > 0 ? (
+        <ul className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))]">
+          {tapes.map((tape) => (
+            <li key={tape.id} className="flex min-w-0 max-w-md flex-col gap-2 text-sm">
+              <CassetteTape
+                id={tape.id}
+                name={tape.name}
+                label={tape.label}
+                trackCount={tape.recorded?.length ?? 0}
+                date={labelDate(tape.recordedAt)}
+                life={tape.status === 'expired' || tape.status === 'revoked' ? 'No longer plays' : lifeLabel(tape)}
+                state={tape.status}
+                visuals={tape.visualize}
+                crossfaded={tape.crossfadeMs > 0}
+              />
+              {actions(tape)}
+              {nameForm(tape)}
+              {(tape.skipped?.length ?? 0) > 0 && (
+                <details className="text-xs text-amber-300">
+                  <summary className="cursor-pointer py-1">Recorded without: {tape.skipped.length}</summary>
+                  {leftOut(tape)}
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
       <Card className="bg-gray-800">
         <CardBody>
           {tapes.length === 0 ? (
@@ -222,92 +382,15 @@ function RecentTapesShelf() {
                           .join(' · ')}
                       </span>
                     </span>
-                    <span className="flex flex-wrap gap-1">
-                      {tape.status === 'live' && (
-                        <>
-                          <Button size="sm" variant="light" onPress={() => copyLink(tape)}>
-                            {copied === tape.id ? 'Copied' : 'Copy link'}
-                          </Button>
-                          <Button size="sm" variant="light" onPress={() => extend(tape)}>
-                            Extend
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="light"
-                            color="danger"
-                            onPress={() => revoke(tape)}
-                          >
-                            Kill
-                          </Button>
-                        </>
-                      )}
-                      {(tape.requested?.length ?? 0) > 0 && (
-                        <>
-                          <Button size="sm" variant="light" onPress={() => editOrder(tape)}>
-                            Edit this order
-                          </Button>
-                          <Button size="sm" variant="flat" onPress={() => setRecall(tape)}>
-                            {tape.status === 'live' ? 'Make link again' : 'Make link'}
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="light"
-                        onPress={() =>
-                          setNaming({ id: tape.id, value: tape.name || '' })
-                        }
-                      >
-                        {tape.name ? 'Rename' : 'Name this set'}
-                      </Button>
-                    </span>
+                    {actions(tape)}
                   </div>
 
-                  {naming?.id === tape.id && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Input
-                        size="sm"
-                        autoFocus
-                        aria-label="Set name"
-                        placeholder="sleep, afterparty, last Friday"
-                        value={naming.value}
-                        onValueChange={(value) => setNaming({ id: tape.id, value })}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') void saveName(tape.id, naming.value);
-                          if (e.key === 'Escape') setNaming(null);
-                        }}
-                        className="max-w-xs"
-                      />
-                      <Button
-                        size="sm"
-                        color="primary"
-                        onPress={() => void saveName(tape.id, naming.value)}
-                      >
-                        Save
-                      </Button>
-                      {tape.name && (
-                        <Button size="sm" variant="light" onPress={() => void saveName(tape.id, '')}>
-                          Remove name
-                        </Button>
-                      )}
-                      <Button size="sm" variant="light" onPress={() => setNaming(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
+                  {nameForm(tape)}
 
                   {(tape.skipped?.length ?? 0) > 0 && (
                     <div className="mt-1 text-xs text-amber-300">
                       <p>Recorded without:</p>
-                      <ul className="max-h-24 overflow-auto">
-                        {(tape.skipped ?? []).map((track) => (
-                          <li key={track.itemId}>
-                            "{track.name || 'Untitled'}":{' '}
-                            {tape.timeline?.dropped.find((drop) => drop.itemId === track.itemId)?.reason ??
-                              'no reason was recorded'}
-                          </li>
-                        ))}
-                      </ul>
+                      {leftOut(tape)}
                     </div>
                   )}
                 </li>
@@ -316,6 +399,7 @@ function RecentTapesShelf() {
           )}
         </CardBody>
       </Card>
+      )}
 
       <Modal isOpen={Boolean(asking)} onClose={() => setAsking(null)}>
         <ModalContent>

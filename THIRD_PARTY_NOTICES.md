@@ -18,6 +18,7 @@ the principal licences, not every one.
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Unlicense | PyPI |
 | [mutagen](https://github.com/quodlibet/mutagen), installed with yt-dlp | GPL-2.0-or-later | [PyPI source archive](https://pypi.org/project/mutagen/#files) |
 | Server npm packages | MIT, Apache-2.0, BSD, ISC, MPL-2.0 and others | Each keeps its licence in `/app/node_modules/<name>/` |
+| [Caveat](https://github.com/googlefonts/caveat) font, via `@fontsource/caveat`, served with the web client | OFL-1.1 | `/app/licenses/OFL-1.1-Caveat.txt` |
 | npm packages bundled into the web client | As listed with their texts | `/app/dist/client/THIRD_PARTY_LICENSES.txt`, served at `/assets/THIRD_PARTY_LICENSES.txt` |
 
 The two static FFmpeg builds link many libraries, and we have not found the exact
@@ -52,4 +53,4 @@ an issue to have one removed here.
 Some optional analysis and rendering runs on a host you set up yourself. Its terms
 apply there; see [docs/dj-sets.md](https://github.com/introVRt-Lounge/bloomroom/blob/master/docs/dj-sets.md#licence-limits).
 
-Fonts are loaded from Google Fonts by the browser and are not redistributed here.
+Apart from Caveat above, fonts are loaded from Google Fonts by the browser and are not redistributed here.

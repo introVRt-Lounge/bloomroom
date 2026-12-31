@@ -18,6 +18,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",
     "@discord/embedded-app-sdk": "^2.5.0",
+    "@fontsource/caveat": "^6.0.2",
     "@heroicons/react": "^2.2.0",
     "@heroui/react": "^2.8.5",
     "@jellyfin/sdk": "^0.7.0",
