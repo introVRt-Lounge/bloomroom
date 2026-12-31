@@ -60,4 +60,16 @@ describe("siteProfile", () => {
         assert.equal(cfg.youtubePasteEnabled, false);
         assert.equal(cfg.playTogetherLabel, "Watch Together");
     });
+
+    it("serves the Bloomroom hosts with their twin's features and their own preview origin", () => {
+        for (const [host, twin] of [
+            ["bloomroom.introvrtlounge.com", "vrchat.introvrtlounge.com"],
+            ["bloomroom.heavygee.dev", "friendplay.heavygee.dev"],
+        ]) {
+            const site = resolveSiteProfile(host);
+            assert.deepEqual(site.features, resolveSiteProfile(twin).features);
+            assert.equal(site.publicOrigin, `https://${host}`);
+            assert.equal(resolveSiteProfile(twin).publicOrigin, `https://${twin}`);
+        }
+    });
 });
