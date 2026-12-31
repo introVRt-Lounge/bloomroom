@@ -40,7 +40,7 @@ import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
 import { unlockChime } from '../mixBuddyChime';
 import { apiFetch, failureReason } from '../../src/httpRetry';
-import JoinAudition from './setReview/JoinAudition';
+import JoinAudition, { type TryAnotherResult } from './setReview/JoinAudition';
 import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import SetArc from './setReview/SetArc';
@@ -102,6 +102,8 @@ function MixCartPanel() {
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   /** Tracks already offered by "try another", so each press brings a new one. */
   const tried = useRef(new Set<string>());
+  /** The last swap made from a join, so it can be named and taken back. */
+  const [swapped, setSwapped] = useState<{ out: MixCartTrack; inId: string; reorder: boolean } | null>(null);
 
   const ids = cart.tracks.map((track) => track.itemId);
   const idKey = ids.join(',');
@@ -237,8 +239,10 @@ function MixCartPanel() {
     }
   };
 
-  /** Swap one track for another the library has that mixes out of the one before. */
-  const tryAnother = async (fromId: string, outId: string): Promise<string> => {
+  const label = (track: MixCartTrack) => [track.artist, track.name || 'Untitled'].filter(Boolean).join(' - ');
+
+  /** Swap one track for a different song that mixes with its neighbours. */
+  const tryAnother = async (outId: string, force: boolean): Promise<TryAnotherResult> => {
     try {
       const response = await apiFetch(
         '/listen/cart/mixbuddy',
@@ -246,21 +250,26 @@ function MixCartPanel() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            trackIds: [fromId, outId],
-            pinnedIds: [fromId, ...(inCart.get(outId)?.pinned ? [outId] : [])],
+            trackIds: bakeIds,
+            pinnedIds: shown.filter((t) => t.pinned).map((t) => t.itemId),
             seenIds: [...ids, ...tried.current],
             fix: true,
+            replace: outId,
+            force,
           }),
         },
         { repeatable: true },
       );
       const data = await response.json();
+      if (data.kept) return { kept: data.kept };
       const swap = (data.swaps as Array<{ outId: string; inId: string }> | undefined)?.find(
         (s) => s.outId === outId,
       );
       const row = (data.rows as MixCartTrack[] | undefined)?.find((r) => r.itemId === swap?.inId);
-      if (!swap || !row) return 'No other track fits there. Pinned and favourite tracks are never swapped.';
+      const out = inCart.get(outId);
+      if (!swap || !row || !out) return { note: 'No different song in the library fits there.' };
       tried.current.add(outId);
+      setSwapped({ out, inId: row.itemId, reorder });
       cart.replace(
         [
           ...shown.map((track) =>
@@ -277,13 +286,24 @@ function MixCartPanel() {
           ),
           ...leftOff.map((left) => left.track),
         ],
-        'Tried another track',
+        'Swapped a track',
       );
       setReorder(false);
-      return '';
+      return {};
     } catch (err) {
-      return `Could not look for another track. ${failureReason(err)}`;
+      return { note: `Could not look for another track. ${failureReason(err)}` };
     }
+  };
+
+  /** Put the swapped-out track back where its replacement sits, whatever else changed since. */
+  const undoSwap = () => {
+    if (!swapped) return;
+    cart.replace(
+      cart.tracks.map((track) => (track.itemId === swapped.inId ? swapped.out : track)),
+      'Undid a swap',
+    );
+    setReorder(swapped.reorder);
+    setSwapped(null);
   };
 
   const pick = (itemId: string) =>
@@ -478,6 +498,16 @@ function MixCartPanel() {
                       else rowRefs.current.delete(track.itemId);
                     }}
                   >
+                    {swapped?.inId === track.itemId && (
+                      <div className="flex flex-wrap items-center gap-2 rounded border border-sky-800 bg-sky-950/40 px-3 py-2 text-sm text-sky-100" role="status" data-testid="swap-notice">
+                        <span>
+                          Swapped “{label(swapped.out)}” for “{label(track)}”.
+                        </span>
+                        <Button size="sm" variant="flat" onPress={undoSwap}>
+                          Undo swap
+                        </Button>
+                      </div>
+                    )}
                     {before && previous && line && (
                       <JoinCard
                         join={before}
@@ -493,7 +523,8 @@ function MixCartPanel() {
                           join={before}
                           index={index - 1}
                           request={{ trackIds: bakeIds, ...options }}
-                          onTryAnother={() => tryAnother(before.fromId, before.toId)}
+                          incoming={track.name || 'Untitled'}
+                        onTryAnother={(force) => tryAnother(before.toId, force)}
                         />
                       </JoinCard>
                     )}

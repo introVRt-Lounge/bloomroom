@@ -11,11 +11,15 @@ import JoinPictureView from './JoinPictureView';
  * Hear the join the recording will have, say what you think, or try another
  * track there. `request` is what the plan was made from.
  */
-function JoinAudition({ join, index, request, onTryAnother }: {
+export type TryAnotherResult = { note?: string; kept?: 'pinned' | 'favourite' };
+
+function JoinAudition({ join, index, request, incoming, onTryAnother }: {
   join: PreviewJoin;
   index: number;
   request: Record<string, unknown>;
-  onTryAnother: () => Promise<string>;
+  /** Name of the track this join brings in: the one a swap would replace. */
+  incoming: string;
+  onTryAnother: (force: boolean) => Promise<TryAnotherResult>;
 }) {
   const [url, setUrl] = useState('');
   const [picture, setPicture] = useState<JoinPicture | null>(null);
@@ -23,6 +27,7 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   const [undrawn, setUndrawn] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'hear' | 'swap' | ''>('');
+  const [kept, setKept] = useState<TryAnotherResult['kept']>();
   const [vote, setVote] = useState<1 | -1 | 0>(join.vote ?? 0);
   const body = JSON.stringify({ ...request, join: index });
   const json = { 'Content-Type': 'application/json' };
@@ -70,6 +75,15 @@ function JoinAudition({ join, index, request, onTryAnother }: {
     } finally {
       setBusy('');
     }
+  };
+
+  const swap = async (force: boolean) => {
+    setBusy('swap');
+    setKept(undefined);
+    const result = await onTryAnother(force);
+    setNote(result.note ?? '');
+    setKept(result.kept);
+    setBusy('');
   };
 
   const rate = async (next: 1 | -1) => {
@@ -127,15 +141,26 @@ function JoinAudition({ join, index, request, onTryAnother }: {
           variant="light"
           isLoading={busy === 'swap'}
           isDisabled={Boolean(busy)}
-          onPress={async () => {
-            setBusy('swap');
-            setNote(await onTryAnother());
-            setBusy('');
-          }}
+          className="max-w-full"
+          onPress={() => swap(false)}
         >
-          Try another track
+          <span className="truncate">Swap “{incoming}” for a different song</span>
         </Button>
       </div>
+      {kept && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-amber-200" role="alertdialog" aria-label="Swap a kept track">
+          <span>
+            {kept === 'pinned' ? `You pinned “${incoming}”.` : `“${incoming}” is one of your favourites.`} Swap it
+            out of this mix anyway?
+          </span>
+          <Button size="sm" color="warning" variant="flat" onPress={() => swap(true)}>
+            Swap it anyway
+          </Button>
+          <Button size="sm" variant="light" onPress={() => setKept(undefined)}>
+            Keep it
+          </Button>
+        </div>
+      )}
       {url && picture && <JoinPictureView picture={picture} audio={audioRef} />}
       {url && (
         <audio
