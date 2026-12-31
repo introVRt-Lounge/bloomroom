@@ -58,6 +58,20 @@ const AUDIBLE = 0.4;
 
 type Side = { beat: number; grid: BeatGrid };
 
+/**
+ * A tracker that lost the track altogether still finds short runs that look
+ * steady, and their tempo cannot be believed. With this share of its beat
+ * intervals irregular, a track is never matched.
+ */
+const LOST_SHARE = 1 / 3;
+
+function lostGrid(report: DjTrackReport): boolean {
+    const gaps = report.beats.slice(1).map((at, i) => at - report.beats[i]);
+    const usual = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+    const odd = gaps.filter((gap) => Math.abs(gap - usual) > 0.1 * usual).length;
+    return odd > LOST_SHARE * gaps.length;
+}
+
 function hold(report: DjTrackReport, beat: number, length: number): Side | null {
     if (!gridSteady(report, beat, length)) return null;
     const grid = joinGrid(report.beats, beat, length);
@@ -242,8 +256,9 @@ export function chooseTransitions(
         const from = reports[i];
         const to = reports[i + 1];
         const pair: [string, string] = [names[i] || "this track", names[i + 1] || "the next track"];
+        const lost = [from, to].findIndex((report) => report != null && lostGrid(report));
         const found =
-            from && to
+            from && to && lost < 0
                 ? matchedMove(from, to, fromSec, ratio, rows[i].cues?.cueOutBeat, rows[i + 1].cues?.cueInBeat)
                 : null;
         const matched = found && "move" in found ? found : null;
@@ -270,7 +285,10 @@ export function chooseTransitions(
             const overlapMs = Math.round((beats * out.grid.periodSec * 1000) / ratio);
             joins[i] = { ...joins[i], overlapMs, move };
         } else {
-            const why = whyUnmatched(from, to, fromSec, pair, found && !("move" in found) ? found : null);
+            const why =
+                lost >= 0
+                    ? `The beat tracker could not follow ${pair[lost]}`
+                    : whyUnmatched(from, to, fromSec, pair, found && !("move" in found) ? found : null);
             const exit = from ? freeExit(from, fromSec) : null;
             toSec = to ? freeEntry(to) : 0;
             const echo = exit?.beatSec;

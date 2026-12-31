@@ -59,8 +59,15 @@ describe("join techniques (#377)", () => {
         const result = arrange([report(126), loose, report(126)]);
         assert.deepEqual(result.dropped, []);
         for (const technique of moves(result)) assert.ok(["echo", "cut"].includes(technique), technique);
-        assert.match(result.set.joins[0].move.why, /track 2 is not steady/);
+        assert.match(result.set.joins[0].move.why, /could not follow track 2/);
         assert.equal(result.set.rows[1].track.tempoRatio, 1);
+    });
+
+    it("never matches a track the tracker lost, however steady one stretch of it looks", () => {
+        const lost = report(126, { looseFrom: 100, looseTo: 500 });
+        const result = arrange([report(126), lost]);
+        assert.ok(["echo", "cut"].includes(moves(result)[0]), moves(result)[0]);
+        assert.match(result.set.joins[0].move.why, /could not follow track 2/);
     });
 
     it("keeps a track too short for the auto-mix rule", () => {
@@ -71,13 +78,13 @@ describe("join techniques (#377)", () => {
 
     it("shortens the blend where only a shorter run is steady", () => {
         // Steady for the first 24 beats only, so the entry cannot hold 32.
-        const result = arrange([report(126), report(126, { looseFrom: 25, looseTo: 300 })]);
+        const result = arrange([report(126), report(126, { beats: 1200, looseFrom: 25, looseTo: 300 })]);
         assert.deepEqual(moves(result), ["short-blend"]);
         assert.ok(result.set.joins[0].overlapMs < 9_000);
     });
 
     it("loops a bar where only one bar is steady", () => {
-        const result = arrange([report(126), report(126, { looseFrom: 6, looseTo: 300 })]);
+        const result = arrange([report(126), report(126, { beats: 1200, looseFrom: 6, looseTo: 300 })]);
         assert.deepEqual(moves(result), ["loop"]);
         assert.equal(result.set.joins[0].move.head.kind, "loop");
     });
