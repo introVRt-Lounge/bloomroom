@@ -1,5 +1,5 @@
 /**
- * Recent tapes: the Listen bake history, and the named sets kept out of it.
+ * Recent tapes: the Listen recording history, and the named tapes kept out of it.
  *
  * A finished bake used to die with the tab, and an expired link looked exactly
  * like a failed one. Entries outlive their capability so a dead link can
@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  ButtonGroup,
   Card,
   CardBody,
   Input,
@@ -25,6 +26,28 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
+import CassetteTape from './CassetteTape';
+
+type View = 'cassettes' | 'list';
+const VIEW_KEY = 'listen.tapesView.v1';
+
+const SHOW_DEAD_KEY = 'listen.showDeadTapes.v1';
+
+function storedShowDead(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_DEAD_KEY) === 'yes';
+  } catch {
+    return false;
+  }
+}
+
+function storedView(): View {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cassettes';
+  } catch {
+    return 'cassettes';
+  }
+}
 
 type LedgerTrack = {
   itemId: string;
@@ -58,8 +81,16 @@ function when(iso: string): string {
   return sameDay ? `${time} today` : `${date.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
+/** A label keeps the calendar date: named tapes outlive the week. */
+function labelDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short', year });
+}
+
 function lifeLabel(tape: Tape): string {
-  if (tape.status === 'revoked') return 'Killed';
+  if (tape.status === 'revoked') return 'Link off';
   if (tape.status === 'failed') return tape.error || 'Failed';
   if (tape.status === 'expired') return 'Expired';
   if (!tape.expiresAt) return 'Link live';
@@ -82,9 +113,31 @@ function RecentTapesShelf() {
   const [namedOnly, setNamedOnly] = useState(false);
   const [naming, setNaming] = useState<{ id: string; value: string } | null>(null);
   const [recall, setRecall] = useState<Tape | null>(null);
+  const [view, setView] = useState<View>(storedView);
+
+  const [showDead, setShowDead] = useState(storedShowDead);
+
+  const chooseShowDead = (next: boolean) => {
+    setShowDead(next);
+    try {
+      window.localStorage.setItem(SHOW_DEAD_KEY, next ? 'yes' : 'no');
+    } catch {
+      // Private browsing: the choice lasts for this visit.
+    }
+  };
+
+  const chooseView = (next: View) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Private browsing: the choice lasts for this visit.
+    }
+  };
 
   const load = useCallback(() => {
-    const query = namedOnly ? '?limit=20&named=true' : '?limit=8';
+    // As far back as the server gives: hiding dead tapes must not hide older live ones.
+    const query = namedOnly ? '?limit=50&named=true' : '?limit=50';
     apiFetch(`/listen/ledger/recent${query}`)
       .then((response) => response.json())
       .then((data: { tapes?: Tape[] }) => {
@@ -92,7 +145,7 @@ function RecentTapesShelf() {
       })
       .catch((err) => {
         setTapes([]);
-        addToast({ title: `Could not load recent pressings. ${failureReason(err)}`, color: 'danger' });
+        addToast({ title: `Could not load your tapes. ${failureReason(err)}`, color: 'danger' });
       });
   }, [namedOnly]);
 
@@ -100,8 +153,14 @@ function RecentTapesShelf() {
   useEffect(load, [load, cart.recorded]);
 
   if (tapes.length === 0 && !namedOnly) {
-    return <p className="text-sm text-gray-400">No tapes yet. Every link you make from a mix is kept here.</p>;
+    return <p className="text-sm text-gray-400">No tapes yet. Every tape you record from a mix is kept here.</p>;
   }
+
+  // A killed, expired or failed tape is hidden until asked for, never removed.
+  // Named sets show all of theirs: that is where a kept tape is looked up.
+  const dead = tapes.filter((tape) => tape.status !== 'live');
+  const shown = namedOnly || showDead ? tapes : tapes.filter((tape) => tape.status === 'live');
+  const hiddenNamed = !namedOnly && !showDead && dead.some((tape) => tape.name);
 
   const saveName = async (id: string, value: string) => {
     await apiFetch(
@@ -131,9 +190,11 @@ function RecentTapesShelf() {
 
   const revoke = async (tape: Tape) => {
     if (!tape.proxyId) return;
-    await apiFetch(`/streams/${tape.proxyId}/revoke`, { method: 'POST' }, { repeatable: true }).catch((err) =>
-      addToast({ title: `Link still live. ${failureReason(err)}`, color: 'danger' }),
-    );
+    await apiFetch(`/streams/${tape.proxyId}/revoke`, { method: 'POST' }, { repeatable: true })
+      .then(() => {
+        if (!showDead && !namedOnly) addToast({ title: 'Link turned off. The tape is under Show dead tapes.' });
+      })
+      .catch((err) => addToast({ title: `Link still live. ${failureReason(err)}`, color: 'danger' }));
     load();
   };
 
@@ -173,28 +234,182 @@ function RecentTapesShelf() {
     else loadTape(tape, 'replace');
   };
 
+  // Under a cassette every button keeps its own cell, so a rack lines up
+  // whatever state its tapes are in.
+  const actions = (tape: Tape, aligned = false) => {
+    const cell = aligned ? 'min-w-0 px-1' : '';
+    const orderable = (tape.requested?.length ?? 0) > 0;
+    return (
+      <span className={aligned ? 'grid grid-cols-3 gap-1' : 'flex flex-wrap gap-1'}>
+        {tape.status === 'live' ? (
+          <>
+            <Button size="sm" variant="light" className={cell} onPress={() => copyLink(tape)}>
+              {copied === tape.id ? 'Copied' : 'Copy link'}
+            </Button>
+            <Button size="sm" variant="light" className={cell} onPress={() => extend(tape)}>
+              Extend
+            </Button>
+            <Button size="sm" variant="light" color="danger" className={cell} onPress={() => revoke(tape)}>
+              Turn off link
+            </Button>
+          </>
+        ) : (
+          aligned && <span className="col-span-3 h-8" aria-hidden="true" />
+        )}
+        {orderable ? (
+          <>
+            <Button size="sm" variant="light" className={cell} onPress={() => editOrder(tape)}>
+              Edit a copy
+            </Button>
+            <Button size="sm" variant="flat" className={cell} onPress={() => setRecall(tape)}>
+              Record again
+            </Button>
+          </>
+        ) : (
+          aligned && <span className="col-span-2" aria-hidden="true" />
+        )}
+        <Button
+          size="sm"
+          variant="light"
+          className={cell}
+          onPress={() => setNaming({ id: tape.id, value: tape.name || '' })}
+        >
+          {tape.name ? 'Rename' : 'Name this tape'}
+        </Button>
+      </span>
+    );
+  };
+
+  const nameForm = (tape: Tape) =>
+    naming?.id === tape.id && (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          size="sm"
+          autoFocus
+          aria-label="Tape name"
+          placeholder="sleep, afterparty, last Friday"
+          value={naming.value}
+          onValueChange={(value) => setNaming({ id: tape.id, value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void saveName(tape.id, naming.value);
+            if (e.key === 'Escape') setNaming(null);
+          }}
+          className="max-w-xs"
+        />
+        <Button
+          size="sm"
+          color="primary"
+          onPress={() => void saveName(tape.id, naming.value)}
+        >
+          Save
+        </Button>
+        {tape.name && (
+          <Button size="sm" variant="light" onPress={() => void saveName(tape.id, '')}>
+            Remove name
+          </Button>
+        )}
+        <Button size="sm" variant="light" onPress={() => setNaming(null)}>
+          Cancel
+        </Button>
+      </div>
+    );
+
+  const leftOut = (tape: Tape) => (
+    <ul className="max-h-24 overflow-auto">
+      {(tape.skipped ?? []).map((track) => (
+        <li key={track.itemId}>
+          "{track.name || 'Untitled'}":{' '}
+          {tape.timeline?.dropped.find((drop) => drop.itemId === track.itemId)?.reason ??
+            'no reason was recorded'}
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
     <section id="recent-tapes" aria-label="Recent tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{namedOnly ? 'Named sets' : 'Recent tapes'}</h2>
-        <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
-          {namedOnly ? 'Show all tapes' : 'Show named sets'}
-        </Button>
+        <h2 className="text-lg font-semibold">{namedOnly ? 'Named tapes' : 'Recent tapes'}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <ButtonGroup size="sm" role="group" aria-label="View tapes as">
+            {(['cassettes', 'list'] as const).map((option) => (
+              <Button
+                key={option}
+                variant={view === option ? 'solid' : 'flat'}
+                color={view === option ? 'primary' : 'default'}
+                aria-pressed={view === option}
+                onPress={() => chooseView(option)}
+              >
+                {option === 'list' ? 'List' : 'Cassettes'}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
+            {namedOnly ? 'Show all tapes' : 'Show named tapes'}
+          </Button>
+        </div>
       </div>
       <p className="text-sm text-gray-400 mb-3">
         {namedOnly
-          ? 'Named sets are kept even after history rolls over. Make link again records the same order.'
-          : 'Every tape is kept here, including the ones whose links have expired. Name one to keep it.'}
+          ? 'Named tapes are kept even as older ones drop away. Record again uses the same track order.'
+          : 'Every tape is kept, including dead ones. Name one to keep it.'}
       </p>
+      {!namedOnly && dead.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-400">
+          <Button size="sm" variant="flat" aria-pressed={showDead} onPress={() => chooseShowDead(!showDead)}>
+            {showDead ? 'Hide' : 'Show'} dead tapes ({dead.length})
+          </Button>
+          {hiddenNamed && <span>Named ones are also under Show named tapes.</span>}
+        </div>
+      )}
+      {view === 'cassettes' && shown.length > 0 ? (
+        <ul className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))]">
+          {shown.map((tape) => (
+            <li key={tape.id} className="flex min-w-0 max-w-md flex-col gap-2 text-sm">
+              <CassetteTape
+                id={tape.id}
+                name={tape.name}
+                label={tape.label}
+                trackCount={tape.recorded?.length ?? 0}
+                date={labelDate(tape.recordedAt)}
+                life={
+                  tape.status === 'live'
+                    ? lifeLabel(tape)
+                    : tape.status === 'failed'
+                      ? 'Recording failed'
+                      : 'No longer plays'
+                }
+                state={tape.status}
+                visuals={tape.visualize}
+                crossfaded={tape.crossfadeMs > 0}
+              />
+              {actions(tape, true)}
+              {nameForm(tape)}
+              {tape.status === 'failed' && tape.error && (
+                <details className="text-xs text-amber-300">
+                  <summary className="cursor-pointer py-1">Why it failed</summary>
+                  <p className="break-words">{tape.error}</p>
+                </details>
+              )}
+              {(tape.skipped?.length ?? 0) > 0 && (
+                <details className="text-xs text-amber-300">
+                  <summary className="cursor-pointer py-1">Recorded without: {tape.skipped.length}</summary>
+                  {leftOut(tape)}
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
       <Card className="bg-gray-800">
         <CardBody>
-          {tapes.length === 0 ? (
+          {shown.length === 0 ? (
             <p className="text-sm text-gray-400">
-              No named sets yet. Name a tape below to keep it as a set.
+              {namedOnly ? 'No named tapes yet. Name a tape to keep it.' : 'No live tapes right now.'}
             </p>
           ) : (
             <ul className="divide-y divide-gray-700">
-              {tapes.map((tape) => (
+              {shown.map((tape) => (
                 <li key={tape.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0">
@@ -222,92 +437,15 @@ function RecentTapesShelf() {
                           .join(' · ')}
                       </span>
                     </span>
-                    <span className="flex flex-wrap gap-1">
-                      {tape.status === 'live' && (
-                        <>
-                          <Button size="sm" variant="light" onPress={() => copyLink(tape)}>
-                            {copied === tape.id ? 'Copied' : 'Copy link'}
-                          </Button>
-                          <Button size="sm" variant="light" onPress={() => extend(tape)}>
-                            Extend
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="light"
-                            color="danger"
-                            onPress={() => revoke(tape)}
-                          >
-                            Kill
-                          </Button>
-                        </>
-                      )}
-                      {(tape.requested?.length ?? 0) > 0 && (
-                        <>
-                          <Button size="sm" variant="light" onPress={() => editOrder(tape)}>
-                            Edit this order
-                          </Button>
-                          <Button size="sm" variant="flat" onPress={() => setRecall(tape)}>
-                            {tape.status === 'live' ? 'Make link again' : 'Make link'}
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="light"
-                        onPress={() =>
-                          setNaming({ id: tape.id, value: tape.name || '' })
-                        }
-                      >
-                        {tape.name ? 'Rename' : 'Name this set'}
-                      </Button>
-                    </span>
+                    {actions(tape)}
                   </div>
 
-                  {naming?.id === tape.id && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Input
-                        size="sm"
-                        autoFocus
-                        aria-label="Set name"
-                        placeholder="sleep, afterparty, last Friday"
-                        value={naming.value}
-                        onValueChange={(value) => setNaming({ id: tape.id, value })}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') void saveName(tape.id, naming.value);
-                          if (e.key === 'Escape') setNaming(null);
-                        }}
-                        className="max-w-xs"
-                      />
-                      <Button
-                        size="sm"
-                        color="primary"
-                        onPress={() => void saveName(tape.id, naming.value)}
-                      >
-                        Save
-                      </Button>
-                      {tape.name && (
-                        <Button size="sm" variant="light" onPress={() => void saveName(tape.id, '')}>
-                          Remove name
-                        </Button>
-                      )}
-                      <Button size="sm" variant="light" onPress={() => setNaming(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
+                  {nameForm(tape)}
 
                   {(tape.skipped?.length ?? 0) > 0 && (
                     <div className="mt-1 text-xs text-amber-300">
                       <p>Recorded without:</p>
-                      <ul className="max-h-24 overflow-auto">
-                        {(tape.skipped ?? []).map((track) => (
-                          <li key={track.itemId}>
-                            "{track.name || 'Untitled'}":{' '}
-                            {tape.timeline?.dropped.find((drop) => drop.itemId === track.itemId)?.reason ??
-                              'no reason was recorded'}
-                          </li>
-                        ))}
-                      </ul>
+                      {leftOut(tape)}
                     </div>
                   )}
                 </li>
@@ -316,10 +454,11 @@ function RecentTapesShelf() {
           )}
         </CardBody>
       </Card>
+      )}
 
       <Modal isOpen={Boolean(asking)} onClose={() => setAsking(null)}>
         <ModalContent>
-          <ModalHeader>Your mix cart already has tracks</ModalHeader>
+          <ModalHeader>Your mix already has tracks</ModalHeader>
           <ModalBody>
             <p className="text-sm">
               It holds {cart.count} {cart.count === 1 ? 'track' : 'tracks'}. Replace them with “
@@ -349,10 +488,10 @@ function RecentTapesShelf() {
           load();
         }}
         albumId={recall?.id || 'named-set'}
-        albumName={recall?.name || recall?.label || 'Set'}
+        albumName={recall?.name || recall?.label || 'Tape'}
         trackCount={recall?.requested.length || 0}
         streamPath="/listen/cart/stream"
-        heading={recall?.name ? `Make link for "${recall.name}"` : 'Make link for this set'}
+        heading={recall?.name ? `Record "${recall.name}" again` : 'Record this tape again'}
         bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId) }}
         initialTracks={(recall?.requested || []).map((track) => ({
           itemId: track.itemId,
