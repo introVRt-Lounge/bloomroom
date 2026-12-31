@@ -358,7 +358,7 @@ function BuildMixPage() {
         stop();
         const failure = `Could not preview ${row.name || 'that track'}.`;
         // An audio element keeps its reason to itself, so ask the server for one.
-        void apiFetch('/healthz', {}, { attempts: 1 }).then(
+        void apiFetch(`/tracks/${row.itemId}/file`, {}, { attempts: 1 }).then(
           () => setPreviewError(`${failure} The server could not play it.`),
           (err) => setPreviewError(`${failure} ${failureReason(err)}`),
         );

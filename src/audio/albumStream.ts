@@ -3,6 +3,7 @@
  * mint a file-backed capability.
  */
 
+import { FILE_MISSING, fileMissing } from "./trackFile";
 import { extractEmbeddedArt } from "./embeddedArt";
 import { createWriteStream } from "fs";
 import { mkdir, rm, unlink, writeFile } from "fs/promises";
@@ -372,7 +373,9 @@ export async function runAlbumBakeJob(
         });
       } catch (err) {
         await leaveOut(
-          `could not be loaded after 3 tries (${err instanceof Error ? err.message : err})`.replace(` for ${raw}`, ""),
+          (await fileMissing(client.buildStaticAudioUrl(track.itemId)))
+            ? FILE_MISSING
+            : `could not be loaded after 3 tries (${err instanceof Error ? err.message : err})`.replace(` for ${raw}`, ""),
         );
         continue;
       }

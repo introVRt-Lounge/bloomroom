@@ -14,6 +14,7 @@
  * and is not stored. Our session token lives in memory for SESSION_TTL_MS; when
  * it lapses, or the process restarts, the client is told so and signs in again.
  */
+import { FILE_MISSING } from "../audio/trackFile";
 import { randomBytes } from "crypto";
 import express from "express";
 import http from "http";
@@ -59,6 +60,8 @@ const RECORD_POLL_MS = 1000;
 const SEARCHES_PER_10_SEC = 20;
 const PREVIEWS_PER_MINUTE = 6;
 const PREVIEWS_AT_ONCE = 3;
+/** How long a missing file is remembered before it is offered again. */
+const MISSING_TTL_MS = 10 * 60 * 1000;
 /** A clip of this length at the preview's bitrate. */
 const PREVIEW_BYTES = (PREVIEW_SECONDS * 96_000) / 8;
 
@@ -120,6 +123,8 @@ type Room = {
     planning: boolean;
     /** The join being rendered, if one is. */
     rendering: string | null;
+    /** The mix's files are being looked at, ahead of a recording. */
+    checking?: boolean;
 };
 
 export function createActivityServer(opts: ActivityServerOptions): ActivityServer {
@@ -148,6 +153,15 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     const searches = new Map<string, number[]>();
     const previews = new Map<string, number[]>();
     const previewing = new Set<string>();
+    /** Tracks whose file was gone when last looked at, and when that was. */
+    const gone = new Map<string, number>();
+    const isGone = (itemId: string) => {
+        const at = gone.get(itemId);
+        if (at !== undefined && now() - at >= MISSING_TTL_MS) gone.delete(itemId);
+        return gone.has(itemId);
+    };
+    const goneText = (itemId: string) =>
+        `${opts.library?.track(itemId)?.name ?? "That track"} is not available: ${FILE_MISSING}.`;
 
     /** False when this person has had `max` of these inside `windowMs`. */
     const allow = (log: Map<string, number[]>, userId: string, max: number, windowMs: number) => {
@@ -281,7 +295,9 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             try {
                 const body = await library.preview(req.params.itemId, hangUp.signal);
                 if (!body) {
-                    res.status(502).end();
+                    const missing = await lookFor(req.params.itemId);
+                    if (missing) tell(userId, goneText(req.params.itemId));
+                    res.status(missing ? 404 : 502).end();
                     return;
                 }
                 res.type("audio/mpeg").set("Cache-Control", "private, no-store");
@@ -327,7 +343,11 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 });
             } catch (error) {
                 console.error("Activity join audition failed:", error instanceof Error ? error.message : error);
-                res.status(500).end();
+                const pair = [ids[index], ids[index + 1]];
+                const found = await Promise.all(pair.map(lookFor));
+                const missing = pair.find((_, i) => found[i]);
+                if (missing) tell(session!.userId, goneText(missing));
+                res.status(missing ? 404 : 500).end();
             } finally {
                 room.rendering = null;
             }
@@ -412,6 +432,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             recording: room.recording && { percent: room.recording.percent, label: room.recording.label },
             recorded: Boolean(room.recorded),
             source: room.source,
+            missing: [...gone.keys()].filter(isGone),
         };
     };
 
@@ -429,6 +450,16 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         for (const [ws, userId] of room.sockets) {
             send(ws, library ? { ...message, mix: publicMix(room, userId) } : message);
         }
+    };
+
+    /** Look at a track's file, and tell every room if what is known has changed. */
+    const lookFor = async (itemId: string): Promise<boolean> => {
+        const missing = await opts.library!.missing(itemId).catch(() => false);
+        const known = gone.has(itemId);
+        if (missing) gone.set(itemId, now());
+        else gone.delete(itemId);
+        if (known !== missing) for (const room of rooms.values()) broadcast(room);
+        return missing;
     };
 
     /** Work out the joins of the current order; one at a time, latest order last. */
@@ -471,11 +502,27 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
 
     const notice = (ws: WebSocket, text: string) => send(ws, { type: "notice", text });
 
-    const record = (room: Room, ws: WebSocket, userId: string) => {
+    /** To one person, on whichever of their screens are open. */
+    const tell = (userId: string, text: string) => {
+        for (const room of rooms.values()) {
+            for (const [ws, who] of room.sockets) if (who === userId) notice(ws, text);
+        }
+    };
+
+    const record = async (room: Room, ws: WebSocket, userId: string) => {
         if (!library) return;
         if (room.mix.hostId !== userId) return notice(ws, "Only the host can record.");
         if (room.recording) return;
         if (room.mix.tracks.length < 2) return notice(ws, "Add at least two tracks first.");
+        if (room.checking) return;
+        // A tape recorded without one of them would not be the tape that was built.
+        room.checking = true;
+        const ids = room.mix.tracks.map((t) => t.itemId);
+        const found = await Promise.all(ids.map(lookFor)).finally(() => (room.checking = false));
+        const missing = ids.find((_, i) => found[i]);
+        if (missing) return notice(ws, `${goneText(missing)} Remove it to record.`);
+        // The mix or the host may have changed while we looked.
+        if (room.mix.hostId !== userId || room.recording || room.mix.tracks.length < 2) return;
         const busy = [...rooms.values()].some((other) => other.recording);
         const wait = lastRecordAt + RECORD_GAP_MS - now();
         if (busy) return notice(ws, "Another mix is being recorded; try again when it is done.");
@@ -514,7 +561,11 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         if (!library) return;
         const { type } = message;
         const id = typeof message.itemId === "string" ? message.itemId : "";
-        if (type === "record") return record(room, ws, who.userId);
+        if (type === "record") {
+            void record(room, ws, who.userId).catch((error) =>
+                console.error("Activity recording failed:", error instanceof Error ? error.name : "error"));
+            return;
+        }
         if (type === "listen") {
             room.source = message.source === "mix" && room.recorded ? "mix" : "named";
             return broadcast(room);
@@ -527,7 +578,10 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         let refused: string | null;
         if (type === "add") {
             const track = library.track(id);
-            refused = track ? addTrack(room.mix, who, track) : "That track is not in the library.";
+            if (track && isGone(id)) refused = goneText(id);
+            else refused = track ? addTrack(room.mix, who, track) : "That track is not in the library.";
+            // Looked at afterwards, so tracks land in the order they were asked for.
+            if (!refused) void lookFor(id);
         } else if (type === "remove") refused = removeTrack(room.mix, who, id);
         else refused = moveTrack(room.mix, id, message.by);
         if (refused) return notice(ws, refused);

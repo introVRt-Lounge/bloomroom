@@ -17,6 +17,8 @@ export type MixView = {
     joins: Array<{ label: string; weak: boolean; up: number; down: number; mine: number }>;
     recording: { percent: number; label: string } | null;
     recorded: boolean;
+    /** Track ids whose file the server found to be gone. */
+    missing: string[];
     source: "named" | "mix";
 };
 
@@ -97,8 +99,19 @@ export function mixView(options: Options) {
     clip.onended = stop;
     clip.onerror = () => {
         if (!playing) return;
+        const id = playing.startsWith("t:") ? playing.slice(2) : "";
         stop();
-        notice("That cannot be played just now. Try again in a moment.");
+        // The server says so itself when the file is gone; give that word time to land.
+        window.setTimeout(() => {
+            if (!mix?.missing.includes(id)) notice("That cannot be played just now. Try again in a moment.");
+        }, 500);
+    };
+
+    /** A track's name with what is wrong where its artist would be. */
+    const missingTitles = (name: string | null, why: string) => {
+        const block = titles(name, why);
+        block.lastElementChild?.classList.add("warn");
+        return block;
     };
 
     const clipButton = (key: string, label: string, title: string, url: () => string) =>
@@ -134,6 +147,10 @@ export function mixView(options: Options) {
                 const row = make("div", "row");
                 const inMix = current.tracks.find((t) => t.itemId === track.itemId);
                 const bpm = track.bpm ? ` · ${Math.round(track.bpm)} BPM` : "";
+                if (current.missing.includes(track.itemId)) {
+                    row.append(missingTitles(track.name, "Not available: its file is missing"));
+                    return row;
+                }
                 row.append(
                     titles(track.name, `${track.artist ?? ""}${bpm}`),
                     clipButton(`t:${track.itemId}`, "▶", `Preview ${track.name ?? "this track"}`, () =>
@@ -158,7 +175,12 @@ export function mixView(options: Options) {
         }
         current.tracks.forEach((track, i) => {
             const row = make("div", "row");
-            row.append(make("span", "muted", String(i + 1)), titles(track.name, track.artist ?? ""));
+            row.append(
+                make("span", "muted", String(i + 1)),
+                current.missing.includes(track.itemId)
+                    ? missingTitles(track.name, "File missing: remove to record")
+                    : titles(track.name, track.artist ?? ""),
+            );
             row.append(make("span", "who", track.mine ? `${track.by} (you)` : track.by));
             if (!locked) {
                 const move = (by: number) => options.send({ type: "move", itemId: track.itemId, by });
@@ -188,13 +210,12 @@ export function mixView(options: Options) {
             const down = button(`👎 ${join.down}`, "This join does not work", () => vote(-1));
             up.setAttribute("aria-pressed", String(join.mine === 1));
             down.setAttribute("aria-pressed", String(join.mine === -1));
-            line.append(
-                make("span", join.weak ? "warn" : "", join.label || "Working out the join…"),
-                clipButton(`j:${current.rev}:${i}`, "▶ hear join", "Hear this join", () =>
-                    `/media/${options.session()}/join/${i}?rev=${current.rev}`),
-                up,
-                down,
-            );
+            line.append(make("span", join.weak ? "warn" : "", join.label || "Working out the join…"));
+            if (![track.itemId, next.itemId].some((id) => current.missing.includes(id))) {
+                line.append(clipButton(`j:${current.rev}:${i}`, "▶ hear join", "Hear this join", () =>
+                    `/media/${options.session()}/join/${i}?rev=${current.rev}`));
+            }
+            line.append(up, down);
             order.append(line);
         });
 
@@ -211,7 +232,7 @@ export function mixView(options: Options) {
             );
         } else if (current.youHost) {
             const record = button("Record the tape", "Record the tape", () => options.send({ type: "record" }), "");
-            record.disabled = current.tracks.length < 2;
+            record.disabled = current.tracks.length < 2 || current.tracks.some((t) => current.missing.includes(t.itemId));
             foot.append(record, make("p", "muted", "Everyone here can play it when it is ready."));
         } else {
             foot.append(
