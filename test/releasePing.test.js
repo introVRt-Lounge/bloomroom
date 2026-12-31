@@ -38,7 +38,7 @@ describe("Discord release ping", () => {
         for (const tag of ["v1.0.0", "v1.1.0", "v2.0.0", "v1.10.0"]) {
             const [post, ...extra] = await ping(tag);
             assert.equal(extra.length, 0);
-            assert.equal(post.embeds[0].title, `VRChat Jellyfin ${tag}`);
+            assert.equal(post.embeds[0].title, `Bloomroom ${tag}`);
             assert.equal(post.embeds[0].description, "* scrub previews");
             assert.deepEqual(post.allowed_mentions, { parse: [] });
             assert.equal(post.username, undefined);

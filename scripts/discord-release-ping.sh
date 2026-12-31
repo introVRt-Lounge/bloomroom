@@ -28,7 +28,7 @@ jq -n --arg tag "$tag" --arg url "$url" --rawfile notes "$notes" '
   | {
       allowed_mentions: { parse: [] },
       embeds: [{
-        title: "VRChat Jellyfin \($tag)",
+        title: "Bloomroom \($tag)",
         url: $url,
         description: (if ($body | length) > 1800
           then "\($body[0:1800])...\n\nFull notes: \($url)"
