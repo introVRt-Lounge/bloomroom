@@ -278,20 +278,61 @@ export async function updateAudioJobProgress(
     return updateJob(jobId, tracks ? { progress, tracks } : { progress });
 }
 
-/** Frames of renders in flight. Memory only: a picture of a finished bake is the video itself. */
+/** The newest frame of each render in flight. */
 const previews = new Map<string, { jpeg: Buffer; seq: number }>();
+
+/**
+ * Frames kept from a render so they can be looked through afterwards (#342),
+ * spread evenly over it: when full, every other one goes and the spacing
+ * doubles. Memory only, and only for the last few renders.
+ */
+type Strip = { frames: Map<number, Buffer>; every: number };
+const strips = new Map<string, Strip>();
+const STRIPS_KEPT = 4;
+
+/** At least two frames a track once thinned, within 48 to 160 (a few MB). */
+export function stripCapacity(trackCount: number): number {
+    return Math.min(160, Math.max(48, 4 * trackCount));
+}
+
+function keepFrame(jobId: string, seq: number, jpeg: Buffer): void {
+    let strip = strips.get(jobId);
+    if (!strip) {
+        strip = { frames: new Map(), every: 1 };
+        strips.set(jobId, strip);
+        for (const old of [...strips.keys()].slice(0, -STRIPS_KEPT)) strips.delete(old);
+    }
+    if ((seq - 1) % strip.every !== 0) return;
+    strip.frames.set(seq, jpeg);
+    if (strip.frames.size > stripCapacity(jobs.get(jobId)?.tracks?.length ?? 0)) {
+        strip.every *= 2;
+        for (const kept of [...strip.frames.keys()]) {
+            if ((kept - 1) % strip.every !== 0) strip.frames.delete(kept);
+        }
+    }
+}
 
 export function setAudioJobPreview(jobId: string, jpeg: Buffer): void {
     const cur = previews.get(jobId);
     if (cur?.jpeg.equals(jpeg)) return;
-    previews.set(jobId, { jpeg, seq: (cur?.seq ?? 0) + 1 });
+    const seq = (cur?.seq ?? 0) + 1;
+    previews.set(jobId, { jpeg, seq });
+    keepFrame(jobId, seq, jpeg);
 }
 
 export function getAudioJobPreview(jobId: string): Buffer | undefined {
     return previews.get(jobId)?.jpeg;
 }
 
-export function clearAudioJobPreview(jobId: string): void {
+export function getAudioJobFrame(jobId: string, seq: number): Buffer | undefined {
+    return strips.get(jobId)?.frames.get(seq);
+}
+
+/** The render is over. A strip is only kept for a video that was painted. */
+export function finishAudioJobPreview(jobId: string, painted: boolean): void {
+    const last = previews.get(jobId);
+    if (!painted) strips.delete(jobId);
+    else if (last) strips.get(jobId)?.frames.set(last.seq, last.jpeg);
     previews.delete(jobId);
 }
 
@@ -309,6 +350,7 @@ export function audioJobPublicView(job: AudioJobRecord) {
         statusUrl: `/albums/jobs/${job.jobId}`,
         tracks: job.tracks || [],
         previewSeq: previews.get(job.jobId)?.seq,
+        frames: [...(strips.get(job.jobId)?.frames.keys() ?? [])],
         timeline: job.timeline,
         progress: job.progress || {
             phase: job.status === "ready" ? "ready" : job.status === "failed" ? "failed" : "queued",

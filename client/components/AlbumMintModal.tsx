@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   ModalContent,
@@ -13,6 +13,7 @@ import {
 } from '@heroui/react';
 import { fetchUiConfig, type StreamDurationOption } from '../uiConfig';
 import { apiFetch, failureReason } from '../../src/httpRetry';
+import FrameStrip from './FrameStrip';
 
 interface AlbumMintModalProps {
   isOpen: boolean;
@@ -104,6 +105,9 @@ function AlbumMintModal({
   const [copied, setCopied] = useState(false);
   const [progress, setProgress] = useState<BakeProgress | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [frames, setFrames] = useState<string[]>([]);
+  /** What the last bake was of, so reopening it still shows its link and frames. */
+  const baked = useRef('');
   const [durations, setDurations] = useState<StreamDurationOption[]>([
     { id: '24h', label: '24 hours', hours: 24, extended: false },
   ]);
@@ -177,8 +181,12 @@ function AlbumMintModal({
     if (typeof data.max === 'number') setMixMax(data.max);
   };
 
+  const target = JSON.stringify([albumId, previewPath, bakeBody, fixedOptions]);
+
   useEffect(() => {
     if (!isOpen) return;
+    if (baked.current === target && (loading || generatedUrl)) return;
+    setFrames([]);
     setGeneratedUrl('');
     setExpiresAt(null);
     setError(null);
@@ -235,6 +243,8 @@ function AlbumMintModal({
     setLoading(true);
     setError(null);
     setPreview(null);
+    setFrames([]);
+    baked.current = target;
     setProgress({ phase: 'queued', percent: 0, label: 'Starting album bake…' });
     try {
       const response = await apiFetch(streamPath || `/albums/${albumId}/stream`, {
@@ -252,6 +262,11 @@ function AlbumMintModal({
           ? data.statusUrl
           : `/albums/jobs/${String(data.jobId || '')}`;
       const deadline = Date.now() + 60 * 60 * 1000;
+      const showFrames = () => {
+        if (Array.isArray(data.frames)) {
+          setFrames(data.frames.map((n) => `${statusUrl}/frames/${n}.jpg`));
+        }
+      };
       while (Date.now() < deadline) {
         const status = typeof data.status === 'string' ? data.status : '';
         if (status === 'ready' && typeof data.proxyId === 'string') {
@@ -283,6 +298,7 @@ function AlbumMintModal({
         if (Array.isArray(data.tracks)) {
           setMixTracks(data.tracks as BakeTrack[]);
         }
+        showFrames();
         setPreview(
           typeof data.previewSeq === 'number' ? `${statusUrl}/preview.jpg?n=${data.previewSeq}` : null,
         );
@@ -293,6 +309,7 @@ function AlbumMintModal({
       if (data.status !== 'ready' || typeof data.proxyId !== 'string') {
         throw new Error('Album bake timed out');
       }
+      showFrames();
       setWarning(typeof data.warning === 'string' && data.warning ? data.warning : null);
       const url = `${window.location.origin}/v/${data.proxyId}`;
       setGeneratedUrl(url);
@@ -525,6 +542,7 @@ function AlbumMintModal({
               )}
             </div>
           )}
+          <FrameStrip frames={frames} />
         </ModalBody>
         <ModalFooter>
           <Button variant="light" onPress={onClose}>

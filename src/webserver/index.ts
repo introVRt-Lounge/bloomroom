@@ -43,6 +43,7 @@ import {
     configureAudioJobs,
     createAudioJob,
     getAudioJob,
+    getAudioJobFrame,
     getAudioJobPreview,
     loadAudioJobs,
     runningAudioJobs,
@@ -614,6 +615,16 @@ app.get("/albums/jobs/:jobId/preview.jpg", requireJellyfin, (req, res) => {
         return;
     }
     res.set("Cache-Control", "no-store").type("image/jpeg").send(frame);
+});
+
+/** One frame of a render's strip; its number never names another picture. */
+app.get("/albums/jobs/:jobId/frames/:seq.jpg", requireJellyfin, (req, res) => {
+    const frame = getAudioJobFrame(req.params.jobId, Number(req.params.seq));
+    if (!frame) {
+        res.status(404).end();
+        return;
+    }
+    res.set("Cache-Control", "private, max-age=86400, immutable").type("image/jpeg").send(frame);
 });
 
 app.get("/albums/:albumId", requireJellyfin, async (req, res) => {
