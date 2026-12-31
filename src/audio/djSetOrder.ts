@@ -41,6 +41,8 @@ export type OrderableTrack = {
      */
     loudnessLufs: number | null;
     artist: string | null;
+    /** The song this is a version of, when the index knows (#280). */
+    song?: string | null;
     name: string | null;
 };
 
@@ -94,6 +96,7 @@ function normalizeTitle(name: string | null): string {
 }
 
 export function sameSong(a: OrderableTrack, b: OrderableTrack): boolean {
+    if (a.song && a.song === b.song) return true;
     const left = normalizeTitle(a.name);
     const right = normalizeTitle(b.name);
     return Boolean(left) && left === right;

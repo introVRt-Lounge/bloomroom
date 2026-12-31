@@ -14,6 +14,8 @@ export type MixCartTrack = {
   name: string | null;
   artist: string | null;
   albumId?: string | null;
+  /** The song this is a version of: a cart holds one version of each (#280). */
+  song?: string | null;
   runtimeTicks?: number | null;
   /** Kept by "Fix my mix". */
   pinned?: boolean;
@@ -35,6 +37,10 @@ export type MixCart = {
   has: (itemId: string) => boolean;
   add: (track: MixCartTrack) => void;
   addMany: (tracks: MixCartTrack[]) => void;
+  /** The version of this song already in the cart, if any. */
+  versionOf: (song: string | null | undefined) => MixCartTrack | undefined;
+  /** Put this version where the other version of its song sits. */
+  swapVersion: (track: MixCartTrack) => void;
   remove: (itemId: string) => void;
   move: (from: number, to: number) => void;
   togglePin: (itemId: string) => void;
@@ -63,6 +69,7 @@ function readStored(): MixCartTrack[] {
         name: typeof row.name === 'string' ? row.name : null,
         artist: typeof row.artist === 'string' ? row.artist : null,
         albumId: typeof row.albumId === 'string' ? row.albumId : null,
+        song: typeof row.song === 'string' ? row.song : null,
         runtimeTicks: typeof row.runtimeTicks === 'number' ? row.runtimeTicks : null,
         pinned: row.pinned === true,
       }));
@@ -71,16 +78,19 @@ function readStored(): MixCartTrack[] {
   }
 }
 
-/** Append without duplicates; the cart is an order, so a track appears once. */
+/** Append without duplicates: a track appears once, and so does a song. */
 export function appendCartTracks(
   current: MixCartTrack[],
   incoming: MixCartTrack[],
 ): MixCartTrack[] {
   const next = current.slice();
   const seen = new Set(next.map((track) => track.itemId));
+  const songs = new Set(next.map((track) => track.song).filter(Boolean));
   for (const track of incoming) {
     if (!track?.itemId || seen.has(track.itemId) || next.length >= MIX_CART_MAX) continue;
+    if (track.song && songs.has(track.song)) continue;
     seen.add(track.itemId);
+    if (track.song) songs.add(track.song);
     next.push(track);
   }
   return next;
@@ -189,6 +199,35 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
     };
   }, [addMany]);
 
+  // Tracks added from places that do not know their song (album pages) learn it
+  // here, and a second version of a song is then dropped.
+  const unknown = tracks
+    .filter((track) => track.song === undefined)
+    .map((track) => track.itemId)
+    .join(',');
+  useEffect(() => {
+    if (!unknown) return;
+    let cancelled = false;
+    fetch(`/music/songs?ids=${encodeURIComponent(unknown)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { songs?: Record<string, string> } | null) => {
+        if (cancelled || !data?.songs) return;
+        const asked = new Set(unknown.split(','));
+        setTracks((current) =>
+          appendCartTracks(
+            [],
+            current.map((track) =>
+              asked.has(track.itemId) ? { ...track, song: data.songs![track.itemId] ?? null } : track,
+            ),
+          ),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [unknown]);
+
   const value = useMemo<MixCart>(() => {
     const totalTicks = tracks.reduce(
       (sum, track) => sum + (typeof track.runtimeTicks === 'number' ? track.runtimeTicks : 0),
@@ -205,6 +244,13 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       has: (itemId: string) => tracks.some((track) => track.itemId === itemId),
       add: (track: MixCartTrack) => addMany([track]),
       addMany,
+      versionOf: (song) => (song ? tracks.find((track) => track.song === song) : undefined),
+      swapVersion: (next: MixCartTrack) =>
+        mutate('Swapped a version', (current) =>
+          current.map((track) =>
+            next.song && track.song === next.song ? { ...next, pinned: track.pinned } : track,
+          ),
+        ),
       remove: (itemId: string) =>
         mutate('Removed a track', (current) =>
           current.filter((track) => track.itemId !== itemId),

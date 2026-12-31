@@ -99,7 +99,7 @@ describe("duplicate copies", () => {
         const blue = hits.filter((r) => r.name === "Blue Monday");
         assert.equal(blue.length, 1, "two copies must collapse to one row");
         assert.equal(blue[0].itemId, "t1", "the 7:08 copy beats the 3:40 one");
-        assert.equal(blue[0].copies, 2, "and the row says how many copies exist");
+        assert.equal(blue[0].versions, 2, "and the row says how many versions exist");
     });
 
     it("pages without repeating or losing a song", () => {
@@ -242,6 +242,7 @@ const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
 describe("build-a-mix surface", () => {
     const page = read("client/pages/BuildMixPage.tsx");
+    const row = require("fs").readFileSync(require("path").join(__dirname, "../client/components/SongRow.tsx"), "utf8");
     const server = read("src/webserver/index.ts");
 
     it("searches the local index, not Jellyfin, so typing is cheap", () => {
@@ -274,10 +275,10 @@ describe("build-a-mix surface", () => {
     });
 
     it("shows the signals a picker uses, and the duplicate count", () => {
-        assert.match(page, /row\.playCount/);
-        assert.match(page, /row\.favorite/);
-        assert.match(page, /copies > 1/);
-        assert.match(page, /orderedGenres\(row\.genres, genre\)\.slice/);
+        assert.match(row, /row\.playCount/);
+        assert.match(row, /row\.favorite/);
+        assert.match(row, /\{count\} versions/);
+        assert.match(row, /shown\.slice\(0, 2\)/);
     });
 
     it("treats target length as an input, not a readout", () => {

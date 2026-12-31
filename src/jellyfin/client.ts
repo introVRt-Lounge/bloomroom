@@ -791,6 +791,9 @@ export default class JellyfinClient {
                 playCount: number;
                 favorite: boolean;
                 createdAt: string | null;
+                recordingId: string | null;
+                releaseId: string | null;
+                artistMbid: string | null;
             }>,
             scanned: number,
         ) => void,
@@ -805,7 +808,12 @@ export default class JellyfinClient {
                 includeItemTypes: [BaseItemKind.Audio],
                 limit: ITEM_PAGE_SIZE,
                 startIndex,
-                fields: [ItemFields.Genres, ItemFields.ParentId, ItemFields.DateCreated],
+                fields: [
+                    ItemFields.Genres,
+                    ItemFields.ParentId,
+                    ItemFields.DateCreated,
+                    ItemFields.ProviderIds,
+                ],
                 enableTotalRecordCount: true,
             });
             const items = response.data.Items || [];
@@ -825,6 +833,9 @@ export default class JellyfinClient {
                         playCount: Number(item.UserData?.PlayCount || 0),
                         favorite: Boolean(item.UserData?.IsFavorite),
                         createdAt: (item.DateCreated as string) ?? null,
+                        recordingId: item.ProviderIds?.MusicBrainzRecording || null,
+                        releaseId: item.ProviderIds?.MusicBrainzAlbum || null,
+                        artistMbid: item.ProviderIds?.MusicBrainzArtist || null,
                     })),
                 scanned,
             );

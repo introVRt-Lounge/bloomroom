@@ -7,7 +7,7 @@ import { readSections } from "./djSections";
 import { camelotCode } from "./camelot";
 import { critiqueMix, fixMix, type BuddyTrack, type Candidate, type Critique, type Swap } from "./mixBuddy";
 import { trackFacts } from "./trackFacts";
-import { openTrackIndex } from "./trackIndex";
+import { favouriteBySong, openTrackIndex } from "./trackIndex";
 
 /** A genre pool smaller than this is too thin to draw fresh tracks from. */
 const MIN_POOL = 50;
@@ -20,6 +20,7 @@ type IndexRow = {
     albumId: string | null;
     runtimeTicks: number | null;
     favorite: number;
+    songKey: string | null;
 };
 
 export type BuddyRow = {
@@ -27,6 +28,7 @@ export type BuddyRow = {
     name: string | null;
     artist: string | null;
     albumId: string | null;
+    song: string | null;
     runtimeTicks: number | null;
     bpm: number | null;
     camelot: string | null;
@@ -58,6 +60,7 @@ function load(itemId: string, row: IndexRow | undefined, pinned: boolean): Buddy
         itemId,
         name: row?.name ?? null,
         artist: row?.artist ?? null,
+        song: row?.songKey ?? null,
         report: grid ? { ...grid, sections: readSections(itemId, stamp) } : null,
         // Favourites are kept as if pinned: flagged, never swapped away.
         pinned: pinned || Number(row?.favorite) === 1,
@@ -68,7 +71,7 @@ function load(itemId: string, row: IndexRow | undefined, pinned: boolean): Buddy
 function candidatePool(cartIds: string[], libraryIds: string[]): Candidate[] {
     const handle = openTrackIndex();
     const sql = (extra: string) =>
-        `SELECT t.itemId, t.name, t.artist FROM tracks t
+        `SELECT t.itemId, t.name, t.artist, t.songKey AS song FROM tracks t
          WHERE t.libraryId IN (SELECT value FROM json_each(?)) ${extra}`;
     const byGenre = handle
         .prepare(
@@ -77,8 +80,12 @@ function candidatePool(cartIds: string[], libraryIds: string[]): Candidate[] {
         )
         .all(JSON.stringify(libraryIds), JSON.stringify(cartIds));
     const grids = new Map(gridSummaries().map((g) => [g.itemId, g]));
+    const chosen = favouriteBySong();
     const analysed = (rows: unknown[]) =>
-        (rows as Array<{ itemId: string; name: string | null; artist: string | null }>).flatMap((row) => {
+        (rows as Array<{ itemId: string; name: string | null; artist: string | null; song: string | null }>).flatMap((row) => {
+            // A song with a favourite is only ever offered as that version.
+            const favourite = row.song ? chosen.get(row.song) : undefined;
+            if (favourite && favourite !== row.itemId) return [];
             const g = grids.get(row.itemId);
             return g?.medianBpm ? [{ ...row, medianBpm: g.medianBpm, key: g.musicalKey ?? "" }] : [];
         });
@@ -126,6 +133,7 @@ export function runMixBuddy(request: {
                 itemId,
                 name: row?.name ?? null,
                 artist: row?.artist ?? null,
+                song: row?.songKey ?? null,
                 albumId: row?.albumId ?? null,
                 runtimeTicks: row?.runtimeTicks ?? null,
                 bpm: fact?.bpm ?? null,

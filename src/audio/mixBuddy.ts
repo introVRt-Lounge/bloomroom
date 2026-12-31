@@ -27,6 +27,7 @@ export type BuddyTrack = {
     artist: string | null;
     /** Null when the track has not been analysed yet. */
     report: (DjTrackReport & { sections?: TrackSections | null }) | null;
+    song?: string | null;
     /** Pinned by the operator, or a favourite: flagged, never swapped. */
     pinned?: boolean;
 };
@@ -58,6 +59,7 @@ function orderable(track: BuddyTrack): OrderableTrack {
         loudnessLufs: null,
         artist: track.artist,
         name: track.name,
+        song: track.song,
     };
 }
 
@@ -136,6 +138,7 @@ export type Candidate = {
     artist: string | null;
     medianBpm: number;
     key: string;
+    song?: string | null;
 };
 
 export type Swap = { outId: string; inId: string; reason: string };

@@ -13,40 +13,23 @@ import {
   Autocomplete,
   AutocompleteItem,
   Button,
-  Chip,
   Input,
   Progress,
   Select,
   SelectItem,
   Slider,
 } from '@heroui/react';
-import { BackwardIcon, ForwardIcon, MagnifyingGlassIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
+import { BackwardIcon, ForwardIcon, MagnifyingGlassIcon, StopIcon } from '@heroicons/react/24/outline';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { formatRuntime } from '../formatRuntime';
 import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
 import { isQuestBrowser } from '../questBrowser';
 import { useMixCart } from '../MixCartContext';
+import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
 import MixCartPanel from '../components/MixCartPanel';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
-
-type IndexedRow = {
-  itemId: string;
-  name: string | null;
-  artist: string | null;
-  album: string | null;
-  albumId: string | null;
-  genres: string[];
-  year: number | null;
-  runtimeTicks: number | null;
-  playCount: number;
-  favorite: boolean;
-  copies: number;
-  bpm: number | null;
-  camelot: string | null;
-  keyRelation: string | null;
-};
 
 type IndexInfo = {
   status: string;
@@ -55,18 +38,6 @@ type IndexInfo = {
   building?: boolean;
   scanned?: number;
 };
-
-/**
- * Put the genre being filtered on first.
- *
- * Genres come back alphabetically, and a track tagged
- * [Christmas Music, House, Pop, Pop Rock] showed its first two - so a House
- * filter looked like it was returning things that are not House. They were.
- */
-function orderedGenres(genres: string[], filtered: string): string[] {
-  if (!filtered) return genres;
-  return [filtered, ...genres.filter((g) => g !== filtered)];
-}
 
 const PAGE_SIZE = 60;
 const WHEEL_STEP_SECONDS = 5;
@@ -97,6 +68,9 @@ function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
+
+/** A line of the list: a song, or a version inside an opened song. */
+type Line = { key: string; row: IndexedRow; level: 1 | 2; parent: IndexedRow };
 
 const TARGETS = [
   { key: '0', label: 'No target' },
@@ -156,6 +130,13 @@ function BuildMixPage() {
   const [dragged, setDragged] = useState<number | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [versionsOf, setVersionsOf] = useState<VersionSubject | null>(null);
+  // Opened songs, by song; null while their versions are on the way.
+  const [open, setOpen] = useState<Record<string, IndexedRow[] | null>>({});
+  const [joining, setJoining] = useState<IndexedRow | null>(null);
+  const [corrected, setCorrected] = useState<{ text: string; ids: string[] } | null>(null);
+  // Bumped when a correction moves tracks between songs, to search again.
+  const [revision, setRevision] = useState(0);
+  const [songError, setSongError] = useState('');
   const { albumRequestsEnabled } = useSiteConfig();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const positionRef = useRef(0);
@@ -186,6 +167,20 @@ function BuildMixPage() {
     [libraryId, q, genre, sort, bpm, keyParam],
   );
 
+  const lines = useMemo<Line[]>(
+    () =>
+      rows.flatMap((row) => [
+        { key: row.song, row, level: 1 as const, parent: row },
+        ...(open[row.song] ?? []).map((version) => ({
+          key: `${row.song}/${version.itemId}`,
+          row: version,
+          level: 2 as const,
+          parent: row,
+        })),
+      ]),
+    [rows, open],
+  );
+
   useEffect(() => {
     if (!libraryId) return;
     const mine = ++generation.current;
@@ -203,6 +198,7 @@ function BuildMixPage() {
           setTotal(typeof data.total === 'number' ? data.total : 0);
           if (data.index) setIndex(data.index);
           setCursor(0);
+          setOpen({});
           // A new result set starts at its top, not wherever the old one was read to.
           const top = (listRef.current?.offsetTop ?? 0) - (headerRef.current?.offsetHeight ?? 0);
           if (window.scrollY > top) window.scrollTo({ top: Math.max(0, top) });
@@ -219,7 +215,7 @@ function BuildMixPage() {
       // coalescing keystrokes, not about protecting a slow backend.
     }, 90);
     return () => window.clearTimeout(timer);
-  }, [libraryId, searchUrl]);
+  }, [libraryId, searchUrl, revision]);
 
   const hasMore = rows.length < total;
 
@@ -258,15 +254,16 @@ function BuildMixPage() {
     setListTop(listRef.current?.offsetTop ?? 0);
   });
   const virtualizer = useWindowVirtualizer({
-    count: rows.length,
+    count: lines.length,
     estimateSize: () => 57,
     overscan: 10,
     scrollMargin: listTop,
     scrollPaddingStart: headerRef.current?.offsetHeight ?? 0,
-    getItemKey: (i) => rows[i].itemId,
+    getItemKey: (i) => lines[i].key,
   });
   const virtualRows = virtualizer.getVirtualItems();
-  const lastShown = virtualRows.length ? virtualRows[virtualRows.length - 1].index : 0;
+  const lastLine = virtualRows.length ? lines[virtualRows[virtualRows.length - 1].index] : undefined;
+  const lastShown = lastLine ? rows.indexOf(lastLine.parent) : 0;
 
   useEffect(() => {
     if (rowsFor !== searchUrl(0)) return;
@@ -412,37 +409,149 @@ function BuildMixPage() {
 
   useEffect(() => stop, [stop]);
 
-  const addRow = useCallback(
-    (row: IndexedRow) => {
-      cart.add({
-        itemId: row.itemId,
-        name: row.name,
-        artist: row.artist,
-        albumId: row.albumId,
-        runtimeTicks: row.runtimeTicks,
+  const cartState = (row: IndexedRow, level: 1 | 2): CartState => {
+    if (cart.has(row.itemId)) return 'in';
+    if (!cart.versionOf(row.song)) return 'add';
+    // A song row does not quietly replace the version already chosen.
+    return level === 2 ? 'other-version' : 'in';
+  };
+
+  const addRow = (row: IndexedRow, level: 1 | 2) => {
+    const state = cartState(row, level);
+    if (state === 'in') return;
+    const track = {
+      itemId: row.itemId,
+      name: row.name,
+      artist: row.artist,
+      albumId: row.albumId,
+      song: row.song,
+      runtimeTicks: row.runtimeTicks,
+    };
+    if (state === 'other-version') cart.swapVersion(track);
+    else cart.add(track);
+  };
+
+  const loadVersions = async (song: IndexedRow): Promise<IndexedRow[]> => {
+    const params = new URLSearchParams(keyParam ? { key: keyParam } : {});
+    const response = await fetch(`/music/song/${song.itemId}?${params}`);
+    if (!response.ok) throw new Error(String(response.status));
+    return ((await response.json()) as { versions: IndexedRow[] }).versions;
+  };
+
+  const expand = (song: IndexedRow, show: boolean) => {
+    if (!show) {
+      setOpen(({ [song.song]: _closed, ...rest }) => rest);
+      return;
+    }
+    if ((song.versions ?? 1) < 2 || song.song in open) return;
+    const mine = generation.current;
+    setSongError('');
+    setOpen((current) => ({ ...current, [song.song]: null }));
+    loadVersions(song)
+      .then((versions) => {
+        if (mine === generation.current) {
+          setOpen((current) => (song.song in current ? { ...current, [song.song]: versions } : current));
+        }
+      })
+      .catch(() => {
+        setSongError(`Could not open ${song.name || 'that song'}.`);
+        setOpen(({ [song.song]: _failed, ...rest }) => rest);
       });
-    },
-    [cart],
-  );
+  };
+
+  const change = async (path: string, method: string, body?: unknown) => {
+    setSongError('');
+    const response = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      setSongError('That change was not saved.');
+      throw new Error(String(response.status));
+    }
+  };
+
+  const toggleFavourite = async (version: IndexedRow, song: IndexedRow) => {
+    const favour = !version.songFavourite;
+    await change(`/music/song/${version.itemId}/favourite`, favour ? 'PUT' : 'DELETE');
+    const versions = await loadVersions(song);
+    setOpen((current) => ({ ...current, [song.song]: versions }));
+    // The song's own row now stands for the favourite.
+    const chosen = versions.find((v) => v.songFavourite);
+    setRows((current) =>
+      current.map((row) =>
+        row.song !== song.song
+          ? row
+          : chosen
+            ? { ...row, ...chosen, genres: row.genres, versions: row.versions, matchedVersions: [] }
+            : { ...row, songFavourite: false },
+      ),
+    );
+  };
+
+  const split = async (version: IndexedRow) => {
+    await change(`/music/song/${version.itemId}/split`, 'POST');
+    setCorrected({ text: `${version.name || 'Track'} now stands alone.`, ids: [version.itemId] });
+    setRevision((n) => n + 1);
+  };
+
+  const joinInto = async (target: IndexedRow) => {
+    if (!joining || joining.song === target.song) return setJoining(null);
+    const moving = open[joining.song]?.map((v) => v.itemId) ?? [joining.itemId];
+    await change(`/music/song/${joining.itemId}/join`, 'POST', { joinItemId: target.itemId });
+    setCorrected({ text: `${joining.name || 'Track'} joined ${target.name || 'that song'}.`, ids: moving });
+    setJoining(null);
+    setRevision((n) => n + 1);
+  };
+
+  const undoCorrection = async () => {
+    if (!corrected) return;
+    for (const id of corrected.ids) await change(`/music/song/${id}/correction`, 'DELETE');
+    setCorrected(null);
+    setRevision((n) => n + 1);
+  };
 
   const moveCursor = (next: number) => {
     setCursor(next);
     if (next >= 0) virtualizer.scrollToIndex(next, { align: 'auto' });
   };
 
+  /** Tree keys: Right opens a song, Left closes it and returns to its row. */
+  const treeKey = (key: string, at: number): boolean => {
+    const line = lines[at];
+    if (!line) return false;
+    if (key === 'ArrowRight' && line.level === 1 && (line.row.versions ?? 1) > 1) {
+      expand(line.row, true);
+      return true;
+    }
+    if (key === 'ArrowLeft' && line.parent.song in open) {
+      expand(line.parent, false);
+      moveCursor(lines.findIndex((l) => l.level === 1 && l.row === line.parent));
+      return true;
+    }
+    return false;
+  };
+
   const onSearchKey = (e: React.KeyboardEvent) => {
+    const input = e.target as HTMLInputElement;
+    // Left and Right still edit the text; they work the tree from its end.
+    // (A search input reports no caret in some browsers: treat that as the end.)
+    const atEnd = input.selectionStart == null || input.selectionStart === input.value.length;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      moveCursor(Math.min(rows.length - 1, cursor + 1));
+      moveCursor(Math.min(lines.length - 1, cursor + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       moveCursor(Math.max(0, cursor - 1));
+    } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && atEnd) {
+      if (treeKey(e.key, cursor)) e.preventDefault();
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const row = rows[cursor];
+      const line = lines[cursor];
       // Ctrl/Cmd+Enter auditions instead of adding; plain Enter is the hot path.
-      if (row && (e.ctrlKey || e.metaKey)) preview(row);
-      else if (row) addRow(row);
+      if (line && (e.ctrlKey || e.metaKey)) preview(line.row);
+      else if (line) addRow(line.row, line.level);
     } else if (e.key === 'Escape') {
       patchParams({ q: '' });
     }
@@ -461,7 +570,7 @@ function BuildMixPage() {
       </Button>
       <h1 className="text-2xl sm:text-3xl font-bold mb-1">Build a mix</h1>
       <p className="text-sm text-gray-400 mb-4">
-        Type to find tracks, not albums. Arrow keys move, Enter adds, Ctrl+Enter auditions from
+        Type to find tracks, not albums. Arrow keys move, Right and Left open and close a song's versions, Enter adds, Ctrl+Enter auditions from
         30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
         {!quest && ' Scroll over the seek bar, or Shift + scroll anywhere, to scrub.'}
       </p>
@@ -671,117 +780,87 @@ function BuildMixPage() {
             </p>
           )}
 
+          {joining && (
+            <p className="mt-2 text-sm text-sky-200" role="status">
+              Choose the song that {joining.name || 'this track'} is a version of.{' '}
+              <button type="button" className="underline" onClick={() => setJoining(null)}>
+                Cancel
+              </button>
+            </p>
+          )}
+          {corrected && (
+            <p className="mt-2 text-sm text-gray-300" role="status">
+              {corrected.text}{' '}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void undoCorrection().catch(() => undefined)}
+              >
+                Undo
+              </button>
+            </p>
+          )}
+          {songError && (
+            <p className="mt-1 text-sm text-amber-300" role="alert">
+              {songError}
+            </p>
+          )}
+
           </div>
 
           <ul ref={listRef} className="relative mt-1" style={{ height: virtualizer.getTotalSize() }}>
             {virtualRows.map((item) => {
               const i = item.index;
-              const row = rows[i];
+              const { row, level, parent } = lines[i];
               const isPlaying = playing?.itemId === row.itemId;
               return (
                 <li
                   key={item.key}
                   data-index={i}
+                  data-level={level}
+                  aria-level={level}
                   ref={virtualizer.measureElement}
                   className={`absolute left-0 top-0 flex w-full items-center gap-3 border-b border-gray-800 py-2 text-sm ${
                     i === cursor ? 'bg-gray-800/70' : ''
                   }`}
                   style={{ transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)` }}
                   onMouseEnter={() => setCursor(i)}
+                  onFocus={() => setCursor(i)}
+                  onKeyDown={(e) => {
+                    if (treeKey(e.key, i)) e.preventDefault();
+                  }}
                 >
-                  <Button
-                    isIconOnly
-                    size={quest ? 'lg' : 'sm'}
-                    variant={isPlaying ? 'flat' : 'light'}
-                    aria-label={
-                      isPlaying
-                        ? `Skip ${SKIP_SECONDS} seconds`
-                        : `Audition ${row.name || 'track'}`
-                    }
-                    onPress={() => (isPlaying ? skip(SKIP_SECONDS) : preview(row))}
-                  >
-                    {isPlaying ? (
-                      <ForwardIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
-                    ) : (
-                      <PlayIcon className={quest ? 'w-6 h-6' : 'w-4 h-4'} />
+                  <SongRow
+                    row={row}
+                    level={level}
+                    expanded={parent.song in open}
+                    isPlaying={isPlaying}
+                    isMatch={Boolean(parent.matchedVersions?.some((m) => m.itemId === row.itemId))}
+                    quest={quest}
+                    genre={genre}
+                    cartState={cartState(row, level)}
+                    cartFull={cart.isFull}
+                    joining={Boolean(joining) && joining!.song !== row.song}
+                    showLonger={Boolean(
+                      albumRequestsEnabled && row.name && row.artist && row.runtimeTicks,
                     )}
-                  </Button>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">
-                      {row.name || 'Untitled'}
-                      {row.favorite && <span className="ml-2 text-amber-300" title="Favourite">★</span>}
-                      {row.copies > 1 && (
-                        <span className="ml-2 text-xs text-gray-500">{row.copies} copies</span>
-                      )}
-                    </span>
-                    {/* No room for columns on a phone. */}
-                    <span className="block truncate text-xs text-gray-400 sm:hidden">
-                      {[row.bpm ? `${Math.round(row.bpm)} BPM` : null, row.camelot, row.keyRelation]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                    <span className="block truncate text-xs text-gray-500">
-                      {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </span>
-                  <span className="hidden shrink-0 gap-1 sm:flex">
-                    {orderedGenres(row.genres, genre).slice(0, 2).map((g) => (
-                      <Chip
-                        key={g}
-                        size="sm"
-                        variant="flat"
-                        className="cursor-pointer"
-                        onClick={() => patchParams({ genre: g })}
-                      >
-                        {g}
-                      </Chip>
-                    ))}
-                  </span>
-                  <span
-                    className="hidden w-14 shrink-0 text-right tabular-nums text-gray-400 sm:block"
-                    title="Beats per minute"
-                  >
-                    {row.bpm ? Math.round(row.bpm) : '-'}
-                    <span className="block text-xs text-gray-600">BPM</span>
-                  </span>
-                  <span
-                    className="hidden w-16 shrink-0 text-right text-gray-400 sm:block"
-                    title="Key, in Camelot wheel notation"
-                  >
-                    {row.camelot ?? '-'}
-                    <span className="block text-xs text-gray-600">{row.keyRelation ?? 'key'}</span>
-                  </span>
-                  <span className="w-12 shrink-0 text-right text-gray-400">
-                    {formatRuntime(row.runtimeTicks)}
-                  </span>
-                  {albumRequestsEnabled && row.name && row.artist && Boolean(row.runtimeTicks) && (
-                    <Button
-                      size="sm"
-                      variant="light"
-                      className="shrink-0 text-gray-400"
-                      aria-label={`Find a longer version of ${row.name}`}
-                      onPress={() =>
-                        setVersionsOf({
-                          name: row.name!,
-                          artist: row.artist!,
-                          runtimeTicks: row.runtimeTicks!,
-                        })
-                      }
-                    >
-                      Longer
-                    </Button>
-                  )}
-                  <Button
-                    size={quest ? 'lg' : 'sm'}
-                    variant="light"
-                    className="shrink-0"
-                    isDisabled={cart.has(row.itemId) || cart.isFull}
-                    onPress={() => addRow(row)}
-                  >
-                    {cart.has(row.itemId) ? 'In cart' : 'Add'}
-                  </Button>
+                    onToggle={() => expand(row, !(row.song in open))}
+                    onAudition={() => (isPlaying ? skip(SKIP_SECONDS) : preview(row))}
+                    onAdd={() => addRow(row, level)}
+                    onGenre={(g) => patchParams({ genre: g })}
+                    onLonger={() =>
+                      setVersionsOf({
+                        itemId: row.itemId,
+                        name: row.name!,
+                        artist: row.artist!,
+                        runtimeTicks: row.runtimeTicks!,
+                      })
+                    }
+                    onFavourite={() => void toggleFavourite(row, parent).catch(() => undefined)}
+                    onSplit={() => void split(row).catch(() => undefined)}
+                    onStartJoin={() => setJoining(row)}
+                    onJoinHere={() => void joinInto(row).catch(() => undefined)}
+                  />
                 </li>
               );
             })}
