@@ -12,6 +12,7 @@
  * pressed alongside the request - otherwise the history lies about itself.
  */
 
+import type { TapeContributor } from "./tapeContributors";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { stripCrossfadeBakeKey } from "./crossfade";
@@ -51,6 +52,8 @@ export type LedgerEntry = {
     error?: string;
     /** Cue points and join positions; absent on rows written before #248. */
     timeline?: MixTimeline;
+    /** Absent on tapes recorded before #425. */
+    contributors?: TapeContributor[];
 };
 
 /** Enough history to answer "what did I play on Friday" without unbounded growth. */
@@ -188,6 +191,7 @@ export function ledgerEntryFromJob(job: AudioJobRecord): LedgerEntry {
         status: job.status === "failed" ? "failed" : "live",
         error: job.status === "failed" ? job.error : undefined,
         timeline: job.timeline,
+        contributors: job.contributors,
     };
 }
 

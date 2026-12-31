@@ -30,6 +30,8 @@ type Props = {
   /** Decides the shell colour, so a tape looks the same every visit. */
   id: string;
   name: string | null;
+  /** Who made it, where that is known. */
+  credit: string | null;
   label: string;
   trackCount: number;
   date: string;
@@ -194,7 +196,7 @@ function Shell({ wound }: { wound: number }) {
   );
 }
 
-function CassetteTape({ id, name, label, trackCount, date, life, state, visuals, crossfaded }: Props) {
+function CassetteTape({ id, name, credit, label, trackCount, date, life, state, visuals, crossfaded }: Props) {
   // The tape pack grows with the length of the set.
   const wound = 8 + Math.min(trackCount, 20) * 0.3;
   const stamp = STAMPS[state];
@@ -208,6 +210,11 @@ function CassetteTape({ id, name, label, trackCount, date, life, state, visuals,
       </div>
       <p className="cassette-sub">
         <span>{name ? label : 'Unnamed tape'}</span>
+        {credit && (
+          <span className="cassette-credit" title={credit}>
+            {credit}
+          </span>
+        )}
       </p>
       {stamp && <span className="cassette-stamp">{stamp}</span>}
       <p className="cassette-meta">

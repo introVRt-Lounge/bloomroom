@@ -12,6 +12,8 @@ export interface AccessIdentity {
     discordUserId: string;
     email?: string;
     preferredUsername?: string;
+    /** Discord display name (`global_name`), when the IdP passes it on. */
+    displayName?: string;
 }
 
 export interface AccessRequestLike {
@@ -91,7 +93,11 @@ function identityFromPayload(payload: Record<string, unknown>): AccessIdentity |
                   ? String(oidc.username)
                   : undefined;
 
-    return { discordUserId, email, preferredUsername };
+    const found = [oidc?.global_name, custom?.global_name, payload.global_name].find(
+        (value) => typeof value === "string" && value.trim(),
+    );
+
+    return { discordUserId, email, preferredUsername, ...(found ? { displayName: String(found) } : {}) };
 }
 
 export function decodeAccessJwtPayload(token: string): Record<string, unknown> | null {
@@ -244,4 +250,18 @@ export async function identityFromRequest(req: AccessRequestLike): Promise<Acces
     if (!payload || tokenExpired(payload)) return null;
 
     return identityFromAccessEndpoint(token);
+}
+
+/**
+ * The name to put on something this person made: their Discord display name,
+ * else their username. Null when unknown, and never an email address.
+ */
+export async function displayNameFromRequest(req: AccessRequestLike): Promise<string | null> {
+    const token = accessTokenFromRequest(req);
+    if (!token) return null;
+    let identity = await identityFromRequest(req);
+    // Access trims custom claims from a large token; the identity document has them.
+    if (identity && !identity.displayName) identity = (await identityFromAccessEndpoint(token)) || identity;
+    const name = (identity?.displayName || identity?.preferredUsername || "").trim().replace(/\s+/g, " ");
+    return name && !/\S@\S+\.\S/.test(name) ? name.slice(0, 40) : null;
 }

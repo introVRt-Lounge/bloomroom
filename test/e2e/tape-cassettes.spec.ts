@@ -17,7 +17,10 @@ function tape(id: string, over: Record<string, unknown>) {
 }
 
 const TAPES = [
-    tape("live", { name: "afterparty" }),
+    tape("live", {
+        name: "afterparty",
+        contributors: [{ name: "Sam", role: "recorded", at: "" }, { name: "Alex", role: "recorded-again", at: "" }],
+    }),
     tape("blank", {}),
     tape("dead", {
         name: "a very long name for last Friday at the pool, the second half", status: "revoked",
@@ -77,6 +80,13 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     for (const name of ["Copy link", "Extend", "Turn off link", "Edit a copy", "Record again", "Rename"]) {
         await expect(items.nth(0).getByRole("button", { name, exact: true })).toBeVisible();
     }
+    await expect(items.nth(0)).toContainText("by Sam, recorded again by Alex");
+    await expect(items.nth(1)).not.toContainText("by ");
+    await items.nth(0).getByRole("button", { name: "Record again" }).click();
+    const sent = page.waitForRequest((r) => r.url().includes("/listen/cart/stream") && r.method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: /link/i }).last().click();
+    expect((await sent).postDataJSON().from).toBe("live");
+    await page.reload();
     await expect(items.nth(1)).toContainText("Unnamed tape");
     await expect(items.nth(1).getByRole("button", { name: "Name this tape" })).toBeVisible();
     await expect(items.nth(2)).toContainText("Link off");

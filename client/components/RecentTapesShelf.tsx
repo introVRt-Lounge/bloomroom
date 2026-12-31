@@ -24,6 +24,7 @@ import {
 } from '@heroui/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
+import { creditLine, type TapeContributor } from '../../src/audio/tapeContributors';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import CassetteTape from './CassetteTape';
@@ -71,6 +72,7 @@ type Tape = {
   expiresAt: string | null;
   status: 'live' | 'expired' | 'revoked' | 'failed';
   error?: string;
+  contributors?: TapeContributor[];
 };
 
 function when(iso: string): string {
@@ -376,6 +378,7 @@ function RecentTapesShelf() {
               <CassetteTape
                 id={tape.id}
                 name={tape.name}
+                credit={creditLine(tape.contributors)}
                 label={tape.label}
                 trackCount={tape.recorded?.length ?? 0}
                 date={labelDate(tape.recordedAt)}
@@ -435,6 +438,7 @@ function RecentTapesShelf() {
                           `${(tape.recorded?.length ?? 0)} ${
                             (tape.recorded?.length ?? 0) === 1 ? 'track' : 'tracks'
                           }`,
+                          creditLine(tape.contributors),
                           when(tape.recordedAt),
                           lifeLabel(tape),
                           tape.visualize ? 'visuals' : null,
@@ -499,7 +503,7 @@ function RecentTapesShelf() {
         trackCount={recall?.requested.length || 0}
         streamPath="/listen/cart/stream"
         heading={recall?.name ? `Record "${recall.name}" again` : 'Record this tape again'}
-        bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId) }}
+        bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId), from: recall?.id }}
         initialTracks={(recall?.requested || []).map((track) => ({
           itemId: track.itemId,
           name: track.name,
