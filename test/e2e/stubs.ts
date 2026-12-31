@@ -63,8 +63,8 @@ export async function installStubs(page: Page, options: StubOptions = {}): Promi
             });
         }
 
-        if (path === `/music/${LIBRARY_ID}/genres`) {
-            return json(route, { genres: [GENRE, "Techno", "Trance"] });
+        if (path === `/music/${LIBRARY_ID}/index/genres`) {
+            return json(route, { genres: [GENRE, "Techno", "Trance"].map((genre, i) => ({ genre, tracks: 30 - i })) });
         }
 
         // The genre mix endpoint is both the preview (GET) and the bake (POST).
@@ -131,9 +131,9 @@ export async function openGenreMix(page: Page): Promise<void> {
     await page.goto(`/listen/${LIBRARY_ID}`);
     const start = page.getByRole("button", { name: /start genre mix/i });
     await start.waitFor();
-    // The button stays disabled until a genre is chosen in the listbox.
-    await page.locator('[aria-haspopup="listbox"]').first().click();
-    await page.getByRole("option", { name: GENRE, exact: true }).click();
+    // The button stays disabled until a genre is chosen: type, then take it.
+    await page.getByRole("combobox", { name: "Genre mix genre" }).fill(GENRE);
+    await page.getByRole("option", { name: new RegExp(`^${GENRE}`) }).click();
     await expect(start).toBeEnabled();
     await start.click();
     await page.getByRole("dialog").waitFor();

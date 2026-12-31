@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { Input, Card, CardBody, Button, Select, SelectItem } from '@heroui/react';
+import { Input, Card, CardBody, Button } from '@heroui/react';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { formatRuntime } from '../formatRuntime';
 import { fetchUiConfig } from '../uiConfig';
@@ -11,6 +11,8 @@ import AlbumWantShelf from '../components/AlbumWantShelf';
 import YoutubeListenPanel from '../components/YoutubeListenPanel';
 import MixCartPanel from '../components/MixCartPanel';
 import MixCartPastePanel from '../components/MixCartPastePanel';
+import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
+import TrackCover from '../components/setReview/TrackCover';
 import RecentTapesShelf from '../components/RecentTapesShelf';
 import { useMixCart } from '../MixCartContext';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
@@ -76,7 +78,7 @@ function ListenLibraryPage() {
   );
   const [albumRequestsEnabled, setAlbumRequestsEnabled] = useState(false);
   const [youtubePasteEnabled, setYoutubePasteEnabled] = useState(true);
-  const [genres, setGenres] = useState<string[]>([]);
+  const [genres, setGenres] = useState<GenreCount[]>([]);
   const [genre, setGenre] = useState('');
   const [genreMixOpen, setGenreMixOpen] = useState(false);
 
@@ -96,10 +98,9 @@ function ListenLibraryPage() {
   useEffect(() => {
     if (!libraryId) return;
     let cancelled = false;
-    void fetchJsonWithRetry<{ genres: string[] }>(`/music/${libraryId}/genres`)
-      .then((data) => {
-        if (cancelled) return;
-        setGenres(Array.isArray(data.genres) ? data.genres : []);
+    void fetchGenres(libraryId)
+      .then((list) => {
+        if (!cancelled) setGenres(list);
       })
       .catch((err) => {
         console.error('Error fetching music genres:', err);
@@ -172,9 +173,9 @@ function ListenLibraryPage() {
 
   if (loading) {
     return (
-      <div className="p-4 sm:p-8 max-w-7xl mx-auto">
+      <div className="w-full p-4 sm:p-8">
         <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
           {Array.from({ length: 20 }, (_, i) => (
             <Card key={i} className="bg-gray-800 animate-pulse">
               <CardBody className="p-0">
@@ -189,7 +190,7 @@ function ListenLibraryPage() {
 
   if (error && albums.length === 0) {
     return (
-      <div className="p-4 sm:p-8 max-w-7xl mx-auto">
+      <div className="w-full p-4 sm:p-8">
         <h1 className="text-2xl sm:text-3xl font-bold mb-8">{title}</h1>
         <div className="text-red-400 text-center" role="alert">
           <p>{error}</p>
@@ -202,69 +203,68 @@ function ListenLibraryPage() {
   }
 
   return (
-    <div className="p-4 sm:p-8 max-w-7xl mx-auto">
+    <div className="w-full p-4 sm:p-8">
       <div className="mb-6 sm:mb-8">
         <Button variant="ghost" className="mb-4" onPress={() => navigate('/listen')}>
           ← Music libraries
         </Button>
         <h1 className="text-2xl sm:text-3xl font-bold mb-4">{title}</h1>
-        <div className="max-w-md mb-2">
-          <Input
-            type="search"
-            aria-label="Search albums"
-            placeholder="Search albums or artists..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') clearSearch();
-            }}
-            startContent={<MagnifyingGlassIcon className="w-4 h-4" />}
-            endContent={
-              searchQuery ? (
-                <Button
-                  isIconOnly
-                  variant="light"
-                  size="sm"
-                  aria-label="Clear search"
-                  onPress={clearSearch}
-                  className="text-gray-400 hover:text-white"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                </Button>
-              ) : null
-            }
-          />
-          <p className="text-sm text-gray-400 mt-2">
-            {searchingActive
-              ? searching
-                ? 'Searching…'
-                : `${albums.length} ${albums.length === 1 ? 'result' : 'results'} — press Esc or clear to reset`
-              : `Latest ${albums.length} additions · press / to search the rest`}
-          </p>
-        </div>
-        {genres.length > 0 && (
-          <div className="mt-4 flex flex-col sm:flex-row gap-3 sm:items-end max-w-xl">
-            <Select
-              label="Genre mix"
-              placeholder="Pick a genre"
-              selectedKeys={genre ? [genre] : []}
-              onSelectionChange={(keys) => {
-                const value = Array.from(keys)[0];
-                setGenre(typeof value === 'string' ? value : '');
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
+          <div className="w-full max-w-md">
+            <Input
+              type="search"
+              aria-label="Search albums"
+              placeholder="Search albums or artists..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') clearSearch();
               }}
-              className="flex-1"
-            >
-              {genres.map((name) => (
-                <SelectItem key={name}>{name}</SelectItem>
-              ))}
-            </Select>
-            <Button
-              color="primary"
-              isDisabled={!genre}
-              onPress={() => setGenreMixOpen(true)}
-            >
-              Start genre mix
-            </Button>
+              startContent={<MagnifyingGlassIcon className="w-4 h-4" />}
+              endContent={
+                searchQuery ? (
+                  <Button
+                    isIconOnly
+                    variant="light"
+                    size="sm"
+                    aria-label="Clear search"
+                    onPress={clearSearch}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <XMarkIcon className="w-4 h-4" />
+                  </Button>
+                ) : null
+              }
+            />
+            <p className="text-sm text-gray-400 mt-2">
+              {searchingActive
+                ? searching
+                  ? 'Searching…'
+                  : `${albums.length} ${albums.length === 1 ? 'result' : 'results'} — press Esc or clear to reset`
+                : `Latest ${albums.length} additions · press / to search the rest`}
+            </p>
+          </div>
+          <div className="flex w-full max-w-xl flex-col gap-3 sm:flex-row sm:items-center">
+            {genres.length > 0 && (
+              <>
+                <GenrePicker
+                  label="Genre mix"
+                  placeholder="Pick a genre"
+                  ariaLabel="Genre mix genre"
+                  genres={genres}
+                  value={genre}
+                  onChange={setGenre}
+                  className="flex-1"
+                />
+                <Button
+                  color="primary"
+                  isDisabled={!genre}
+                  onPress={() => setGenreMixOpen(true)}
+                >
+                  Start genre mix
+                </Button>
+              </>
+            )}
             <Button
               variant="bordered"
               onPress={() => navigate(`/listen/${libraryId}/mix`)}
@@ -272,11 +272,11 @@ function ListenLibraryPage() {
               Build a mix
             </Button>
           </div>
-        )}
+        </div>
         <MixCartPastePanel libraryId={libraryId} />
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
         {albums.map((album) => (
           <Card
             key={album.itemId}
@@ -286,23 +286,12 @@ function ListenLibraryPage() {
           >
             <CardBody className="p-0">
               <div className="aspect-square bg-gray-700 rounded-t-lg overflow-hidden relative">
-                {album.thumbnailUrl ? (
-                  <img
-                    src={album.thumbnailUrl}
-                    alt={album.name || 'Album'}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    loading="lazy"
-                    decoding="async"
-                    fetchPriority="low"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-gray-500 text-sm">
-                    No Image
-                  </div>
-                )}
+                <TrackCover
+                  itemId={album.itemId}
+                  name={album.name}
+                  maxSize={400}
+                  className="h-full w-full text-5xl group-hover:scale-105 transition-transform duration-200"
+                />
               </div>
               <div className="p-3">
                 <h3 className="font-medium text-sm line-clamp-2" title={album.name || 'Unnamed'}>
