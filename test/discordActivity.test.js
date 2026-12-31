@@ -13,14 +13,14 @@ const api = {
     isInInstance: async (instanceId, userId) => userId !== "elsewhere",
 };
 
-async function start(t, { tape, now } = {}) {
+async function start(t, { tape, now, verifyProxy } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "activity-"));
     fs.writeFileSync(path.join(dir, "index.html"), "<p>page</p>");
     fs.writeFileSync(path.join(dir, "tape.mp4"), "0123456789");
     const current = tape === undefined
         ? { id: "t1", title: "Tape", filePath: path.join(dir, "tape.mp4"), tracks: [], totalMs: 10000 }
         : tape;
-    const server = createActivityServer({ clientId: "123", api, tape: () => current, staticDir: dir, now, heartbeatMs: 20 });
+    const server = createActivityServer({ clientId: "123", api, tape: () => current, staticDir: dir, now, heartbeatMs: 20, verifyProxy });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     const sockets = [];
@@ -191,4 +191,35 @@ test("a replaced tape is announced and starts from the top", async (t) => {
     assert.equal(next.tape.id, "t2");
     assert.equal(next.state.positionSec, 0);
     assert.equal((await fetch(`${base}/media/${session}/t1`)).status, 404);
+});
+
+test("a request signed by Discord's proxy is not crowded out by strangers", async (t) => {
+    const crypto = require("crypto");
+    const { proxyVerifier, callerKey } = require("../dist/discordActivity/signInLimits");
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+    const hex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+    const { base } = await start(t, { verifyProxy: proxyVerifier(hex, "123") });
+    const post = (code, headers) =>
+        fetch(`${base}/api/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...headers },
+            body: JSON.stringify({ code, instanceId: "i-1" }),
+        });
+    const seconds = Math.floor(Date.now() / 1000);
+    const payload = Buffer.from(JSON.stringify({
+        application_id: "123", user_id: "member", created_at: seconds, expires_at: seconds + 60,
+    }));
+    const signed = {
+        "x-signature-ed25519": crypto.sign(null, payload, privateKey).toString("base64"),
+        "x-signature-timestamp": String(seconds),
+        "x-discord-proxy-payload": payload.toString("base64"),
+    };
+    let last;
+    for (let i = 0; i < 70; i += 1) last = await post("bad", { "cf-connecting-ip": `203.0.113.${i}` });
+    assert.equal(last.status, 429);
+    assert.equal((await post("member", { "cf-connecting-ip": "198.51.100.1" })).status, 429);
+    assert.equal((await post("member", signed)).status, 200);
+    const forged = { ...signed, "x-signature-ed25519": Buffer.alloc(64).toString("base64") };
+    assert.equal((await post("member", forged)).status, 429);
+    assert.equal(callerKey("2001:db8:1:2:aaaa::1"), callerKey("2001:db8:1:2::ffff"));
 });

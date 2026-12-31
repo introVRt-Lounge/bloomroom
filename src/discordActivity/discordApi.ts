@@ -25,10 +25,16 @@ export type DiscordApi = {
 
 const API = "https://discord.com/api/v10";
 
+/** Discord being limited or down is our problem, not a failed sign-in. */
+function refused(res: { ok: boolean; status: number }): boolean {
+    if (res.status === 429 || res.status >= 500) throw new Error(`Discord answered ${res.status}`);
+    return !res.ok;
+}
+
 export function discordApi(cfg: DiscordApiConfig): DiscordApi {
     const get = async (path: string, authorization: string) => {
         const res = await fetch(`${API}${path}`, { headers: { authorization }, timeout: 10_000 });
-        return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+        return refused(res) ? null : ((await res.json()) as Record<string, unknown>);
     };
     return {
         async exchangeCode(code) {
@@ -43,7 +49,7 @@ export function discordApi(cfg: DiscordApiConfig): DiscordApi {
                 }).toString(),
                 timeout: 10_000,
             });
-            if (!res.ok) return null;
+            if (refused(res)) return null;
             const body = (await res.json()) as { access_token?: unknown };
             return typeof body.access_token === "string" ? body.access_token : null;
         },

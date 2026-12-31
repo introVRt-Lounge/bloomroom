@@ -26,10 +26,9 @@ import {
     type WatchPlayState,
 } from "../watchTogether/playState";
 import type { DiscordApi } from "./discordApi";
+import { createSignInLimits, type ProxyVerifier } from "./signInLimits";
 
 export const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
-const FAILED_SIGN_INS_PER_MINUTE = 20;
-const SIGN_INS_AT_ONCE = 8;
 const SOCKETS_PER_USER = 3;
 const MESSAGES_PER_10_SEC = 40;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -51,6 +50,8 @@ export type ActivityTape = {
 export type ActivityServerOptions = {
     clientId: string;
     api: DiscordApi;
+    /** Recognises requests signed by Discord's proxy. */
+    verifyProxy?: ProxyVerifier;
     /** The one tape on offer right now; null when none is available. */
     tape: () => ActivityTape | null;
     staticDir: string;
@@ -77,12 +78,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     const now = opts.now ?? Date.now;
     const sessions = new Map<string, Session>();
     const rooms = new Map<string, Room>();
-    /**
-     * Failed sign-ins per caller. Only failures count: members all arrive from
-     * Discord's proxy, so a count of attempts would let a stranger lock them out.
-     */
-    const failures = new Map<string, { startedAt: number; count: number }>();
-    let signingIn = 0;
+    const admit = createSignInLimits(now);
     let cachedTape: { at: number; tape: ActivityTape | null } | null = null;
 
     // Looking the tape up reads the disk; listeners must not be able to drive that.
@@ -110,42 +106,33 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
 
     app.post("/api/session", express.json({ limit: "4kb" }), async (req, res) => {
         const at = now();
-        // Set by Cloudflare, which is in front of this port; a caller cannot forge it there.
-        const caller = req.get("cf-connecting-ip") || req.socket.remoteAddress || "unknown";
-        for (const [key, entry] of failures) {
-            if (at - entry.startedAt > 60_000) failures.delete(key);
-        }
-        const failed = () => {
-            const entry = failures.get(caller) ?? { startedAt: at, count: 0 };
-            entry.count += 1;
-            failures.set(caller, entry);
-        };
-        if ((failures.get(caller)?.count ?? 0) >= FAILED_SIGN_INS_PER_MINUTE || signingIn >= SIGN_INS_AT_ONCE) {
-            res.set("Retry-After", "10");
-            res.status(429).json({ error: "Busy signing people in; trying again shortly." });
-            return;
-        }
         const { code, instanceId } = req.body ?? {};
         if (typeof code !== "string" || typeof instanceId !== "string" || !code || !instanceId) {
             res.status(400).json({ error: "Missing sign-in code or instance." });
             return;
         }
-        signingIn += 1;
+        const user = opts.verifyProxy?.((name) => req.get(name)) ?? null;
+        const attempt = admit(user, req.get("cf-connecting-ip") || req.socket.remoteAddress || "unknown");
+        if (!attempt) {
+            res.set("Retry-After", "10");
+            res.status(429).json({ error: "Busy signing people in; trying again shortly." });
+            return;
+        }
         try {
             const accessToken = await opts.api.exchangeCode(code);
             const userId = accessToken ? await opts.api.userId(accessToken) : null;
             if (!accessToken || !userId) {
-                failed();
+                attempt.failed();
                 res.status(401).json({ error: "Discord did not accept the sign-in." });
                 return;
             }
             if (!(await opts.api.isGuildMember(accessToken))) {
-                failed();
+                attempt.failed();
                 res.status(403).json({ error: "Listening is for IntroVRt Lounge members." });
                 return;
             }
             if (!(await opts.api.isInInstance(instanceId, userId))) {
-                failed();
+                attempt.failed();
                 res.status(403).json({ error: "Discord does not list you in this Activity." });
                 return;
             }
@@ -154,12 +141,14 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             }
             const session = randomBytes(24).toString("base64url");
             sessions.set(session, { userId, instanceId, expiresAt: at + SESSION_TTL_MS });
+            // Says whether proxy authentication is reaching us, and nothing about who.
+            console.log(`Activity sign-in admitted (proxy signature: ${user ? "yes" : "no"})`);
             res.json({ session, accessToken });
         } catch (error) {
             console.error("Activity sign-in failed:", error instanceof Error ? error.message : error);
             res.status(502).json({ error: "Could not reach Discord; try again." });
         } finally {
-            signingIn -= 1;
+            attempt.release();
         }
     });
 

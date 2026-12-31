@@ -40,8 +40,15 @@ server keeps an existing session until it lapses.
 
 The web app's container needs `DISCORD_ACTIVITY_PORT`, `DISCORD_APP_ID`,
 `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID`, and a
-route from the Activity hostname to that port. The failed sign-in limit trusts
-`CF-Connecting-IP`, so keep Cloudflare in front of it.
+route from the Activity hostname to that port. Unsigned sign-ins are counted by
+`CF-Connecting-IP`, with an overall cap in case that header is forged.
+
+## Sign-in limits
+
+Turn on **proxy authentication** (Activities > Settings, beta) and set
+`DISCORD_PUBLIC_KEY`: requests signed by Discord's proxy are then limited per
+user, apart from anyone calling the hostname directly. Without it, a determined
+stranger can use up the shared allowance and make members wait.
 
 ## Portal setup
 

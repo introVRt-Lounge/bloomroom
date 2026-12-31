@@ -13,6 +13,7 @@ import { allowedBakeRoots } from "../audio/bakeDir";
 import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
 import { listTapes, LEDGER_MAX_ENTRIES } from "../audio/listenLedger";
 import { discordApi } from "./discordApi";
+import { proxyVerifier } from "./signInLimits";
 import { createActivityServer, type ActivityTape } from "./server";
 
 export function tapeNamed(name: string): ActivityTape | null {
@@ -58,6 +59,7 @@ export function startDiscordActivity(track?: RequestHandler): () => number {
     const server = createActivityServer({
         clientId: config.appId,
         api: discordApi(config),
+        verifyProxy: proxyVerifier(env("DISCORD_PUBLIC_KEY"), config.appId),
         tape: () => tapeNamed(tapeName),
         staticDir: path.resolve("dist/activity"),
         track,
