@@ -41,3 +41,13 @@ describe("set story", () => {
         assert.match(notes, /^0:00 A - One \[8A, 120 BPM\]\n3:15 A - Two \[8A\]/);
     });
 });
+
+describe("set story at half time", () => {
+    it("does not call a half-time neighbour a tempo jump", () => {
+        const [tempo] = setStory({
+            tracks: [track("One", 130, -9), track("Two", 65, -9), track("Three", 130, -9)],
+            joins: [{ keyRelation: null }, { keyRelation: null }],
+        });
+        assert.equal(tempo, "Tempo holds at 130 BPM.");
+    });
+});

@@ -22,6 +22,7 @@
  * Removing a name from ACCEPTED_ANALYZERS discards that analyser's grids.
  */
 
+import { evenOctave } from "./beatOctave";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "fs";
 import path from "path";
@@ -176,7 +177,7 @@ export function readGrid(itemId: string, stamp: string): StoredGrid | null {
         const beatLoudness = JSON.parse(String(row.beatLoudness)) as number[];
         if (!Array.isArray(beats) || beats.length < 8) return null;
         if (barPositions.length !== beats.length) return null;
-        return {
+        return evenOctave({
             itemId: String(row.itemId),
             analyzerVersion: String(row.analyzerVersion),
             analyzedAt: String(row.analyzedAt),
@@ -187,7 +188,7 @@ export function readGrid(itemId: string, stamp: string): StoredGrid | null {
             key: row.musicalKey == null ? "" : String(row.musicalKey),
             beatLoudness: beatLoudness.length === beats.length ? beatLoudness : beats.map(() => 1),
             durationSec: Number(row.durationSec) || 0,
-        };
+        });
     } catch {
         // A corrupt row is a miss, not a crash: the track gets re-analysed.
         return null;
@@ -220,12 +221,36 @@ export function writeGrid(itemId: string, stamp: string, report: DjTrackReport):
             new Date().toISOString(),
             report.durationSec || 0,
             report.beatsPerBar || 4,
-            report.medianBpm ?? null,
+            // The column is what searches and ordering read, so it is repaired too.
+            evenOctave(report).medianBpm ?? null,
             report.key || "",
             JSON.stringify(report.beats),
             JSON.stringify(report.barPositions),
             JSON.stringify(report.beatLoudness),
         );
+}
+
+/** Bring `medianBpm` in line for grids stored before the octave repair. */
+export function refreshMedianBpm(): { changed: number; total: number } {
+    const store = openDjGridStore();
+    const update = store.prepare("UPDATE grids SET medianBpm = ?, analyzedAt = ? WHERE itemId = ?");
+    const ids = store.prepare("SELECT itemId FROM grids").all() as Array<{ itemId: string }>;
+    const row = store.prepare("SELECT beats, barPositions, medianBpm FROM grids WHERE itemId = ?");
+    let changed = 0;
+    for (const { itemId } of ids) {
+        const held = row.get(itemId) as { beats: string; barPositions: string; medianBpm: number | null };
+        const track = {
+            beats: JSON.parse(held.beats) as number[],
+            barPositions: JSON.parse(held.barPositions) as number[],
+            medianBpm: held.medianBpm,
+        };
+        const even = evenOctave(track);
+        if (even === track || even.medianBpm === track.medianBpm) continue;
+        // A new analyzedAt tells cached searches to read this track again.
+        update.run(even.medianBpm, new Date().toISOString(), itemId);
+        changed += 1;
+    }
+    return { changed, total: ids.length };
 }
 
 /**
