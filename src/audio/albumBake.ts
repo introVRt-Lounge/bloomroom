@@ -231,6 +231,17 @@ export function parseSilenceLog(
     return { silenceSec, headSilenceSec, tailSilenceSec };
 }
 
+/** The last thing ffmpeg or ffprobe said, without the command line around it. */
+function toolFailure(tool: string, err: unknown): Error {
+    const stderr = String((err as { stderr?: unknown })?.stderr || "").trim();
+    const last = stderr.split(/\r?\n/).pop() || (err instanceof Error ? err.message : String(err));
+    return new Error(`${tool} could not read it: ${last}`);
+}
+
+/**
+ * Throws when the file cannot be read. A failed probe is not a measurement:
+ * reporting it as zero seconds once made it indistinguishable from silence.
+ */
 export async function probeTrackSilence(filePath: string): Promise<TrackSilence> {
     let durationSec = 0;
     try {
@@ -244,10 +255,12 @@ export async function probeTrackSilence(filePath: string): Promise<TrackSilence>
             filePath,
         ]);
         durationSec = Number(String(probed.stdout || "").trim());
-    } catch {
-        durationSec = 0;
+    } catch (err) {
+        throw toolFailure("ffprobe", err);
     }
-    if (!Number.isFinite(durationSec)) durationSec = 0;
+    if (!(Number.isFinite(durationSec) && durationSec > 0)) {
+        throw new Error("ffprobe could not read it: no duration in the file");
+    }
     let log = "";
     try {
         const detected = await execFileAsync(
@@ -266,14 +279,27 @@ export async function probeTrackSilence(filePath: string): Promise<TrackSilence>
         );
         log = `${detected.stderr || ""}${detected.stdout || ""}`;
     } catch (err) {
-        const detail = err && typeof err === "object" && "stderr" in err ? String((err as { stderr?: string }).stderr || "") : "";
-        if (!detail) throw err;
-        log = detail;
+        throw toolFailure("ffmpeg", err);
     }
     return {
         durationSec,
         ...parseSilenceLog(log, durationSec),
     };
+}
+
+/** Run a step again after a pause; the last failure is the one thrown. */
+export async function withRetries<T>(
+    step: () => Promise<T>,
+    { attempts = 3, delayMs = 2000 }: { attempts?: number; delayMs?: number } = {},
+): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await step();
+        } catch (err) {
+            if (attempt >= attempts) throw err;
+            await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+        }
+    }
 }
 
 /**

@@ -17,8 +17,10 @@ import {
   bakeStillsOverAudioMp4,
   normalizeTrackAudio,
   probeTrackDurationMs,
+  type TrackSilence,
   probeTrackLoudness,
   probeTrackSilence,
+  withRetries,
   writeFallbackCover,
 } from "./albumBake";
 import {
@@ -297,34 +299,49 @@ export async function runAlbumBakeJob(
         },
         trackRows(source.tracks, stages),
       );
-      await downloadToFile(() => client.buildStaticAudioUrl(track.itemId), raw);
-      stages[i] = { stage: "checking", percent: 40 };
-      await updateAudioJobProgress(
-        job.jobId,
-        {
-          phase: "prepare",
-          percent: preparePercent(i + 0.4, total),
-          label: `Checking track ${i + 1} of ${total}: ${track.name || "Untitled"}`,
-          current: i + 1,
-          total,
-        },
-        trackRows(source.tracks, stages),
-      );
-      const silence = await probeTrackSilence(raw);
-      if (isMostlySilent(silence)) {
+      const leaveOut = async (reason: string) => {
+        console.warn(`Left out job=${job.jobId} track="${track.name || "?"}" item=${track.itemId}: ${reason}`);
         stages[i] = { stage: "skipped", percent: 100 };
-        drop(track, "mostly silent");
+        drop(track, reason);
         await updateAudioJobProgress(
           job.jobId,
           {
             phase: "prepare",
             percent: preparePercent(i + 1, total),
-            label: `Skipped silent track ${i + 1} of ${total}`,
+            label: `Left out track ${i + 1} of ${total}: ${reason}`,
             current: i + 1,
             total,
           },
           trackRows(source.tracks, stages),
         );
+      };
+      let silence: TrackSilence;
+      try {
+        // Download and read together: a bad copy is only cured by a new one.
+        silence = await withRetries(async () => {
+          await downloadToFile(() => client.buildStaticAudioUrl(track.itemId), raw);
+          stages[i] = { stage: "checking", percent: 40 };
+          await updateAudioJobProgress(
+            job.jobId,
+            {
+              phase: "prepare",
+              percent: preparePercent(i + 0.4, total),
+              label: `Checking track ${i + 1} of ${total}: ${track.name || "Untitled"}`,
+              current: i + 1,
+              total,
+            },
+            trackRows(source.tracks, stages),
+          );
+          return probeTrackSilence(raw);
+        });
+      } catch (err) {
+        await leaveOut(
+          `could not be loaded after 3 tries (${err instanceof Error ? err.message : err})`.replace(` for ${raw}`, ""),
+        );
+        continue;
+      }
+      if (isMostlySilent(silence)) {
+        await leaveOut("mostly silent");
         continue;
       }
       stages[i] = { stage: "normalizing", percent: 70 };
@@ -392,7 +409,7 @@ export async function runAlbumBakeJob(
       );
     }
     if (!trackPaths.length)
-      throw new Error("Every mix track was silent or unreadable");
+      throw new Error(`No track could be used. ${dropped[0]?.name || "The first"}: ${dropped[0]?.reason}`);
     await setAudioJobTracks(
       job.jobId,
       joinProgressTracks(source.tracks, keptSourceIndexes, {

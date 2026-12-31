@@ -171,7 +171,8 @@ export function assembleListenMix(opts: {
 
 /** ffmpeg silencedetect default notification window is 2 seconds. */
 export function isMostlySilent(opts: { durationSec: number; silenceSec: number }): boolean {
-    if (!(opts.durationSec > 0)) return true;
+    // No measured length means unread, which is a failure to report, not silence.
+    if (!(opts.durationSec > 0)) return false;
     return opts.silenceSec >= Math.max(0, opts.durationSec - 2);
 }
 

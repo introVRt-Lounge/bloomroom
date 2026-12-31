@@ -54,7 +54,7 @@ const STAGE_LABEL: Record<string, string> = {
   checking: 'Checking audio',
   normalizing: 'Normalizing',
   ready: 'Ready to join',
-  skipped: 'Skipped silence',
+  skipped: 'Left out',
   joining: 'Joining',
   done: 'Joined',
 };
@@ -129,6 +129,8 @@ function AlbumMintModal({
   const [revoking, setRevoking] = useState(false);
   const [revoked, setRevoked] = useState(false);
 
+  /** Why each left-out track was left out, from what the bake recorded. */
+  const [dropReasons, setDropReasons] = useState<Record<string, string>>({});
   const skipped = mixTracks.filter((track) => track.stage === 'skipped');
 
   const copyPlayLink = async () => {
@@ -194,6 +196,7 @@ function AlbumMintModal({
     setCopied(false);
     setProgress(null);
     setMixTracks(initialTracks || []);
+    setDropReasons({});
     setMixCanExtend(false);
     setMixCount(20);
     setVisualize(false);
@@ -244,6 +247,7 @@ function AlbumMintModal({
     setError(null);
     setPreview(null);
     setFrames([]);
+    setDropReasons({});
     baked.current = target;
     setProgress({ phase: 'queued', percent: 0, label: 'Starting album bake…' });
     try {
@@ -310,6 +314,8 @@ function AlbumMintModal({
         throw new Error('Album bake timed out');
       }
       showFrames();
+      const timeline = data.timeline as { dropped?: Array<{ itemId: string; reason: string }> } | undefined;
+      setDropReasons(Object.fromEntries((timeline?.dropped ?? []).map((drop) => [drop.itemId, drop.reason])));
       setWarning(typeof data.warning === 'string' && data.warning ? data.warning : null);
       const url = `${window.location.origin}/v/${data.proxyId}`;
       setGeneratedUrl(url);
@@ -500,11 +506,19 @@ function AlbumMintModal({
           )}
           {/* A dropped track used to be a per-track stage that scrolled past. State the delta. */}
           {generatedUrl && skipped.length > 0 && (
-            <p className="text-sm text-amber-300" role="status">
-              Recorded without {skipped.map((track) => `"${track.name || 'Untitled'}"`).join(', ')} —{' '}
-              {skipped.length === 1 ? 'it was' : 'they were'} silence. This tape has{' '}
-              {mixTracks.length - skipped.length} of {mixTracks.length} tracks.
-            </p>
+            <div className="text-sm text-amber-300" role="status">
+              <p>
+                This tape has {mixTracks.length - skipped.length} of {mixTracks.length} tracks. Left
+                out:
+              </p>
+              <ul className="mt-1 max-h-40 space-y-1 overflow-auto">
+                {skipped.map((track) => (
+                  <li key={track.itemId}>
+                    "{track.name || 'Untitled'}": {dropReasons[track.itemId] ?? 'no reason was recorded'}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {generatedUrl && (
             <div>
