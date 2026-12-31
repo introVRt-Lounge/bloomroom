@@ -15,6 +15,7 @@
  * it lapses, or the process restarts, the client is told so and signs in again.
  */
 import { FILE_MISSING } from "../audio/trackFile";
+import { addContributor, type TapeContributor } from "../audio/tapeContributors";
 import { randomBytes } from "crypto";
 import express from "express";
 import http from "http";
@@ -87,6 +88,7 @@ export type ActivityTape = {
     name?: string | null;
     label?: string;
     crossfaded?: boolean;
+    contributors?: TapeContributor[];
     recordedAt?: string;
     expiresAt?: string | null;
 };
@@ -422,6 +424,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             name: tape.name,
             label: tape.label,
             crossfaded: tape.crossfaded,
+            contributors: tape.contributors,
             tracks: tape.tracks,
             totalMs: tape.totalMs,
             recordedAt: tape.recordedAt,
@@ -568,9 +571,17 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         const busy = [...rooms.values()].some((other) => other.recording);
         const wait = lastRecordAt + RECORD_GAP_MS - now();
         if (busy) return notice(ws, "Another mix is being recorded; try again when it is done.");
-        const names = new Map(room.mix.tracks.map((t) => [t.itemId, t.byName]));
+        const names = new Map(room.mix.tracks.map((t) => [t.itemId, t.byId]));
+        // The host who records comes first, then everyone whose track is on it.
+        let credit: TapeContributor[] | undefined;
+        for (const id of new Set([userId, ...names.values()])) {
+            const person = room.people.get(id);
+            if (!person) continue;
+            const { name, picture } = person;
+            credit = addContributor(credit, { name, picture, discordUserId: id }, false);
+        }
         // Too soon for a new encode still allows a tape that already exists.
-        const started = library.record(room.mix.tracks.map((t) => t.itemId), wait <= 0);
+        const started = library.record(room.mix.tracks.map((t) => t.itemId), wait <= 0, credit);
         if ("error" in started) return notice(ws, "This mix cannot be recorded here yet.");
         if ("resting" in started) {
             return notice(ws, `Recording is resting; try again in ${Math.ceil(wait / 60_000)} min.`);
@@ -672,7 +683,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             old.terminate();
         }
         joined.sockets.set(ws, userId);
-        joined.people.set(userId, { userId, name: session.name, canHost: session.canHost });
+        joined.people.set(userId, { userId, name: session.name, canHost: session.canHost, picture: session.picture });
         joined.emptySince = null;
         alive.add(ws);
         tokens.set(ws, token);

@@ -12,7 +12,7 @@ import type { RequestHandler } from "express";
 import ProxyManager from "../jellyfin/proxy/proxyManager";
 import { allowedBakeRoots } from "../audio/bakeDir";
 import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
-import { adoptNamedTape, listTapes } from "../audio/listenLedger";
+import { adoptNamedTape, findTapeById, listTapes } from "../audio/listenLedger";
 import { discordApi } from "./discordApi";
 import type { MixLibrary } from "./mixLibrary";
 import { proxyVerifier } from "./signInLimits";
@@ -29,18 +29,22 @@ export function shelfTapes(tapeName: string): ActivityTape[] {
         if (!filePath || !isSafeBakedPath(filePath, allowedBakeRoots())) continue;
         if (!existsSync(filePath)) continue;
         const rows = entry.timeline?.tracks ?? [];
+        // The list above has no user ids; who added what is matched on the stored row.
+        const stored = findTapeById(entry.id);
+        const nameOf = (id?: string) => stored?.contributors?.find((c) => id && c.discordUserId === id)?.name;
         shelf.push({
             id: entry.id,
             title: entry.name || entry.label,
             name: entry.name ?? null,
             label: entry.label,
             crossfaded: entry.crossfadeMs > 0,
+            contributors: entry.contributors,
             filePath,
             tracks: rows.map(({ itemId, name, artist, startMs }) => ({
                 name,
                 artist,
                 startMs,
-                by: entry.addedBy?.[itemId],
+                by: nameOf(stored?.addedBy?.[itemId]),
             })),
             totalMs: entry.timeline?.totalMs ?? null,
             recordedAt: entry.recordedAt,

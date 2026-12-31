@@ -2,6 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import CassetteTape from "../components/CassetteTape";
+import type { TapeContributor } from "../../src/audio/tapeContributors";
 import "../cassette.css";
 
 export type ShelfTape = {
@@ -10,6 +11,7 @@ export type ShelfTape = {
     name?: string | null;
     label?: string;
     crossfaded?: boolean;
+    contributors?: TapeContributor[];
     tracks: unknown[];
     recordedAt?: string;
     expiresAt?: string | null;
@@ -82,6 +84,7 @@ function Shelf({ view, actions }: { view: ShelfView; actions: Actions }) {
                         <CassetteTape
                             id={tape.id}
                             name={tape.name ?? null}
+                            contributors={tape.contributors}
                             label={tape.label ?? tape.title}
                             trackCount={tape.tracks.length}
                             date={date(tape.recordedAt)}

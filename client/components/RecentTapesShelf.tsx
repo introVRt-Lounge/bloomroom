@@ -28,6 +28,7 @@ import type { TapeContributor } from '../../src/audio/tapeContributors';
 import Contributors from './Contributors';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
+import { useSiteConfig } from '../SiteConfigContext';
 import CassetteTape from './CassetteTape';
 
 type View = 'cassettes' | 'list';
@@ -68,6 +69,8 @@ type Tape = {
   timeline?: { dropped: Array<{ itemId: string; reason: string }> };
   visualize: boolean;
   crossfadeMs: number;
+  /** Set while the tape is shared to the Discord Activity. */
+  inDiscordAt?: string | null;
   proxyId: string | null;
   recordedAt: string;
   expiresAt: string | null;
@@ -106,6 +109,7 @@ function lifeLabel(tape: Tape): string {
 }
 
 function RecentTapesShelf() {
+  const { discordActivityEnabled } = useSiteConfig();
   const cart = useMixCart();
   const navigate = useNavigate();
   const { libraryId } = useParams();
@@ -220,6 +224,36 @@ function RecentTapesShelf() {
     load();
   };
 
+  const share = async (tape: Tape, on: boolean) => {
+    await apiFetch(
+      `/listen/ledger/${tape.id}/share`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) },
+      { repeatable: true },
+    ).catch((err) => addToast({ title: `${on ? 'Not shared' : 'Still shared'}. ${failureReason(err)}`, color: 'danger' }));
+    load();
+  };
+
+  // A row of its own under the other actions, kept blank where there is nothing to share.
+  const discordRow = (tape: Tape, aligned: boolean) => {
+    if (!discordActivityEnabled) return null;
+    const shared = Boolean(tape.inDiscordAt);
+    if (!shared && tape.status !== 'live') {
+      return aligned ? <span className="col-span-3 h-8" aria-hidden="true" /> : null;
+    }
+    return (
+      <span className={`${aligned ? 'col-span-3 justify-center' : ''} flex min-h-8 flex-wrap items-center gap-2`}>
+        {shared && (
+          <span className={tape.status === 'live' ? 'text-emerald-300' : 'text-amber-300'}>
+            {tape.status === 'live' ? 'Shared in Discord' : 'Shared, but expired: not showing in Discord'}
+          </span>
+        )}
+        <Button size="sm" variant={shared ? 'light' : 'flat'} onPress={() => share(tape, !shared)}>
+          {shared ? 'Stop sharing' : 'Share in Discord'}
+        </Button>
+      </span>
+    );
+  };
+
   // The entry holds the order, so editing it is refilling the cart and going to the Mix page.
   const loadTape = (tape: Tape, mode: 'replace' | 'add') => {
     setAsking(null);
@@ -286,6 +320,7 @@ function RecentTapesShelf() {
         >
           {tape.name ? 'Rename' : 'Name this tape'}
         </Button>
+        {discordRow(tape, aligned)}
       </span>
     );
   };

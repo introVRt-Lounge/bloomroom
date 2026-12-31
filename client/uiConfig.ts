@@ -36,6 +36,7 @@ export interface UiConfig {
     channelId: string;
   } | null;
   movieRequestsEnabled: boolean;
+  discordActivityEnabled: boolean;
   albumRequestsEnabled: boolean;
   youtubePasteEnabled: boolean;
   youtubeAcquireEnabled: boolean;
@@ -66,6 +67,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
   theme: 'bloomroom',
   discord: null,
   movieRequestsEnabled: false,
+  discordActivityEnabled: false,
   albumRequestsEnabled: false,
   youtubePasteEnabled: true,
   youtubeAcquireEnabled: false,
@@ -151,6 +153,7 @@ export async function fetchUiConfig(): Promise<UiConfig> {
       theme,
       discord,
       movieRequestsEnabled: Boolean(data.movieRequestsEnabled),
+      discordActivityEnabled: Boolean(data.discordActivityEnabled),
       albumRequestsEnabled: Boolean(data.albumRequestsEnabled),
       youtubePasteEnabled: data.youtubePasteEnabled !== false,
       youtubeAcquireEnabled: Boolean(data.youtubeAcquireEnabled),

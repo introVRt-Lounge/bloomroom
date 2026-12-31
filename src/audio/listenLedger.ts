@@ -37,7 +37,7 @@ export type LedgerEntry = {
     name?: string | null;
     /** Set while the tape is on the Discord Activity's shelf; null once taken off (#438). */
     inDiscordAt?: string | null;
-    /** Who added each track, by item id, on a tape recorded in the Activity. */
+    /** The user id behind each item id, on a tape recorded in the Activity. Server only. */
     addedBy?: Record<string, string>;
     bakeKey: string;
     kind: "cart" | "album-radio" | "genre-radio" | "album" | "track";
@@ -355,6 +355,7 @@ export function listTapes(
     return withDerivedStatus(recentEntries(rows, limit), now).map((entry) => ({
         ...entry,
         contributors: publicContributors(entry.contributors),
+        addedBy: undefined,
     }));
 }
 
@@ -364,6 +365,9 @@ export async function forgetTapeContributor(discordUserId: string): Promise<void
     for (const entry of entries.values()) {
         if (!entry.contributors?.some((c) => c.discordUserId === discordUserId)) continue;
         entry.contributors = withoutContributor(entry.contributors, discordUserId);
+        for (const [itemId, by] of Object.entries(entry.addedBy ?? {})) {
+            if (by === discordUserId) delete entry.addedBy![itemId];
+        }
         touched = true;
     }
     // Not caught: an unfinished deletion has to be tried again.

@@ -44,8 +44,9 @@ function fakeLibrary(dir) {
                     controller.close();
                 },
             }),
-        record(ids, mayEncode) {
+        record(ids, mayEncode, contributors) {
             if (!mayEncode) return { resting: true };
+            library.credited = contributors;
             library.recordings.push(ids);
             return { poll: () => library.state };
         },
@@ -156,12 +157,16 @@ test("only someone with the role hosts, and only the host records", async (t) =>
     host.send({ type: "record" });
     await until(() => ash.mix.recording);
     assert.deepEqual(library.recordings, [["one", "two"]]);
+    assert.deepEqual(
+        library.credited.map((c) => [c.name, c.discordUserId, c.role]),
+        [["host-kit", "id-host-kit", "recorded"], ["ash", "id-ash", "recorded"]],
+    );
     ash.send({ type: "add", itemId: "three" });
     await until(() => ash.notices.length === 2);
 
     library.state = { state: "ready", tape: { id: "r1" } };
     await until(() => ash.tape?.id === "r1");
-    assert.equal(ash.tape.tracks[0].by, "ash");
+    assert.equal(ash.tape.tracks[0].by, "id-ash");
     assert.ok(!ash.raw.includes("filePath"));
 
     library.state = { state: "working", percent: 0, label: "" };

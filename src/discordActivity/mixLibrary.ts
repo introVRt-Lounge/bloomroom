@@ -11,6 +11,7 @@ import { redact } from "../audio/joinFailure";
 import { fileMissing } from "../audio/trackFile";
 import { cartBakeKey } from "../audio/listenCart";
 import { findTapeByKey, shareInDiscord } from "../audio/listenLedger";
+import type { TapeContributor } from "../audio/tapeContributors";
 import { NOT_NOW, startBake } from "../audio/startBake";
 import { indexedLibraryIds, searchTracksPage, songTracks, type SongTrack } from "../audio/trackIndex";
 import { trackFacts } from "../audio/trackFacts";
@@ -47,14 +48,14 @@ export interface MixLibrary {
     plan(trackIds: string[]): Promise<MixPlanView>;
     /** True when the media server no longer has the track's file. */
     missing(itemId: string): Promise<boolean>;
-    /** Put a tape recorded here on the shelf, with who added each track. */
+    /** Put a tape recorded here on the shelf; `addedBy` is the user id behind each track. */
     share(tapeId: string, addedBy: Record<string, string>): Promise<void>;
     /** The WAV of join `index` of these tracks' plan. */
     join(trackIds: string[], index: number): Promise<string | null>;
     /** An MP3 of the track from a little way in; the caller cuts it to length. */
     preview(itemId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array> | null>;
     /** Start recording, or find it already done; returns how to ask after it. */
-    record(trackIds: string[], mayEncode: boolean): { error: string } | { resting: true } | { poll: () => Recording };
+    record(trackIds: string[], mayEncode: boolean, contributors?: TapeContributor[]): { error: string } | { resting: true } | { poll: () => Recording };
 }
 
 /** The room's order is the tape's order; a DJ mix where the analyser allows one. */
@@ -148,14 +149,14 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
             );
             return upstream.ok ? (upstream.body as ReadableStream<Uint8Array> | null) : null;
         },
-        record(trackIds, mayEncode) {
+        record(trackIds, mayEncode, contributors) {
             const options = mixOptions(trackIds);
             const started = startBake(cartBakeKey(trackIds), ProxyManager.PROXY_TIMEOUT, "Activity mix", {
                 crossfadeSeconds: defaultCrossfadeSeconds(),
                 beatmatch: options.beatmatch,
                 continuous: options.continuous,
                 keepOrder: true,
-            }, mayEncode);
+            }, mayEncode, contributors);
             if (started.kind === "refused") {
                 return started.error === NOT_NOW ? { resting: true } : { error: started.error };
             }

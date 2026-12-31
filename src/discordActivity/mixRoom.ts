@@ -18,8 +18,7 @@ export type MixTrack = {
     runtimeMs: number;
 };
 
-export type Person = { userId: string; name: string; canHost: boolean };
-
+export type Person = { userId: string; name: string; canHost: boolean; picture?: string };
 export type Added = MixTrack & { byId: string; byName: string };
 
 export type Mix = {

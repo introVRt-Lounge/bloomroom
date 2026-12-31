@@ -41,3 +41,15 @@ test("a shared tape survives history, moves to a re-recording and leaves with it
     assert.equal(ledger.findTapeById("b").inDiscordAt, null);
     assert.equal(await ledger.shareInDiscord("missing", true), null);
 });
+
+test("who added what stays on the server, and goes when that person asks to be forgotten", async () => {
+    const contributors = [{ name: "Ash", discordUserId: "1", role: "recorded", at: "2026-01-01T00:00:00.000Z" }];
+    await ledger.recordTape({ ...job("c", "2026-01-03T00:00:00.000Z"), albumId: "cart:others", contributors });
+    await ledger.shareInDiscord("c", true, { t1: "1", t2: "2" });
+    const listed = ledger.listTapes(10).find((entry) => entry.id === "c");
+    assert.equal(listed.addedBy, undefined);
+    assert.ok(!JSON.stringify(listed.contributors).includes("discordUserId"));
+    await ledger.forgetTapeContributor("1");
+    assert.deepEqual(ledger.findTapeById("c").addedBy, { t2: "2" });
+    assert.equal(ledger.findTapeById("c").contributors, undefined);
+});

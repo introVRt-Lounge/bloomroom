@@ -21,7 +21,7 @@ ol { padding: 0; list-style: none; margin: 0; }
 .shelf { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
 .shelf p { opacity: 1; }
 .shelf .acts { display: flex; justify-content: center; min-height: 2.4rem; align-items: center; margin-top: .4rem; text-align: center; }
-.shelf .cassette-more { background: none; color: inherit; padding: 0; border-radius: 0; }
+.shelf .cassette-more, .shelf .contributors { background: none; color: inherit; padding: 0; border-radius: 0; }
 .cassette-full { position: absolute; left: 5%; right: 5%; top: 28%; z-index: 1; background: #071c19; color: #e8f3ef; border-radius: .5rem; padding: .5rem; overflow-wrap: anywhere; }
 .shelf .cassette-full p { margin: 0; }
 .shelf > li { position: relative; }

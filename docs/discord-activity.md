@@ -52,8 +52,8 @@ MilkDrop visuals play over a tape, drawn on each listener's own device by
 
 The Activity opens on a shelf of tapes. It holds the tapes recorded in the
 Activity and those shared with **Share in Discord** in the web app's tape
-history, and nothing else from that history. Each shows its name, tracks, date
-and time left; no links or file paths are sent.
+history, and nothing else from that history. Each shows its name, tracks, date,
+time left and the pictures of who made it; no links or file paths are sent.
 
 While nothing is playing, anyone can put a tape on. While one plays, only the
 host can change it, or anyone if there is no host.
