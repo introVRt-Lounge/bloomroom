@@ -109,6 +109,48 @@ function releaseRank(kind: string): number {
     return /^(single|ep)/i.test(kind) ? 0 : 1;
 }
 
+/** The releases one recording can be fetched on, one per release group. */
+function releasesOf(rec: MbRecording & { id: string; title: string }, seconds: number, fallbackArtist: string) {
+    const groups = new Map<string, TrackVersion & { tracks: number }>();
+    for (const release of rec.releases || []) {
+        const group = release["release-group"];
+        if (!release.id || !group?.id) continue;
+        const secondary = group["secondary-types"] || [];
+        // A DJ mix holds a blended excerpt, never the whole track.
+        if (secondary.some((t) => /dj-mix|mixtape/i.test(t))) continue;
+        const credit = release["artist-credit"] || rec["artist-credit"];
+        // Requesting one would pull the whole "Various Artists" catalogue into Lidarr.
+        if ((credit || []).some((c) => c.artist?.id === VARIOUS_ARTISTS_ID)) continue;
+
+        const known = groups.get(group.id);
+        const tracks = release["track-count"] || 0;
+        if (known) {
+            if (tracks < known.tracks) {
+                known.releaseIds.unshift(release.id);
+                known.tracks = tracks;
+            } else {
+                known.releaseIds.push(release.id);
+            }
+            continue;
+        }
+        const year = parseInt((release.date || "").slice(0, 4), 10);
+        groups.set(group.id, {
+            id: `${rec.id}:${group.id}`,
+            title: rec.title,
+            note: rec.disambiguation || null,
+            seconds,
+            releaseTitle: group.title || "Unknown release",
+            releaseArtist: creditName(credit) || fallbackArtist,
+            year: Number.isFinite(year) ? year : null,
+            kind: [group["primary-type"], ...secondary].filter(Boolean).join(", ") || "Release",
+            releaseGroupId: group.id,
+            releaseIds: [release.id],
+            tracks,
+        });
+    }
+    return [...groups.values()].map(({ tracks: _tracks, ...version }) => version);
+}
+
 export function versionsFromRecordings(
     recordings: MbRecording[],
     current: { title: string; artist: string; seconds: number },
@@ -119,59 +161,70 @@ export function versionsFromRecordings(
         const seconds = Math.round((rec.length || 0) / 1000);
         if (!rec.id || !rec.title || seconds < current.seconds + LONGER_BY_SECONDS) continue;
         if (normalise(baseTitle(rec.title)) !== wanted) continue;
-        // Some mix excerpts sit on ordinary compilations and only the recording note says so.
-        if (/dj.?mix|\bmixed\b/i.test(rec.disambiguation || "")) continue;
+        if (mixExcerpt(rec)) continue;
 
-        const groups = new Map<string, TrackVersion & { tracks: number }>();
-        for (const release of rec.releases || []) {
-            const group = release["release-group"];
-            if (!release.id || !group?.id) continue;
-            const secondary = group["secondary-types"] || [];
-            // A DJ mix holds a blended excerpt, never the whole track.
-            if (secondary.some((t) => /dj-mix|mixtape/i.test(t))) continue;
-            const credit = release["artist-credit"] || rec["artist-credit"];
-            // Requesting one would pull the whole "Various Artists" catalogue into Lidarr.
-            if ((credit || []).some((c) => c.artist?.id === VARIOUS_ARTISTS_ID)) continue;
-
-            const known = groups.get(group.id);
-            const tracks = release["track-count"] || 0;
-            if (known) {
-                if (tracks < known.tracks) {
-                    known.releaseIds.unshift(release.id);
-                    known.tracks = tracks;
-                } else {
-                    known.releaseIds.push(release.id);
-                }
-                continue;
-            }
-            const year = parseInt((release.date || "").slice(0, 4), 10);
-            groups.set(group.id, {
-                id: `${rec.id}:${group.id}`,
-                title: rec.title,
-                note: rec.disambiguation || null,
-                seconds,
-                releaseTitle: group.title || "Unknown release",
-                releaseArtist: creditName(credit) || current.artist,
-                year: Number.isFinite(year) ? year : null,
-                kind: [group["primary-type"], ...secondary].filter(Boolean).join(", ") || "Release",
-                releaseGroupId: group.id,
-                releaseIds: [release.id],
-                tracks,
-            });
-        }
-        for (const { tracks: _tracks, ...version } of groups.values()) found.push(version);
+        found.push(...releasesOf({ ...rec, id: rec.id, title: rec.title }, seconds, current.artist));
     }
 
-    // One row per audible version: same name and length on several releases is one choice.
+    return distinct(found).sort((a, b) => b.seconds - a.seconds);
+}
+
+/** One row per audible version: same name and length on several releases is one choice. */
+function distinct<T extends TrackVersion>(found: T[]): T[] {
     found.sort((a, b) => releaseRank(a.kind) - releaseRank(b.kind) || (a.year || 9999) - (b.year || 9999));
-    const rows: TrackVersion[] = [];
+    const rows: T[] = [];
     for (const v of found) {
-        const label = normalise(`${v.title} ${v.note || ""}`);
-        if (!rows.some((r) => normalise(`${r.title} ${r.note || ""}`) === label && Math.abs(r.seconds - v.seconds) <= 3)) {
-            rows.push(v);
-        }
+        const label = (r: T) => normalise(`${r.title} ${r.note || ""} ${(r as { artist?: string }).artist || ""}`);
+        if (!rows.some((r) => label(r) === label(v) && Math.abs(r.seconds - v.seconds) <= 3)) rows.push(v);
     }
-    return rows.sort((a, b) => b.seconds - a.seconds);
+    return rows;
+}
+
+/** DJ-mix excerpts sometimes sit on ordinary compilations and only the recording note says so. */
+const mixExcerpt = (rec: MbRecording) => /dj.?mix|\bmixed\b/i.test(rec.disambiguation || "");
+
+export interface SongVersion extends TrackVersion {
+    artist: string;
+}
+
+function words(query: string): string[] {
+    return query.split(/\s+/).filter((w) => normalise(w)).slice(0, 8);
+}
+
+const wantsLive = (query: string) => /\blive\b/i.test(query);
+
+/**
+ * Every typed word has to be in the song's title or its artist. Official releases
+ * only, and no live recordings unless asked: bootlegs otherwise crowd out the song.
+ */
+export function songQuery(query: string): string {
+    const typed = words(query)
+        .map((w) => `(recording:"${lucene(w)}" OR artist:"${lucene(w)}")`)
+        .join(" AND ");
+    if (!typed) return "";
+    return `${typed} AND status:official${wantsLive(query) ? "" : " AND NOT secondarytype:live"}`;
+}
+
+/** Releases holding a song that was typed but is not in the library. */
+export function songsFromRecordings(recordings: MbRecording[], query: string, limit = 12): SongVersion[] {
+    const typed = words(query).map(normalise);
+    const found: SongVersion[] = [];
+    for (const rec of recordings) {
+        const seconds = Math.round((rec.length || 0) / 1000);
+        if (!rec.id || !rec.title || !seconds || mixExcerpt(rec)) continue;
+        if (!wantsLive(query) && /\blive\b/i.test(rec.disambiguation || "")) continue;
+        const artist = creditName(rec["artist-credit"]);
+        const title = normalise(rec.title);
+        const all = title + normalise(artist);
+        // An artist's name alone is not a song, so the title must answer something.
+        if (!artist || !typed.every((w) => all.includes(w)) || !typed.some((w) => title.includes(w))) continue;
+        const releases = releasesOf({ ...rec, id: rec.id, title: rec.title }, seconds, artist);
+        // One choice per recording: its smallest, earliest release.
+        const best = distinct(releases)[0];
+        if (best) found.push({ ...best, artist });
+    }
+    // Singles first, oldest first: the song as it was released, ahead of later repackagings.
+    return distinct(found).slice(0, limit);
 }
 
 export function lengthMatches(actualSeconds: number, expectedSeconds: number): boolean {

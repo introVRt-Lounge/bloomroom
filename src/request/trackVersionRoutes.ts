@@ -11,6 +11,8 @@ import {
     lengthMatches,
     recordingQuery,
     sameSong,
+    songQuery,
+    songsFromRecordings,
     versionsFromRecordings,
     type TrackVersion,
 } from "./trackVersions";
@@ -99,18 +101,45 @@ export function mountTrackVersionRoutes(
         }
     });
 
+    /** A song the library has no copy of, by whatever was typed (#319). */
+    const songsFor = async (typed: unknown) => {
+        const q = String(typed || "").trim();
+        if (q.length > 200 || !songQuery(q)) return null;
+        return songsFromRecordings(await searchRecordings(songQuery(q)), q);
+    };
+
+    app.get("/api/song-requests", async (req, res) => {
+        if (!(await signedIn(req, res))) return;
+        try {
+            const songs = await songsFor(req.query.q);
+            if (!songs) {
+                res.status(400).json({ error: "Type a song to look for." });
+                return;
+            }
+            res.json({ held: [], versions: songs.map(({ releaseIds, releaseGroupId, ...v }) => ({ ...v, held: false })) });
+        } catch {
+            console.error("song lookup failed");
+            res.status(502).json({ error: "The release catalogue is busy. Try again shortly." });
+        }
+    });
+
     app.post("/api/track-versions", async (req, res) => {
         const identity = await signedIn(req, res);
         if (!identity) return;
-        const wanted = wantedFrom(req.body || {});
+        // Either a longer copy of a held track, or a song found from typed words.
+        const typed = String(req.body?.q || "");
+        const wanted = typed ? null : wantedFrom(req.body || {});
         const versionId = String(req.body?.versionId || "");
-        if (!wanted || !versionId) {
+        if ((!typed && !wanted) || !versionId) {
             res.status(400).json({ error: "Invalid selection." });
             return;
         }
         try {
             // Looked up again so the length and release come from the catalogue, not the browser.
-            const version = (await versionsFor(wanted)).find((v) => v.id === versionId);
+            const listed = wanted
+                ? (await versionsFor(wanted)).map((v) => ({ ...v, artist: wanted.artist }))
+                : ((await songsFor(typed)) ?? []);
+            const version = listed.find((v) => v.id === versionId);
             if (!version) {
                 res.status(404).json({ error: "That version is no longer listed." });
                 return;
@@ -139,7 +168,7 @@ export function mountTrackVersionRoutes(
                     lidarrId: result.album.id,
                     track: {
                         title: version.title,
-                        artist: wanted.artist,
+                        artist: version.artist,
                         seconds: version.seconds,
                         searchCommandId: result.status === "searching" ? result.commandId : null,
                     },

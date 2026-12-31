@@ -114,3 +114,36 @@ describe("track fetch status", () => {
         assert.equal(await state(ready, [{ seconds: 696 }]), "arrived");
     });
 });
+
+describe("finding a song the library lacks (#319)", () => {
+    const { songQuery, songsFromRecordings } = require("../dist/request/trackVersions");
+
+    it("asks for every typed word in the title or the artist", () => {
+        assert.equal(
+            songQuery('silence - delerium'),
+            '(recording:"silence" OR artist:"silence") AND (recording:"delerium" OR artist:"delerium")' +
+                " AND status:official AND NOT secondarytype:live",
+        );
+        assert.doesNotMatch(songQuery("silence live"), /secondarytype/);
+        assert.equal(songQuery(" - "), "");
+    });
+
+    it("offers releases of that song and leaves DJ mixes out", () => {
+        const found = songsFromRecordings(
+            [
+                recording("r1", 400, [release("a", "Mixed Up", { type: "Album", secondary: ["DJ-mix"] })]),
+                recording("r2", 390, [
+                    release("b", "Big Album", { type: "Album" }),
+                    release("c", "The Single", { type: "Single" }),
+                ]),
+                recording("r3", 200, [release("d", "Other")], "Another Tune", ""),
+            ],
+            "silence delerium",
+        );
+        assert.deepEqual(found.map((v) => [v.releaseTitle, v.artist]), [["The Single", "Delerium"]]);
+    });
+
+    it("does not treat an artist's name as a song", () => {
+        assert.deepEqual(songsFromRecordings([recording("r", 390, [release("a", "g")])], "delerium"), []);
+    });
+});

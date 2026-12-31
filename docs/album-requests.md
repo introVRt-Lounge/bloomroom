@@ -22,6 +22,13 @@ On **Build a mix**, each track has a **Longer** control. It lists the copies alr
 - The backend works per release, so picking a track fetches its release, pinned to an edition that carries that recording. A release whose files are already held is refused, so no existing file is replaced.
 - The request joins the same store, poller and ready toast as album requests. The status list reports searching, downloading, nothing available, and whether the arrived copy matches the expected length.
 
+## A song the library does not have
+
+On **Build a mix**, a text search with no filters that matches nothing offers **Go and get**. It lists releases holding the typed song (`GET /api/song-requests?q=`), and picking one goes through the same fetch, status list and ready toast as **Longer**.
+
+- Every typed word must be in the title or the artist. Official releases only; live recordings only when the search says "live".
+- DJ-mix and Various Artists releases are left out, as above.
+
 ## Public surface
 
 The browser never talks to the acquisition backend or MusicBrainz. Version lookup and fetch go through `/api/track-versions*`. Lookup, queue ETA, ready state, covers, and toast ack go through `/api/album-requests*`. Responses carry album title, artist, year, a same-origin cover path, and a human ETA. They do not carry acquisition hostnames, API keys, indexer names, download-client names, or filesystem paths.

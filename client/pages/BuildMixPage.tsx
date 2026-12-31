@@ -906,9 +906,22 @@ function BuildMixPage() {
           )}
 
           {!busy && rows.length === 0 && index && !index.building && (
-            <p className="py-10 text-center text-gray-400">
-              {q || genre || bpm || keyParam ? 'Nothing matches that.' : 'Start typing to find tracks.'}
-            </p>
+            <div className="py-10 text-center text-gray-400">
+              <p>{q || genre || bpm || keyParam ? 'Nothing matches that.' : 'Start typing to find tracks.'}</p>
+              {/* Only for words alone: with a filter on, the library may well have it. */}
+              {albumRequestsEnabled && q.trim().length > 2 && !genre && !bpm && !keyParam && (
+                <Button
+                  variant="light"
+                  size={quest ? 'lg' : 'sm'}
+                  className="mt-2 text-gray-400"
+                  onPress={() =>
+                    setVersionsOf({ search: q.trim(), itemId: '', name: q.trim(), artist: '', runtimeTicks: 0 })
+                  }
+                >
+                  Go and get “{q.trim()}”
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </div>
