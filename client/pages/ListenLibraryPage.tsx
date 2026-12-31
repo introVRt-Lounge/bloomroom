@@ -1,28 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useParams, useLocation, useSearchParams } from 'react-router-dom';
 import { Input, Card, CardBody, Button } from '@heroui/react';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { formatRuntime } from '../formatRuntime';
+import LibraryBrowser, { SearchNames, type AlbumCard, type ArtistCard } from '../components/LibraryBrowser';
 import { fetchUiConfig } from '../uiConfig';
 import ListenTabs from '../components/ListenTabs';
 import AlbumRequestPanel from '../components/AlbumRequestPanel';
 import AlbumReadyToastWatcher from '../components/AlbumReadyToastWatcher';
 import YoutubeListenPanel from '../components/YoutubeListenPanel';
 import MixCartPanel from '../components/MixCartPanel';
-import TrackCover from '../components/setReview/TrackCover';
 import { useMixCart } from '../MixCartContext';
 import { fetchJsonWithRetry } from '../../src/httpRetry';
-
-interface AlbumItem {
-  itemId: string;
-  name: string | null;
-  type: string;
-  artist: string | null;
-  year: number | null;
-  runtimeTicks: number | null;
-  thumbnailUrl: string | null;
-  copyCount?: number;
-}
 
 interface TrackItem {
   itemId: string;
@@ -32,16 +21,16 @@ interface TrackItem {
   runtimeTicks: number | null;
 }
 
+type SearchResult = { artists: ArtistCard[]; albums: AlbumCard[]; tracks: TrackItem[] };
+const NOTHING_FOUND: SearchResult = { artists: [], albums: [], tracks: [] };
+
 function ListenLibraryPage() {
   const { libraryId } = useParams();
-  const navigate = useNavigate();
   const location = useLocation();
   const navState = (location.state || {}) as { libraryName?: string };
   const cart = useMixCart();
 
-  const [albums, setAlbums] = useState<AlbumItem[]>([]);
-  const [tracks, setTracks] = useState<TrackItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [found, setFound] = useState<SearchResult>(NOTHING_FOUND);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,43 +78,38 @@ function ListenLibraryPage() {
   }, []);
 
   useEffect(() => {
-    if (!libraryId) return;
-    let cancelled = false;
     const q = searchQuery.trim();
-    const delay = q ? 250 : 0;
-
-    const loadAlbums = async () => {
-      if (q) setSearching(true);
-      else setLoading(true);
-      setError(null);
+    setError(null);
+    if (!libraryId || !q) {
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const load = async () => {
       try {
-        const params = new URLSearchParams();
-        if (q) params.set('q', q);
-        const [data, trackData] = await Promise.all([
-          fetchJsonWithRetry<AlbumItem[]>(`/music/${libraryId}/albums?${params}`),
-          q
-            ? fetchJsonWithRetry<{ tracks: TrackItem[] }>(
-                `/music/${libraryId}/tracks?${params}`,
-              ).catch(() => ({ tracks: [] as TrackItem[] }))
-            : Promise.resolve({ tracks: [] as TrackItem[] }),
+        const params = new URLSearchParams({ q });
+        const [names, trackData] = await Promise.all([
+          fetchJsonWithRetry<Omit<SearchResult, 'tracks'>>(`/music/${libraryId}/browse/search?${params}`),
+          fetchJsonWithRetry<{ tracks: TrackItem[] }>(`/music/${libraryId}/tracks?${params}`).catch(() => ({
+            tracks: [] as TrackItem[],
+          })),
         ]);
         if (cancelled) return;
-        setAlbums(data);
-        setTracks(Array.isArray(trackData.tracks) ? trackData.tracks : []);
+        setFound({
+          artists: names.artists ?? [],
+          albums: names.albums ?? [],
+          tracks: Array.isArray(trackData.tracks) ? trackData.tracks : [],
+        });
       } catch (err) {
-        console.error('Error fetching albums:', err);
-        if (!cancelled) {
-          setError('Failed to load albums. Please try again later.');
-        }
+        console.error('Search failed:', err);
+        if (!cancelled) setError('Failed to search. Please try again later.');
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setSearching(false);
-        }
+        if (!cancelled) setSearching(false);
       }
     };
 
-    const timer = window.setTimeout(loadAlbums, delay);
+    const timer = window.setTimeout(load, 250);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -136,7 +120,7 @@ function ListenLibraryPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
         e.preventDefault();
-        const el = document.querySelector<HTMLInputElement>('input[aria-label="Search albums"]');
+        const el = document.querySelector<HTMLInputElement>('input[aria-label="Search the library"]');
         el?.focus();
       }
     };
@@ -147,130 +131,55 @@ function ListenLibraryPage() {
   const clearSearch = () => setSearchQuery('');
   const title = navState.libraryName || 'Albums';
   const searchingActive = Boolean(searchQuery.trim());
-
-  if (loading) {
-    return (
-      <div className="w-full p-4 sm:p-8">
-        <h1 className="sr-only">{title}</h1>
-        <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
-          {Array.from({ length: 20 }, (_, i) => (
-            <Card key={i} className="bg-gray-800 animate-pulse">
-              <CardBody className="p-0">
-                <div className="aspect-square bg-gray-700" />
-              </CardBody>
-            </Card>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error && albums.length === 0) {
-    return (
-      <div className="w-full p-4 sm:p-8">
-        <h1 className="sr-only">{title}</h1>
-        <div className="text-red-400 text-center" role="alert">
-          <p>{error}</p>
-          <Button className="mt-4" color="primary" onPress={() => window.location.reload()}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const { artists, albums, tracks } = found;
+  const nothing = !artists.length && !albums.length && !tracks.length;
 
   return (
     <>
     <ListenTabs libraryId={libraryId} />
     <div className="w-full p-4 sm:p-8">
-      <div className="mb-6 sm:mb-8">
+      <div className="mb-6">
         <h1 className="sr-only">{title}</h1>
-        <div>
-          <div className="w-full max-w-md">
-            <Input
-              type="search"
-              aria-label="Search albums"
-              placeholder="Search albums or artists..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') clearSearch();
-              }}
-              startContent={<MagnifyingGlassIcon className="w-4 h-4" />}
-              endContent={
-                searchQuery ? (
-                  <Button
-                    isIconOnly
-                    variant="light"
-                    size="sm"
-                    aria-label="Clear search"
-                    onPress={clearSearch}
-                    className="text-gray-400 hover:text-white"
-                  >
-                    <XMarkIcon className="w-4 h-4" />
-                  </Button>
-                ) : null
-              }
-            />
-            <p className="text-sm text-gray-400 mt-2">
-              {searchingActive
-                ? searching
-                  ? 'Searching…'
-                  : `${albums.length} ${albums.length === 1 ? 'result' : 'results'} — press Esc or clear to reset`
-                : `Latest ${albums.length} additions · press / to search the rest`}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 sm:gap-4">
-        {albums.map((album) => (
-          <Card
-            key={album.itemId}
-            isPressable
-            className="bg-gray-800 hover:bg-gray-700 transition-colors group"
-            onPress={() => navigate(`/album/${album.itemId}`)}
-          >
-            <CardBody className="p-0">
-              <div className="aspect-square bg-gray-700 rounded-t-lg overflow-hidden relative">
-                <TrackCover
-                  itemId={album.itemId}
-                  name={album.name}
-                  maxSize={400}
-                  className="h-full w-full text-5xl group-hover:scale-105 transition-transform duration-200"
-                />
-              </div>
-              <div className="p-3">
-                <h3 className="font-medium text-sm line-clamp-2" title={album.name || 'Unnamed'}>
-                  {album.name || 'Unnamed'}
-                </h3>
-                <p className="text-xs text-gray-400 mt-1 line-clamp-1">
-                  {[
-                    album.artist,
-                    album.year,
-                    formatRuntime(album.runtimeTicks),
-                    album.copyCount && album.copyCount > 1 ? `${album.copyCount} copies` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              </div>
-            </CardBody>
-          </Card>
-        ))}
-      </div>
-
-      {albums.length === 0 && (
-        <div className="text-center py-12">
-          <p className="text-gray-400 mb-4">
-            {searchingActive ? `No albums found for "${searchQuery}"` : 'This library is empty.'}
-          </p>
+        <div className="w-full max-w-md">
+          <Input
+            type="search"
+            aria-label="Search the library"
+            placeholder="Search artists, albums, tracks..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') clearSearch();
+            }}
+            startContent={<MagnifyingGlassIcon className="w-4 h-4" />}
+            endContent={
+              searchQuery ? (
+                <Button isIconOnly size="sm" variant="light" aria-label="Clear search" onPress={clearSearch}>
+                  <XMarkIcon className="w-4 h-4" />
+                </Button>
+              ) : null
+            }
+          />
           {searchingActive && (
-            <Button onPress={clearSearch} variant="ghost">
-              Clear search
-            </Button>
+            <p className="text-sm text-gray-400 mt-2" role="status">
+              {searching ? 'Searching…' : 'Press Esc or clear to go back to browsing'}
+            </p>
           )}
         </div>
+      </div>
+
+      {error && (
+        <p className="text-red-400" role="alert">
+          {error}
+        </p>
+      )}
+
+      {libraryId && !searchingActive && <LibraryBrowser libraryId={libraryId} />}
+
+      {libraryId && searchingActive && !searching && (
+        <>
+          <SearchNames artists={artists} albums={albums} />
+          {nothing && <p className="text-gray-400 py-12 text-center">Nothing found for “{searchQuery}”</p>}
+        </>
       )}
 
       {searchingActive && !searching && tracks.length > 0 && (
@@ -322,7 +231,7 @@ function ListenLibraryPage() {
 
       {albumRequestsEnabled && searchingActive && !searching && (
         <div className="mt-10 pt-8 border-t border-gray-800 max-w-xl mx-auto">
-          <AlbumRequestPanel seedQuery={searchQuery} emphasize={albums.length === 0} />
+          <AlbumRequestPanel seedQuery={searchQuery} emphasize={albums.length === 0 && artists.length === 0} />
         </div>
       )}
 

@@ -122,6 +122,8 @@ export async function installStubs(page: Page, options: StubOptions = {}): Promi
 
         if (path.startsWith("/libraries/")) return json(route, []);
 
+        if (path === `/music/${LIBRARY_ID}/browse`) return json(route, { genres: [] });
+
         // Albums, shelves, carts, ledgers: valid but empty.
         if (path.startsWith("/music/") || path.startsWith("/albums") || path.startsWith("/listen/cart")) {
             return json(route, path.includes("albums") ? [] : {});

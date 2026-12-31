@@ -104,7 +104,15 @@ import { spawn } from "child_process";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 
-import { parseAlbumListQuery } from "../jellyfin/albumListQuery";
+import {
+    browseAlbum,
+    browseArtist,
+    browseCompilations,
+    browseGenre,
+    browseGenres,
+    browseSearch,
+    genreLabel,
+} from "../audio/libraryBrowse";
 import { composeBakeKey, findReusableBake } from "../audio/bakeReuse";
 import { parseJoinShifts, type JoinShift } from "../audio/joinShifts";
 import {
@@ -337,20 +345,40 @@ app.get("/seasons/:seasonId/episodes", requireJellyfin, async (req, res) => {
     }
 });
 
-app.get("/music/:libraryId/albums", requireJellyfin, async (req, res) => {
-    try {
+/**
+ * Browse by genre, artist and album, all from the local index (#439). An
+ * unbuilt index is started and reported rather than shown as an empty library.
+ */
+function browseRoute(path: string, view: (libraryId: string, param: (name: string) => string) => object | null) {
+    app.get(`/music/:libraryId/browse${path}`, requireJellyfin, (req, res) => {
         const { libraryId } = req.params;
-        const parsed = parseAlbumListQuery(req.query);
-        const albums = await client.getMusicAlbums(libraryId, {
-            searchTerm: parsed.mode === "search" ? parsed.q : undefined,
-            limit: parsed.limit,
+        const state = indexState(libraryId);
+        if (state.status !== "ready" && state.trackCount === 0) {
+            startTrackIndexRebuild(libraryId, indexPager);
+            res.status(202).json({ building: true, scanned: indexProgress(libraryId)?.scanned ?? 0 });
+            return;
+        }
+        const found = view(libraryId, (name) => {
+            const value = req.query[name];
+            return typeof value === "string" ? value : "";
         });
-        res.json(albums);
-    } catch (error) {
-        logJellyfinError("Error fetching music albums:", error);
-        res.status(500).json({ error: "Failed to fetch albums" });
-    }
+        if (!found) {
+            res.status(404).json({ error: "Not in this library" });
+            return;
+        }
+        res.json(found);
+    });
+}
+
+browseRoute("", (id) => ({ genres: browseGenres(id) }));
+browseRoute("/genre", (id, q) => browseGenre(id, q("genre"), q("sub"), q("letter")));
+browseRoute("/compilations", (id, q) => browseCompilations(id, q("genre"), q("sub"), q("letter")));
+browseRoute("/artist", (id, q) => browseArtist(id, q("artist")));
+browseRoute("/album", (id, q) => {
+    const album = browseAlbum(id, q("artist"), q("album"));
+    return album && { ...album, genreName: q("genre") ? genreLabel(q("genre")) : null };
 });
+browseRoute("/search", (id, q) => browseSearch(id, q("q")));
 
 /**
  * Mix building runs off the local index, not Jellyfin.
@@ -493,12 +521,12 @@ app.get("/tracks/:trackId/file", requireJellyfin, async (req, res) => {
 // Track search feeds the mix cart: pick single tracks, not whole albums.
 app.get("/music/:libraryId/tracks", requireJellyfin, async (req, res) => {
     try {
-        const parsed = parseAlbumListQuery(req.query);
-        if (parsed.mode !== "search") {
+        const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+        if (!q) {
             res.json({ tracks: [] });
             return;
         }
-        const tracks = await client.searchMusicTracks(req.params.libraryId, parsed.q, parsed.limit);
+        const tracks = await client.searchMusicTracks(req.params.libraryId, q, 50);
         res.json({ tracks });
     } catch (error) {
         logJellyfinError("Error searching music tracks:", error);
@@ -1202,8 +1230,9 @@ app.post("/streams/:id/extend", (req, res) => {
 app.post("/listen/cart/stream", requireJellyfin, async (req, res) => {
     const ttlMs = readBakeTtl(req, res);
     if (ttlMs == null) return;
-    // A set never carries two versions of one song.
-    const trackIds = oneVersionEach(normalizeCartTrackIds(req.body?.trackIds));
+    // A set never carries two versions of one song; an album carries whatever is on it.
+    const asked = normalizeCartTrackIds(req.body?.trackIds);
+    const trackIds = req.body?.asAlbum === true ? asked : oneVersionEach(asked);
     if (!trackIds.length) {
         res.status(400).json({ error: "Add tracks to your mix first" });
         return;

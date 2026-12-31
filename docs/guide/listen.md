@@ -2,9 +2,17 @@
 
 A video player takes one address, so Bloomroom joins music into one video file and gives you a link to it. **Listen** has three tabs: **Albums**, **Mix** and **Tapes**.
 
-## An album or a track
+## Finding music
 
-![The newest albums](/screens/listen-albums.png)
+**Albums** starts with genres. Pick one, then an artist, then an album. An artist can be listed under more than one genre, and a narrower genre such as House can be picked inside Electronic. Various-artist albums are under **Compilations**.
+
+An album shows as one even when its files are in different folders. If the track numbers show that some of it is missing, the page says so.
+
+To go straight to something, type an artist, album or track name in the search box.
+
+![The genres in a library](/screens/listen-albums.png)
+
+## An album or a track
 
 Open an album and press **Make link** for the whole record, or beside one track. **Instant Mix radio** builds a longer set that starts from this album.
 

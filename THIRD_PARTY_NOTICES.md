@@ -8,6 +8,13 @@ and `/app/THIRD_PARTY_PACKAGES.txt`: the exact version of every distribution and
 Python package in that build. The `org.opencontainers.image.licenses` label names
 the principal licences, not every one.
 
+## Data in the source tree
+
+`src/audio/genreTree.json` is `genres-tree.yaml` from the
+[beets](https://github.com/beetbox/beets) `lastgenre` plugin, converted to JSON.
+Copyright Adrian Sampson and contributors, MIT licence. It places a file's genre
+under a top-level one for Listen browsing.
+
 ## App image (`bloomroom`, also published as `vrchat-jellyfin`)
 
 | Component | Licence | Source |
