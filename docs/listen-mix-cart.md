@@ -275,3 +275,13 @@ Favourites and corrections are kept in `songs.db` beside the listen index
 | `POST /music/song/:itemId/split` | this track is not a version of the others |
 | `POST /music/song/:itemId/join` `{joinItemId}` | it is the same song as that one |
 | `DELETE /music/song/:itemId/correction` | undo either |
+
+## Review and record
+
+`POST /listen/cart/plan` with `{ "trackIds": [], "crossfade": true, "beatmatch": true, "continuous": true, "reorder": true }`
+returns the set those options would bake: each track's place and cue points on
+the set's clock, its song sections, every join (keys, tempo, overlap, bass
+swap, warnings) and what would be left off, with the reason. It runs the bake's
+own planner (`src/audio/djArrange.ts`) over stored beat grids, section maps and
+loudness, and reads no audio. The review screen records the order it showed, so
+it posts that order with `"reorder": false`.

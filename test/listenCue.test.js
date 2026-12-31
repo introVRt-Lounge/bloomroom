@@ -159,11 +159,11 @@ describe("review as proof", () => {
     });
 
     it("leads the review with cue times and an end clock time", () => {
-        assert.match(panel, /cueSheet\(cart\.tracks\)/);
-        assert.match(panel, /formatOffsetMs\(rows\[index\]\.startMs\)/);
+        assert.match(panel, /cueSheet\(shown\)/);
+        assert.match(panel, /formatOffsetMs\(line \? line\.startMs : rows\[index\]\.startMs\)/);
         assert.match(panel, /If you start now, it ends at/);
         assert.match(panel, /Cover art, in order/);
-        assert.match(panel, /imageType=Primary/);
+        assert.match(read("client/components/setReview/TrackCover.tsx"), /imageType=Primary/);
     });
 
     it("replaces the floating dock with a summary bar that holds no rows", () => {
@@ -194,7 +194,7 @@ describe("review as proof", () => {
 
     it("blocks a press that is past the runtime ceiling", () => {
         assert.match(context, /isOverRuntime/);
-        assert.match(panel, /isDisabled=\{cart\.isOverRuntime\}/);
+        assert.match(panel, /isDisabled=\{overRuntime /);
         assert.match(panel, /past the \$\{?.*CART_MAX_RUNTIME_MS|formatSpanMs\(CART_MAX_RUNTIME_MS\)/);
     });
 });

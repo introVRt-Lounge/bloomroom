@@ -302,8 +302,8 @@ describe("mix cart UI", () => {
 
     it("bakes the cart order as one capability URL", () => {
         assert.match(panel, /streamPath="\/listen\/cart\/stream"/);
-        assert.match(panel, /bakeBody=\{\{ trackIds: ids \}\}/);
-        assert.match(panel, /const ids = cart\.tracks\.map\(\(track\) => track\.itemId\)/);
+        assert.match(panel, /bakeBody=\{\{ trackIds: bakeIds \}\}/);
+        assert.match(panel, /const bakeIds = shown\.map\(\(track\) => track\.itemId\)/);
         assert.match(read("client/components/AlbumMintModal.tsx"), /\.\.\.bakeBody/);
     });
 

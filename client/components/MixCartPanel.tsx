@@ -3,18 +3,20 @@
  *
  * A bake is a print job, not a playlist - the order is free to rearrange until
  * one moment, then frozen, public, and expiring. So the editor leads with a
- * proof: cue times, the art as it will appear in-world, and whether this exact
- * order has already been recorded.
+ * proof from the bake's own planner: the set to scale, what happens at every
+ * join, what gets left off, the art, and whether it has already been recorded.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
+  Checkbox,
   Modal,
   ModalBody,
   ModalContent,
   ModalFooter,
   ModalHeader,
+  Progress,
 } from '@heroui/react';
 import {
   ArrowDownIcon,
@@ -33,10 +35,14 @@ import {
   hasUnknownRuntime,
   CART_MAX_RUNTIME_MS,
 } from '../../src/audio/listenCue';
-import { useMixCart, type MixCartTrack } from '../MixCartContext';
+import { moveCartTrack, useMixCart, type MixCartTrack } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
 import { unlockChime } from '../mixBuddyChime';
+import JoinCard from './setReview/JoinCard';
+import SetTimeline from './setReview/SetTimeline';
+import TrackCover from './setReview/TrackCover';
+import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
 
 type ReuseState = {
   reused: boolean;
@@ -55,9 +61,22 @@ function dayAndTime(iso: string): string {
   return `${date.toLocaleDateString([], { weekday: 'long' })} ${clockTime(date)}`;
 }
 
-function coverUrl(track: MixCartTrack): string {
-  const id = track.albumId || track.itemId;
-  return `/img/${id}?imageType=Primary&maxWidth=160&maxHeight=160`;
+const STYLES: Array<{ id: MixStyle; label: string; blurb: string }> = [
+  { id: 'continuous', label: 'DJ mix', blurb: 'Cuts intros and outros and switches on a phrase, beats matched.' },
+  { id: 'beatmatch', label: 'Matched fades', blurb: 'Whole tracks, tempos matched, faded into each other.' },
+  { id: 'crossfade', label: 'Crossfade', blurb: 'Whole tracks, faded into each other.' },
+  { id: 'cut', label: 'Straight cuts', blurb: 'Whole tracks, one after another.' },
+];
+
+const STYLE_KEY = 'listen.mixStyle.v1';
+
+function storedStyle(): MixStyle {
+  try {
+    const found = window.localStorage.getItem(STYLE_KEY);
+    return STYLES.find((s) => s.id === found)?.id ?? 'continuous';
+  } catch {
+    return 'continuous';
+  }
 }
 
 function MixCartPanel() {
@@ -70,18 +89,45 @@ function MixCartPanel() {
   const [heldIndex, setHeldIndex] = useState<number | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [reuse, setReuse] = useState<ReuseState | null>(null);
+  const [style, setStyle] = useState<MixStyle>(storedStyle);
+  const [reorder, setReorder] = useState(true);
+  const [listening, setListening] = useState('');
+  const [keyShift, setKeyShift] = useState(false);
+  const rowRefs = useRef(new Map<string, HTMLLIElement>());
 
   const ids = cart.tracks.map((track) => track.itemId);
   const idKey = ids.join(',');
+  const { preview, loading, error, refresh } = useSetPreview(ids, style, reorder, keyShift, editorOpen);
+
+  /** The plan only speaks for the cart it was made from. */
+  const plan = !loading && preview ? preview : null;
+  const planned = new Map((plan?.tracks ?? []).map((track) => [track.itemId, track]));
+  const inCart = new Map(cart.tracks.map((track) => [track.itemId, track]));
+  const shown: MixCartTrack[] = plan
+    ? plan.tracks.flatMap((track) => inCart.get(track.itemId) ?? [])
+    : cart.tracks;
+  const leftOff = plan
+    ? cart.tracks
+        .filter((track) => !planned.has(track.itemId))
+        .map((track) => ({
+          track,
+          reason:
+            plan.dropped.find((d) => d.itemId === track.itemId)?.reason ?? 'it is no longer in the library',
+        }))
+    : [];
+
+  // Once the order has been shown it is recorded as shown, not re-chosen.
+  const options = { ...mixOptions(style, reorder, keyShift), ...(plan ? { reorder: false } : {}) };
+  const bakeIds = shown.map((track) => track.itemId);
+  const bakeKey = bakeIds.join(',');
+  const optionQuery = `crossfade=${options.crossfade}&beatmatch=${options.beatmatch}&continuous=${options.continuous}&reorder=${options.reorder}&keyShift=${options.keyShift}`;
 
   // Answer "already recorded?" before the record button, not after it.
   useEffect(() => {
-    if (!editorOpen || !idKey) {
-      setReuse(null);
-      return;
-    }
+    setReuse(null);
+    if (!editorOpen || !bakeKey) return;
     let cancelled = false;
-    fetch(`/listen/cart/reuse?ids=${encodeURIComponent(idKey)}`)
+    fetch(`/listen/cart/reuse?ids=${encodeURIComponent(bakeKey)}&${optionQuery}`)
       .then((response) => (response.ok ? response.json() : { reused: false }))
       .then((data: ReuseState) => {
         if (!cancelled) setReuse(data);
@@ -92,46 +138,97 @@ function MixCartPanel() {
     return () => {
       cancelled = true;
     };
-  }, [editorOpen, idKey]);
+  }, [editorOpen, bakeKey, optionQuery]);
+
+  // The library knows the artist better than a row saved weeks ago.
+  useEffect(() => {
+    if (preview) cart.refreshArtists(preview.tracks);
+  }, [preview, cart.refreshArtists]);
 
   if (cart.count === 0) return null;
 
-  const rows = cueSheet(cart.tracks);
-  const totalLabel = formatSpanMs(cart.totalMs);
-  const endLabel = clockTime(endsAt(cart.totalMs));
-  const approximate = hasUnknownRuntime(cart.tracks);
-  const summary = `${cart.count} ${cart.count === 1 ? 'track' : 'tracks'} · ${totalLabel}`;
+  const rows = cueSheet(shown);
+  const totalMs = plan ? plan.totalMs : cart.totalMs;
+  const totalLabel = formatSpanMs(totalMs);
+  const endLabel = clockTime(endsAt(totalMs));
+  const approximate = !plan && hasUnknownRuntime(cart.tracks);
+  const overRuntime = totalMs > CART_MAX_RUNTIME_MS;
+  const count = plan ? shown.length : cart.count;
+  const summary = `${count} ${count === 1 ? 'track' : 'tracks'} · ${totalLabel}`;
 
-  const copyCartLink = async () => {
-    const link = `${window.location.origin}/listen?cart=${encodeURIComponent(idKey)}`;
+  const copyText = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(text);
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 3000);
     } catch {
-      window.prompt('Copy this draft link', link);
+      window.prompt('Copy this link', text);
     }
+  };
+  const copyCartLink = () => copyText(`${window.location.origin}/listen?cart=${encodeURIComponent(idKey)}`);
+  const useExistingLink = () => {
+    if (reuse?.proxyId) void copyText(`${window.location.origin}/v/${reuse.proxyId}`);
+  };
+
+  const chooseStyle = (next: MixStyle) => {
+    setStyle(next);
+    try {
+      window.localStorage.setItem(STYLE_KEY, next);
+    } catch {
+      // Blocked storage only forgets the choice.
+    }
+  };
+
+  /** Moving a track by hand means this order, so the mix stops choosing one. */
+  const moveShown = (from: number, to: number) => {
+    const next = moveCartTrack(shown, from, to);
+    if (next === shown) return;
+    cart.replace([...next, ...leftOff.map((row) => row.track)], 'Moved a track');
+    setReorder(false);
   };
 
   const dropOn = (index: number) => {
     const from = dragIndex ?? heldIndex;
     if (from == null) return;
-    cart.move(from, index);
+    moveShown(from, index);
     setDragIndex(null);
     setHeldIndex(null);
   };
 
-  const useExistingLink = async () => {
-    if (!reuse?.proxyId) return;
-    const url = `${window.location.origin}/v/${reuse.proxyId}`;
+  const listen = async () => {
+    setListening('Listening…');
     try {
-      await navigator.clipboard.writeText(url);
-      setLinkCopied(true);
-      setTimeout(() => setLinkCopied(false), 3000);
-    } catch {
-      window.prompt('Copy this play link', url);
+      const response = await fetch('/listen/cart/mixbuddy/listen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackIds: ids }),
+      });
+      const reader = response.body?.getReader();
+      const total = plan?.unanalysed.length ?? 0;
+      const done = new Set<string>();
+      const settled = ['known', 'heard', 'failed'];
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (reader) {
+        const { value, done: ended } = await reader.read();
+        if (ended) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines.filter(Boolean)) {
+          const event = JSON.parse(line) as { itemId: string; stage: string };
+          if (settled.includes(event.stage) && plan?.unanalysed.includes(event.itemId)) done.add(event.itemId);
+          setListening(`Listening: ${done.size} of ${total} tracks done`);
+        }
+      }
+    } finally {
+      setListening('');
+      refresh();
     }
   };
+
+  const pick = (itemId: string) =>
+    rowRefs.current.get(itemId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   return (
     <>
@@ -146,7 +243,7 @@ function MixCartPanel() {
           <div className="min-w-0 flex-1">
             <p className="lounge-eyebrow">Mix cart</p>
             <p className="truncate text-sm text-gray-300" data-testid="mix-cart-summary">
-              {summary}
+              {`${cart.count} ${cart.count === 1 ? 'track' : 'tracks'} · ${formatSpanMs(cart.totalMs)}`}
             </p>
           </div>
           {cart.canUndo && (
@@ -171,10 +268,10 @@ function MixCartPanel() {
         </div>
       </aside>
 
-      <Modal isOpen={editorOpen} onClose={() => setEditorOpen(false)} size="3xl" scrollBehavior="inside">
+      <Modal isOpen={editorOpen} onClose={() => setEditorOpen(false)} size="5xl" scrollBehavior="inside">
         <ModalContent>
           <ModalHeader className="flex-col items-start gap-1">
-            <span>Review &amp; record</span>
+            <span className="lounge-title">Review &amp; record</span>
             <span className="text-sm font-normal text-gray-400" data-testid="mix-cart-cue-summary">
               {summary}
               {' · '}
@@ -184,6 +281,35 @@ function MixCartPanel() {
             </span>
           </ModalHeader>
           <ModalBody>
+            <div>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Mix style">
+                {STYLES.map((option) => (
+                  <Button
+                    key={option.id}
+                    role="radio"
+                    aria-checked={style === option.id}
+                    color={style === option.id ? 'primary' : 'default'}
+                    variant={style === option.id ? 'solid' : 'flat'}
+                    onPress={() => chooseStyle(option.id)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+              <p className="mt-1 text-sm text-gray-400">{STYLES.find((s) => s.id === style)?.blurb}</p>
+              {style === 'continuous' && cart.count > 2 && (
+                <Checkbox className="mt-1" size="sm" isSelected={reorder} onValueChange={setReorder}>
+                  Let the mix choose the running order from key and tempo
+                </Checkbox>
+              )}
+              {(style === 'continuous' || style === 'beatmatch') && cart.count > 1 && (
+                <Checkbox className="mt-1 block" size="sm" isSelected={keyShift} onValueChange={setKeyShift}>
+                  Key shift: move a track one semitone when that fixes a key clash (keys are detected, so
+                  check by ear)
+                </Checkbox>
+              )}
+            </div>
+
             {reuse?.reused && reuse.expiresAt && (
               <div className="rounded border border-green-800 bg-green-950/40 p-3" role="status">
                 <p className="text-sm text-green-200">
@@ -196,136 +322,211 @@ function MixCartPanel() {
               </div>
             )}
 
-            {cart.isOverRuntime && (
+            {overRuntime && (
               <p className="text-sm text-amber-300" role="alert">
                 This set runs {totalLabel}, past the {formatSpanMs(CART_MAX_RUNTIME_MS)} ceiling for
                 one bake. Trim it before recording.
               </p>
+            )}
+            {loading && <Progress size="sm" isIndeterminate label="Working out the mix" />}
+            {error && (
+              <p className="text-sm text-amber-300" role="alert">
+                {error}
+              </p>
+            )}
+
+            {plan && plan.unanalysed.length > 0 && (
+              <div className="rounded border border-amber-800 bg-amber-950/30 p-3" role="status">
+                <p className="text-sm text-amber-200">
+                  {plan.unanalysed.length} {plan.unanalysed.length === 1 ? 'track has' : 'tracks have'} not
+                  been listened to yet, so this plan can change. Recording listens to them first.
+                </p>
+                <Button className="mt-2" size="sm" variant="flat" isLoading={Boolean(listening)} onPress={listen}>
+                  {listening || 'Listen now and update the plan'}
+                </Button>
+              </div>
+            )}
+
+            {leftOff.length > 0 && (
+              <div className="rounded border border-red-900 bg-red-950/30 p-3" data-testid="left-off">
+                <p className="text-sm font-semibold text-red-200">
+                  {leftOff.length} {leftOff.length === 1 ? 'track will' : 'tracks will'} not be on this tape
+                </p>
+                <ul className="mt-1 space-y-2">
+                  {leftOff.map(({ track, reason }) => (
+                    <li key={track.itemId} className="flex items-center gap-2">
+                      <TrackCover
+                        itemId={track.itemId}
+                        albumId={track.albumId}
+                        name={track.name}
+                        className="h-10 w-10"
+                      />
+                      <span className="min-w-0 flex-1 text-sm text-gray-200">
+                        <span className="block truncate">{track.name || 'Untitled'}</span>
+                        <span className="block text-xs text-red-300">{reason}</span>
+                      </span>
+                      <Button size="sm" variant="flat" onPress={() => cart.remove(track.itemId)}>
+                        Remove
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {preview && preview.tracks.length > 0 && (
+              <div className={loading ? 'opacity-50' : ''}>
+                <SetTimeline preview={preview} onPick={pick} />
+              </div>
             )}
 
             {/* Contact sheet: the exact stills, in order, as the room will see them. */}
             <div>
               <p className="text-sm text-gray-400 mb-2">Cover art, in order</p>
               <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Cover art contact sheet">
-                {cart.tracks.map((track) => (
-                  <img
-                    key={track.itemId}
-                    src={coverUrl(track)}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    fetchPriority="low"
-                    className="h-14 w-14 shrink-0 rounded bg-gray-800 object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.visibility = 'hidden';
-                    }}
-                  />
+                {shown.map((track) => (
+                  <TrackCover key={track.itemId} itemId={track.itemId} albumId={track.albumId} name={track.name} />
                 ))}
               </div>
             </div>
 
-            <ol className="divide-y divide-gray-800 text-sm text-gray-300">
-              {cart.tracks.map((track, index) => (
-                <li
-                  key={track.itemId}
-                  draggable
-                  onDragStart={() => setDragIndex(index)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => dropOn(index)}
-                  onDragEnd={() => setDragIndex(null)}
-                  className={`flex items-center gap-2 py-2 ${
-                    dragIndex === index || heldIndex === index ? 'bg-gray-800' : ''
-                  }`}
-                >
-                  <Button
-                    isIconOnly
-                    size="sm"
-                    variant={heldIndex === index ? 'solid' : 'light'}
-                    aria-label={
-                      heldIndex === index
-                        ? `Put down ${track.name || 'track'}`
-                        : `Pick up ${track.name || 'track'}`
-                    }
-                    className="cursor-grab"
-                    onPress={() => setHeldIndex(heldIndex === index ? null : index)}
+            <ol className="text-sm text-gray-300">
+              {shown.map((track, index) => {
+                const line = planned.get(track.itemId);
+                const before = plan?.joins[index - 1];
+                const previous = index > 0 ? planned.get(shown[index - 1].itemId) : undefined;
+                return (
+                  <li
+                    key={track.itemId}
+                    ref={(node) => {
+                      if (node) rowRefs.current.set(track.itemId, node);
+                      else rowRefs.current.delete(track.itemId);
+                    }}
                   >
-                    <Bars3Icon className="w-4 h-4" />
-                  </Button>
-                  <span className="w-14 shrink-0 font-mono text-xs text-gray-500">
-                    {formatOffsetMs(rows[index].startMs)}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{track.name || 'Untitled'}</span>
-                    <span className="block truncate text-xs text-gray-500">
-                      {[track.artist, formatSpanMs(rows[index].durationMs)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </span>
-                  {heldIndex != null && heldIndex !== index ? (
-                    <Button size="sm" variant="flat" onPress={() => dropOn(index)}>
-                      Drop here
-                    </Button>
-                  ) : (
-                    <span className="flex shrink-0 items-center">
+                    {before && previous && line && (
+                      <JoinCard
+                        join={before}
+                        from={previous}
+                        to={line}
+                        onSwap={() => moveShown(index, index - 1)}
+                        onKeyShift={
+                          keyShift || style === 'crossfade' || style === 'cut' ? undefined : () => setKeyShift(true)
+                        }
+                        onRemove={cart.remove}
+                      />
+                    )}
+                    <div
+                      draggable
+                      onDragStart={() => setDragIndex(index)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => dropOn(index)}
+                      onDragEnd={() => setDragIndex(null)}
+                      className={`flex items-center gap-2 py-2 ${
+                        dragIndex === index || heldIndex === index ? 'bg-gray-800' : ''
+                      }`}
+                    >
                       <Button
                         isIconOnly
                         size="sm"
-                        variant="light"
-                        aria-label={`Move ${track.name || 'track'} to the top`}
-                        isDisabled={index === 0}
-                        onPress={() => cart.move(index, 0)}
+                        variant={heldIndex === index ? 'solid' : 'light'}
+                        aria-label={
+                          heldIndex === index
+                            ? `Put down ${track.name || 'track'}`
+                            : `Pick up ${track.name || 'track'}`
+                        }
+                        className="cursor-grab"
+                        onPress={() => setHeldIndex(heldIndex === index ? null : index)}
                       >
-                        <ChevronDoubleUpIcon className="w-3 h-3" />
+                        <Bars3Icon className="w-4 h-4" />
                       </Button>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant="light"
-                        aria-label={`Move ${track.name || 'track'} up`}
-                        isDisabled={index === 0}
-                        onPress={() => cart.move(index, index - 1)}
-                      >
-                        <ArrowUpIcon className="w-3 h-3" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant="light"
-                        aria-label={`Move ${track.name || 'track'} down`}
-                        isDisabled={index === cart.count - 1}
-                        onPress={() => cart.move(index, index + 1)}
-                      >
-                        <ArrowDownIcon className="w-3 h-3" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant="light"
-                        aria-label={`Move ${track.name || 'track'} to the end`}
-                        isDisabled={index === cart.count - 1}
-                        onPress={() => cart.move(index, cart.count - 1)}
-                      >
-                        <ChevronDoubleDownIcon className="w-3 h-3" />
-                      </Button>
-                      <Button
-                        isIconOnly
-                        size="sm"
-                        variant="light"
-                        aria-label={`Remove ${track.name || 'track'} from mix cart`}
-                        onPress={() => cart.remove(track.itemId)}
-                      >
-                        <XMarkIcon className="w-3 h-3" />
-                      </Button>
-                    </span>
-                  )}
-                </li>
-              ))}
+                      <span className="w-14 shrink-0 font-mono text-xs text-gray-500">
+                        {formatOffsetMs(line ? line.startMs : rows[index].startMs)}
+                      </span>
+                      <TrackCover itemId={track.itemId} albumId={track.albumId} name={track.name} className="h-10 w-10" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-gray-100">{track.name || 'Untitled'}</span>
+                        <span className="block truncate text-xs text-gray-500">
+                          {[
+                            track.artist,
+                            line
+                              ? `plays ${formatOffsetMs(line.endMs - line.startMs)} of ${formatOffsetMs(line.runtimeMs)}`
+                              : formatSpanMs(rows[index].durationMs),
+                            line?.camelot,
+                            line?.playedBpm ? `${Math.round(line.playedBpm)} BPM` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                      {heldIndex != null && heldIndex !== index ? (
+                        <Button size="sm" variant="flat" onPress={() => dropOn(index)}>
+                          Drop here
+                        </Button>
+                      ) : (
+                        <span className="flex shrink-0 items-center">
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="light"
+                            aria-label={`Move ${track.name || 'track'} to the top`}
+                            isDisabled={index === 0}
+                            onPress={() => moveShown(index, 0)}
+                          >
+                            <ChevronDoubleUpIcon className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="light"
+                            aria-label={`Move ${track.name || 'track'} up`}
+                            isDisabled={index === 0}
+                            onPress={() => moveShown(index, index - 1)}
+                          >
+                            <ArrowUpIcon className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="light"
+                            aria-label={`Move ${track.name || 'track'} down`}
+                            isDisabled={index === shown.length - 1}
+                            onPress={() => moveShown(index, index + 1)}
+                          >
+                            <ArrowDownIcon className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="light"
+                            aria-label={`Move ${track.name || 'track'} to the end`}
+                            isDisabled={index === shown.length - 1}
+                            onPress={() => moveShown(index, shown.length - 1)}
+                          >
+                            <ChevronDoubleDownIcon className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            isIconOnly
+                            size="sm"
+                            variant="light"
+                            aria-label={`Remove ${track.name || 'track'} from mix cart`}
+                            onPress={() => cart.remove(track.itemId)}
+                          >
+                            <XMarkIcon className="w-3 h-3" />
+                          </Button>
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
 
             <p className="text-xs text-gray-500">
               Reorder as much as you like now. Once recorded, the order cannot change - changing
               anything makes a new tape with a new link, and this draft stays editable.
+              {plan && plan.unmeasured.length > 0 &&
+                ` Loudness of ${plan.unmeasured.length} ${plan.unmeasured.length === 1 ? 'track' : 'tracks'} is measured while recording.`}
+              {' '}Silent tracks are found and skipped while recording.
             </p>
           </ModalBody>
           <ModalFooter className="flex-wrap justify-between gap-2">
@@ -344,7 +545,7 @@ function MixCartPanel() {
             </span>
             <Button
               color="primary"
-              isDisabled={cart.isOverRuntime}
+              isDisabled={overRuntime || loading || shown.length === 0}
               onPress={() => {
                 setEditorOpen(false);
                 setBakeOpen(true);
@@ -363,11 +564,12 @@ function MixCartPanel() {
         onClose={() => setBakeOpen(false)}
         albumId="mix-cart"
         albumName="Mix cart"
-        trackCount={cart.count}
+        trackCount={shown.length}
         streamPath="/listen/cart/stream"
         heading="Record this tape"
-        bakeBody={{ trackIds: ids }}
-        initialTracks={cart.tracks.map((track) => ({
+        bakeBody={{ trackIds: bakeIds }}
+        fixedOptions={options}
+        initialTracks={shown.map((track) => ({
           itemId: track.itemId,
           name: track.name,
           artist: track.artist,

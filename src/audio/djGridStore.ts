@@ -65,6 +65,17 @@ CREATE TABLE IF NOT EXISTS grids (
 );
 CREATE INDEX IF NOT EXISTS grids_version ON grids(analyzerVersion);
 
+-- What a bake or the library run measured by reading the audio, kept so the
+-- review screen can plan a set without reading it again (#305).
+CREATE TABLE IF NOT EXISTS measurements (
+    itemId         TEXT PRIMARY KEY,
+    sourceStamp    TEXT NOT NULL,
+    headSilenceMs  INTEGER,
+    tailSilenceMs  INTEGER,
+    integratedLufs REAL,
+    truePeakDb     REAL
+);
+
 -- A pre-warm pass over a library has to survive being interrupted, so it
 -- records where it got to rather than starting again.
 CREATE TABLE IF NOT EXISTS prewarm_state (
@@ -318,4 +329,38 @@ export function gridStoreStats(): {
         currentVersionCount: Number(current.n) || 0,
         analyzerVersion: ANALYZER_VERSION,
     };
+}
+
+/** Silence is null when only loudness was measured. */
+export type Measurement = {
+    headSilenceMs: number | null;
+    tailSilenceMs: number | null;
+    integratedLufs: number | null;
+    truePeakDb: number | null;
+};
+
+export function writeMeasurement(itemId: string, stamp: string, m: Measurement): void {
+    openDjGridStore()
+        .prepare(
+            `INSERT INTO measurements
+               (itemId, sourceStamp, headSilenceMs, tailSilenceMs, integratedLufs, truePeakDb)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(itemId) DO UPDATE SET
+               sourceStamp = excluded.sourceStamp,
+               headSilenceMs = COALESCE(excluded.headSilenceMs, headSilenceMs),
+               tailSilenceMs = COALESCE(excluded.tailSilenceMs, tailSilenceMs),
+               integratedLufs = COALESCE(excluded.integratedLufs, integratedLufs),
+               truePeakDb = COALESCE(excluded.truePeakDb, truePeakDb)`,
+        )
+        .run(itemId, stamp, m.headSilenceMs, m.tailSilenceMs, m.integratedLufs, m.truePeakDb);
+}
+
+export function readMeasurement(itemId: string, stamp: string): Measurement | null {
+    const row = openDjGridStore()
+        .prepare(
+            `SELECT headSilenceMs, tailSilenceMs, integratedLufs, truePeakDb
+             FROM measurements WHERE itemId = ? AND sourceStamp = ?`,
+        )
+        .get(itemId, stamp) as Measurement | undefined;
+    return row ? { ...row } : null;
 }

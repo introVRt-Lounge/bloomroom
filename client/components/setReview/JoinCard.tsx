@@ -1,0 +1,113 @@
+import React from 'react';
+import { Button } from '@heroui/react';
+import { formatOffsetMs } from '../../../src/audio/listenCue';
+import type { PreviewJoin, PreviewTrack } from '../../../src/audio/setPreview';
+import { sectionName, VERDICT_COLOUR } from './format';
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] uppercase tracking-wider text-gray-500">{label}</dt>
+      <dd className="text-sm text-gray-100">{value}</dd>
+    </div>
+  );
+}
+
+function place(ms: number, section: string | null): string {
+  return section ? `${sectionName(section)} (${formatOffsetMs(ms)})` : formatOffsetMs(ms);
+}
+
+/** What happens between two tracks, from the plan the bake will run. */
+function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, children }: {
+  join: PreviewJoin;
+  from: PreviewTrack;
+  to: PreviewTrack;
+  onSwap: () => void;
+  /** Absent when key shift is already on or this mix style cannot shift. */
+  onKeyShift?: () => void;
+  onRemove: (itemId: string) => void;
+  /** The audition controls. */
+  children?: React.ReactNode;
+}) {
+  const colour = VERDICT_COLOUR[join.verdict];
+  const stretch =
+    join.stretchPct === 0 ? 'tempo untouched' : `${join.stretchPct > 0 ? '+' : ''}${join.stretchPct}% speed`;
+  const relation = {
+    same: 'same key',
+    relative: 'relative major/minor',
+    adjacent: 'neighbours',
+    diagonal: 'diagonal move',
+    boost: 'energy lift',
+    clash: 'clash',
+  };
+  const risky = join.verdict === 'clash';
+
+  return (
+    <div
+      className="my-1 ml-6 rounded border border-gray-700 bg-black/30 p-3"
+      style={{ borderLeft: `4px solid ${colour}` }}
+      data-testid="join-card"
+    >
+      <p className="text-sm font-semibold" style={{ color: colour }}>
+        {join.summary}
+      </p>
+      {join.verdict !== 'cut' && (
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          <Fact
+            label="Keys"
+            value={
+              join.keyRelation
+                ? `${join.fromCamelot} → ${join.toCamelot}, ${relation[join.keyRelation]}${
+                    to.keyShift ? ` (shifted ${to.keyShift > 0 ? '+1' : '-1'} semitone)` : ''
+                  }`
+                : 'not known'
+            }
+          />
+          <Fact
+            label="Incoming tempo"
+            value={
+              join.toSourceBpm && join.toBpm
+                ? join.stretchPct === 0
+                  ? `${join.toBpm} BPM, ${stretch}`
+                  : `${join.toSourceBpm} → ${join.toBpm} BPM (${stretch})`
+                : 'not known'
+            }
+          />
+          <Fact
+            label="Overlap"
+            value={`${join.overlapBeats ? `${join.overlapBeats} beats, ` : ''}${Math.round(join.overlapMs / 1000)}s`}
+          />
+          <Fact label="Bass" value={join.bassSwap ? 'swaps halfway' : 'both fade together'} />
+          <Fact label="Leaves" value={place(from.cueOutMs - join.overlapMs * from.tempoRatio, from.leaveSection)} />
+          <Fact label="Enters" value={place(to.cueInMs, to.enterSection)} />
+        </dl>
+      )}
+      {join.warnings.map((warning) => (
+        <p key={warning} className="mt-2 text-sm text-amber-300">
+          {warning}
+        </p>
+      ))}
+      {children}
+      {risky && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {onKeyShift && join.keyRelation === 'clash' && (
+            <Button size="sm" variant="flat" onPress={onKeyShift}>
+              Try a key shift
+            </Button>
+          )}
+          <Button size="sm" variant="flat" onPress={onSwap}>
+            Swap these two
+          </Button>
+          <Button size="sm" variant="flat" onPress={() => onRemove(from.itemId)}>
+            Remove {from.name || 'the first'}
+          </Button>
+          <Button size="sm" variant="flat" onPress={() => onRemove(to.itemId)}>
+            Remove {to.name || 'the second'}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default JoinCard;
