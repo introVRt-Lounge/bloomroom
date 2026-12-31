@@ -18,7 +18,7 @@ services:
       # /data volume on the system NVMe (#217). Each stack needs its own
       # directory: the startup sweep deletes bakes its own proxy store does
       # not know about, so a shared one would have dev collect prod's mixes.
-      - ${AUDIO_BAKE_HOST_DIR:-/mnt/drives/backup2_1tb/vrchat-jellyfin-bakes-dev}:/bakes
+      - ${AUDIO_BAKE_HOST_DIR:-./bakes-dev}:/bakes
     environment:
       # Required Jellyfin connection settings
       - JELLYFIN_HOST=${JELLYFIN_HOST:?}
@@ -37,8 +37,8 @@ services:
       - AUDIO_BAKE_DIR=/bakes
       # Lounge UI overlay (omit Discord IDs to hide Widgetbot embed)
       - UI_THEME=${UI_THEME:-lounge}
-      - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-1103814778616557638}
-      - DISCORD_CHANNEL_ID=${DISCORD_CHANNEL_ID:-1523973372285816943}
+      - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-}
+      - DISCORD_CHANNEL_ID=${DISCORD_CHANNEL_ID:-}
       # DJ analysis. DJ_ANALYZE_URLS takes a comma-separated ring and wins over
       # the singular form; add remote analysers to it to spread the load.
       - DJ_ANALYZE_URL=${DJ_ANALYZE_URL:-http://dj-analyze:8768}

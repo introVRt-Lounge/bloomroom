@@ -2,7 +2,7 @@
  * Optional MilkDrop picture for an existing Listen bake.
  * lumibake wants one WAV plus a playlist of artist|title|album|duration and an
  * optional fifth art column; the GPU baker may be local (LUMIBAKE_BIN) or a LAN
- * studio service (LUMIBAKE_BAKE_URL) or a ring (LUMIBAKE_BAKE_URLS).
+ * service on another machine (LUMIBAKE_BAKE_URL) or a ring (LUMIBAKE_BAKE_URLS).
  */
 
 import { parseFfmpegProgressLine } from "./ffmpegProgress";

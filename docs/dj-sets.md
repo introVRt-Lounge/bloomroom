@@ -482,7 +482,8 @@ scripts/library/analysis-run/5090.sh release   # stops the run, frees the GPU
 scripts/library/analysis-run/5090.sh resume    # attaches it again; the run carries on
 ```
 
-The script carries one host's VM id and PCI address; edit them for yours.
+The scripts read your VM id, PCI address and directories from an untracked
+`host.env` beside them; copy `host.env.example`.
 Nothing resumes on its own after a release.
 Results are renamed into place whole and SCALE keeps its features on disk, so a
 stop costs only the tracks in flight.

@@ -18,3 +18,8 @@ recovered_agent_chats/
 # Playwright browser-test output
 /test-results/
 /playwright-report/
+
+# Local machine settings and compose bake output
+scripts/library/analysis-run/host.env
+bakes/
+bakes-dev/

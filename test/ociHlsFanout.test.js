@@ -14,11 +14,11 @@ const { buildUiConfig } = require("../dist/webserver/uiConfig");
 const baseCreds = {
     OCI_S3_ACCESS_KEY: "ak-test",
     OCI_S3_SECRET_KEY: "sk-test",
-    OCI_S3_NAMESPACE: "idzn4iwfwrfa",
+    OCI_S3_NAMESPACE: "examplenamespace",
     OCI_S3_REGION: "us-ashburn-1",
     OCI_S3_BUCKET: "owncast",
     OCI_PUBLIC_BASE:
-        "https://objectstorage.us-ashburn-1.oraclecloud.com/n/idzn4iwfwrfa/b/owncast/o",
+        "https://objectstorage.us-ashburn-1.oraclecloud.com/n/examplenamespace/b/owncast/o",
 };
 
 describe("progressive fan-out ffmpeg args", () => {
@@ -91,7 +91,7 @@ describe("OCI HLS fan-out config gate", () => {
 
 describe("ffmpeg Docker DNS rewrite", () => {
     it("leaves IP hosts alone", async () => {
-        const url = "http://172.27.0.15:8096/Videos/x/stream?static=true";
+        const url = "http://192.0.2.15:8096/Videos/x/stream?static=true";
         assert.equal(await rewriteUrlHostToIp(url), url);
     });
 });

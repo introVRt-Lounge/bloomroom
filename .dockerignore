@@ -23,3 +23,6 @@ eslint.config.mjs
 playwright.config.ts
 release-please-config.json
 .release-please-manifest.json
+
+bakes
+bakes-dev

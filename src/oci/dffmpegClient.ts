@@ -40,7 +40,7 @@ export function signDffmpegRequest(input: DffmpegSignInput): DffmpegSignResult {
 
 /**
  * Rewrite Jellyfin (compose DNS) URLs to a worker-reachable origin
- * (e.g. http://127.0.0.1:8096 on the proxmox host).
+ * (e.g. http://127.0.0.1:8096 on the Jellyfin host).
  */
 export function rewriteSourceUrlForWorkers(
     inputUrl: string,
