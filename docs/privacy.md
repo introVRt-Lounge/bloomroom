@@ -21,13 +21,13 @@ Discord asks you to approve two permissions: your identity, and your membership 
 
 The website is protected by Cloudflare Access with Discord sign-in. Our sign-in step reads your Discord profile and server list, and passes on to Cloudflare Access only:
 
-- your **user ID, username and display name**;
+- your **user ID, username, display name** and the address of your **profile picture**;
 - your **email address**, which Cloudflare Access uses to identify you;
 - your **roles in our server**;
 - whether you belong to our server or a partner server that has access;
 - the sign-in token Discord issued.
 
-The website itself uses your Discord ID and your roles. Cloudflare keeps a record of sign-ins and of signed-in users.
+The website itself uses your Discord ID and your roles, and your display name and picture to show who recorded a tape. Cloudflare keeps a record of sign-ins and of signed-in users.
 
 ### The shared mix in the Activity
 
@@ -35,7 +35,7 @@ While you make a mix together, the service holds your Discord ID, your server ni
 
 ### Tapes
 
-A tape records the tracks in it, when it was made, the name someone gave it, and its link. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
+A tape records the tracks in it, when it was made, the name someone gave it, and its link. It also records who recorded it: your **display name**, **profile picture address** and **Discord user ID**. Your name and picture are shown to everyone with access to the website; a picture's address includes your user ID. Recording a tape again adds you beside the earlier people. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
 
 ### Requests for movies, albums or songs
 
@@ -62,7 +62,7 @@ The website uses a Cloudflare sign-in cookie, a cookie that identifies you as th
 
 | Recipient | What they receive |
 | --- | --- |
-| Discord | Sign-in checks and the request messages above |
+| Discord | Sign-in checks and the request messages above; your IP address when your browser loads profile pictures on tapes |
 | Cloudflare | All traffic to the service, and website sign-in details |
 | Cloud storage for video (Oracle Cloud) | Your IP address when you play video served from it |
 | Google Fonts | Your IP address when you open the website |
@@ -76,10 +76,10 @@ We may also disclose data where the law requires it. We do not sell data, use it
 
 Ask us at **[privacy@introvrtlounge.com](mailto:privacy@introvrtlounge.com)**. Tell us your Discord user ID. We answer within 30 days.
 
-We delete your request records, the request messages mentioning you and your Watch Together records with a command we run for you. We remove by hand:
+We delete your request records, the request messages mentioning you, your Watch Together records and your name and picture on tapes with a command we run for you. We remove by hand:
 
 - any older request messages the command cannot reach;
-- your name on tapes, and names you typed for tapes;
+- names you typed for tapes;
 - your entry in the website's sign-in user list.
 
 Cloudflare's own logs, and our program logs, expire on their own schedule and cannot be edited by entry. Data held only in memory clears itself as described above. Discord's copy of your account is covered by [Discord's Privacy Policy](https://discord.com/privacy).

@@ -22,8 +22,8 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (!fs.existsSync(note)) {
             console.log(
-                "Done: request records, their channel messages and Watch Together records are deleted.\n" +
-                    "By hand: messages posted before message ids were recorded, names on tapes, and the sign-in user list.",
+                "Done: request records, their channel messages, Watch Together records and their name and picture on tapes are deleted.\n" +
+                    "By hand: messages posted before message ids were recorded, names typed for tapes, and the sign-in user list.",
             );
             return;
         }

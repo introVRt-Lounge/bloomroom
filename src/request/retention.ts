@@ -5,6 +5,8 @@
  */
 import fs from "fs";
 import path from "path";
+import { forgetJobContributor } from "../audio/audioJobs";
+import { forgetTapeContributor } from "../audio/listenLedger";
 import WatchTogetherManager from "../watchTogether/sessionManager";
 import { AlbumRequestStore, defaultAlbumRequestStorePath } from "./albumRequestStore";
 import { deleteWebhookMessage, readDiscordNotifyConfig } from "./discordNotify";
@@ -45,6 +47,8 @@ export type RetentionDeps = {
     stores: RequestRows[];
     /** Null when no webhook is configured: messages then have to be removed by hand. */
     deleteMessage: ((messageId: string) => Promise<void>) | null;
+    /** Take a person's name and picture off tapes. */
+    forgetTapes?: (discordUserId: string) => Promise<void>;
     forgetDir: string;
     nowMs?: number;
 };
@@ -82,6 +86,15 @@ export async function runRetention(deps: RetentionDeps): Promise<void> {
     );
 
     for (const id of asked) {
+        try {
+            await deps.forgetTapes?.(id);
+        } catch (err) {
+            console.error("Retention:", err instanceof Error ? err.message : err);
+            unfinished.add(id);
+        }
+    }
+
+    for (const id of asked) {
         if (!unfinished.has(id)) fs.rmSync(path.join(deps.forgetDir, id), { force: true });
     }
     if (requests || watch) {
@@ -97,6 +110,11 @@ export function startRetention(): { stop: () => void } {
             new AlbumRequestStore(defaultAlbumRequestStorePath()),
         ],
         deleteMessage: webhook ? (id) => deleteWebhookMessage(webhook, id) : null,
+        forgetTapes: async (id) => {
+            // Jobs first: a finishing job writes its names into the tape history.
+            await forgetJobContributor(id);
+            await forgetTapeContributor(id);
+        },
         forgetDir: forgetDir(),
     };
     let running = false;

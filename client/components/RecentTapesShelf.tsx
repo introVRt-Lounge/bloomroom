@@ -24,7 +24,8 @@ import {
 } from '@heroui/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
-import { creditLine, type TapeContributor } from '../../src/audio/tapeContributors';
+import type { TapeContributor } from '../../src/audio/tapeContributors';
+import Contributors from './Contributors';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import CassetteTape from './CassetteTape';
@@ -378,7 +379,7 @@ function RecentTapesShelf() {
               <CassetteTape
                 id={tape.id}
                 name={tape.name}
-                credit={creditLine(tape.contributors)}
+                contributors={tape.contributors}
                 label={tape.label}
                 trackCount={tape.recorded?.length ?? 0}
                 date={labelDate(tape.recordedAt)}
@@ -422,7 +423,8 @@ function RecentTapesShelf() {
               {shown.map((tape) => (
                 <li key={tape.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0">
+                    <Contributors contributors={tape.contributors} />
+                    <span className="min-w-0 flex-1">
                       <span className="block truncate">
                         {tape.name ? (
                           <>
@@ -438,7 +440,6 @@ function RecentTapesShelf() {
                           `${(tape.recorded?.length ?? 0)} ${
                             (tape.recorded?.length ?? 0) === 1 ? 'track' : 'tracks'
                           }`,
-                          creditLine(tape.contributors),
                           when(tape.recordedAt),
                           lifeLabel(tape),
                           tape.visualize ? 'visuals' : null,

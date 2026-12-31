@@ -426,7 +426,27 @@ html.theme-lounge .aspect-\[2\/3\] {
   color: #4d665e;
 }
 .cassette-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cassette-sub > .cassette-credit { flex: none; max-width: 65%; font-weight: 700; color: #1f6b52; }
+/* People sit at the right of the line under the name, which makes room for them. */
+.cassette-people { position: absolute; right: 8%; top: 25.6%; display: flex; }
+.cassette:has(.contributors) .cassette-sub { right: 31%; }
+.contributors { display: inline-flex; flex: none; cursor: pointer; border-radius: 999px; }
+.contributor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1.5px solid #f4f1e4;
+  background: #275f9c;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.contributor + .contributor { margin-left: -0.4rem; }
+.contributor img { width: 100%; height: 100%; object-fit: cover; }
+.cassette .contributor { width: max(16px, 5.2cqw); height: max(16px, 5.2cqw); font-size: max(9px, 3cqw); }
 .cassette-meta {
   left: 7%;
   right: 7%;

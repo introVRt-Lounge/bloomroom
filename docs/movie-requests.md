@@ -36,7 +36,7 @@ Keep secrets out of git. The friendplay host profile (`src/webserver/siteProfile
 
 Requester Discord snowflake comes from Cloudflare Access JWT claim `custom.id`, the `CF_Authorization` cookie, or `/cdn-cgi/access/get-identity` when Access trims custom JWT claims (Erisa Discord OIDC - add `id` under OIDC Claims on the IdP). Without a snowflake, lookup/request/ack-ready return 401.
 
-To show who recorded each tape, also add `global_name` (and `preferred_username` as the fallback) under OIDC Claims. Without either, tapes are recorded with no name. Email addresses are never used for this.
+To show who recorded each tape, also add `name`, `preferred_username` and `picture` under OIDC Claims. Without a name, tapes are recorded with nobody on them; without a picture, an initial is shown. Email addresses are never used for this.
 
 ## Auth lifecycle
 

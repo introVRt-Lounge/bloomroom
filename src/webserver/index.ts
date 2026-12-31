@@ -17,7 +17,7 @@ import { renderBrandHtml } from "./brandHtml";
 import { BRAND } from "../brand";
 import { initAlbumRequests, initMovieRequests } from "../request";
 import { mountYoutubeRoutes } from "../youtube/youtubeRoutes";
-import { accessTokenFromRequest, decodeAccessJwtPayload, displayNameFromRequest } from "../request/accessIdentity";
+import { accessTokenFromRequest, decodeAccessJwtPayload, contributorFromRequest } from "../request/accessIdentity";
 import { addContributor } from "../audio/tapeContributors";
 import {
     allowsExtendedTtl,
@@ -747,7 +747,7 @@ async function reuseOrStartBake(
     joinShifts?: { trackIds: string[]; shifts: JoinShift[] },
 ) {
     // `from` names the tape being recorded again, whose people stay on the new one.
-    const recorder = await displayNameFromRequest(res.req).catch(() => null);
+    const recorder = await contributorFromRequest(res.req).catch(() => null);
     const from = typeof res.req.body?.from === "string" ? findTapeById(res.req.body.from) : null;
     const contributors = addContributor(from?.contributors, recorder, Boolean(from));
     const started = startBake(cartKey, ttlMs, label, {

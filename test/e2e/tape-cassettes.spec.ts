@@ -19,7 +19,10 @@ function tape(id: string, over: Record<string, unknown>) {
 const TAPES = [
     tape("live", {
         name: "afterparty",
-        contributors: [{ name: "Sam", role: "recorded", at: "" }, { name: "Alex", role: "recorded-again", at: "" }],
+        contributors: [
+            { name: "Sam", role: "recorded", at: "", picture: "https://cdn.discordapp.com/avatars/1/sam.png?size=64" },
+            { name: "Alex", role: "recorded-again", at: "" },
+        ],
     }),
     tape("blank", {}),
     tape("dead", {
@@ -56,6 +59,13 @@ function measure(page: Page) {
 
 async function open(page: Page, tapes = TAPES, showDead = true) {
     await installStubs(page);
+    // Stands in for Discord's image host.
+    await page.route("https://cdn.discordapp.com/**", (route) =>
+        route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#8a4fd0"/><circle cx="32" cy="26" r="14" fill="#ffd9a0"/><path d="M8 64c4-20 44-20 48 0z" fill="#ffd9a0"/></svg>',
+        }),
+    );
     if (showDead) await page.addInitScript(() => window.localStorage.setItem("listen.showDeadTapes.v1", "yes"));
     await page.route("**/listen/ledger/recent**", (route) => route.fulfill({ json: { tapes } }));
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
@@ -80,8 +90,14 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     for (const name of ["Copy link", "Extend", "Turn off link", "Edit a copy", "Record again", "Rename"]) {
         await expect(items.nth(0).getByRole("button", { name, exact: true })).toBeVisible();
     }
-    await expect(items.nth(0)).toContainText("by Sam, recorded again by Alex");
-    await expect(items.nth(1)).not.toContainText("by ");
+    const credit = items.nth(0).getByRole("button", { name: "Recorded by Sam, recorded again by Alex" });
+    await expect(credit.locator("img")).toHaveCount(1);
+    await expect(credit.locator('[title="Alex"]')).toHaveText("A");
+    await credit.press("Enter");
+    await expect(page.getByRole("dialog")).toContainText("recorded again by Alex");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(items.nth(1).getByRole("button", { name: /^Recorded by/ })).toHaveCount(0);
     await items.nth(0).getByRole("button", { name: "Record again" }).click();
     const sent = page.waitForRequest((r) => r.url().includes("/listen/cart/stream") && r.method() === "POST");
     await page.getByRole("dialog").getByRole("button", { name: /link/i }).last().click();
