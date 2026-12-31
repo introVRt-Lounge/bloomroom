@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Announce a published release in the Discord event channel.
+# Major and minor releases only: patch releases publish without a ping.
 # Usage: DISCORD_RELEASE_WEBHOOK=<url> discord-release-ping.sh <tag> <release-url> <notes-file>
 set -euo pipefail
 
 tag=$1 url=$2 notes=$3
+
+if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.0$ ]]; then
+    echo "$tag is not a major or minor release; skipping Discord ping."
+    exit 0
+fi
 
 if [ -z "${DISCORD_RELEASE_WEBHOOK:-}" ]; then
     echo "DISCORD_RELEASE_WEBHOOK unset; skipping Discord ping."
@@ -20,7 +26,6 @@ jq -n --arg tag "$tag" --arg url "$url" --rawfile notes "$notes" '
     | sub("^\\s*## [^\n]*\n"; "")
     | sub("^\\s+"; "") | sub("\\s+$"; "")) as $body
   | {
-      username: "VRChat Jellyfin",
       allowed_mentions: { parse: [] },
       embeds: [{
         title: "VRChat Jellyfin \($tag)",

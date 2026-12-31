@@ -77,8 +77,8 @@ silently, which is exactly what happened.
 ## Releases
 
 `feat:`, `fix:` and `perf:` subjects are published to users, so write them for
-users. Merging the release-please PR publishes and posts to the event channel:
-it needs the operator's approval. That PR and its branch are release-please's
+users. Merging the release-please PR publishes, and a major or minor release posts
+to the event channel: it needs the operator's approval. That PR and its branch are release-please's
 standing state, and are exempt from the open-issue rule above. See
 `docs/releases.md`.
 
