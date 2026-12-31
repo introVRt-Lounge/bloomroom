@@ -8,7 +8,7 @@ const track = (itemId: string, name: string) => ({ itemId, name, artist: "Bedroc
 function tape(id: string, over: Record<string, unknown>) {
     const tracks = [track("a", "Emerald"), track("b", "Heaven Scent")];
     return {
-        id, name: null, kind: "cart", label: "Mix cart: Bedrock - Emerald +1",
+        id, name: null, kind: "cart", label: "Mix: Bedrock - Emerald +1",
         requested: tracks, recorded: tracks, skipped: [], visualize: true, crossfadeMs: 8000,
         proxyId: `cap-${id}`, recordedAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 20 * HOUR).toISOString(), status: "live",
@@ -161,7 +161,7 @@ test("prints the measured proportions", async ({ page }) => {
     await page.locator(".cassette").evaluate((el, text) => {
         const note = document.createElement("pre");
         note.textContent = text;
-        note.style.cssText = "position:fixed;left:24px;top:620px;z-index:99;margin:0;padding:12px;background:#fff;color:#000;font:16px/1.6 monospace";
+        note.style.cssText = "position:fixed;left:24px;top:760px;z-index:99;margin:0;padding:12px;background:#fff;color:#000;font:16px/1.6 monospace";
         document.body.append(note);
         el.scrollIntoView({ block: "start" });
     }, rows.join("\n"));

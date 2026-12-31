@@ -2,8 +2,10 @@
  * A compact cassette, in millimetres from the shell's top-left corner (#417).
  *
  * Sources, so each figure can be checked:
- * - QUOTED: the commonly quoted IEC 60094-7 figures. The standard's own
- *   drawings are paywalled and have not been checked.
+ * - QUOTED: the figures commonly quoted for IEC 60094-7. No primary source for
+ *   them was found, and the standard's drawings are paywalled. The NONAME
+ *   drawing, made independently, agrees within 1% on the shell's ratio and
+ *   within 2% on the hub spacing.
  * - NONAME: measured from the CC0 drawing "Noname compact cassette, black
  *   shell.svg" on Wikimedia Commons, scaled to the quoted shell. That drawing
  *   alone is 100.4 x 64.5, so heights are scaled by 63.8 / 64.5.
