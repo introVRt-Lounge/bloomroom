@@ -64,7 +64,7 @@ import { factFilter, withFacts } from "../audio/mixFilters";
 import { createActivity } from "./activity";
 import { runMixBuddy } from "../audio/mixBuddyService";
 import { listenToCart } from "../audio/mixBuddyListen";
-import { warmTrackFacts } from "../audio/trackFacts";
+import { trackFacts, warmTrackFacts } from "../audio/trackFacts";
 import { cartBakeKey, normalizeCartQueries, normalizeCartTrackIds } from "../audio/listenCart";
 import {
     resolveCartQueries,
@@ -366,8 +366,9 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
         return;
     }
     const sortParam = typeof req.query.sort === "string" ? req.query.sort : "";
+    const facts = trackFacts();
     const page = searchTracksPage({
-        only: factFilter(req.query.bpm, req.query.key),
+        only: factFilter(req.query.bpm, req.query.key, facts),
         libraryId,
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         genre: typeof req.query.genre === "string" && req.query.genre ? req.query.genre : undefined,
@@ -376,9 +377,9 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
         sort: sortParam === "recent" || sortParam === "played" ? sortParam : "relevance",
     });
     res.json({
-        tracks: withFacts(page.tracks, req.query.key).map((row) => ({
+        tracks: withFacts(page.tracks, req.query.key, facts).map((row) => ({
             ...row,
-            matchedVersions: withFacts([...songTracks(row.matched).values()], req.query.key),
+            matchedVersions: withFacts([...songTracks(row.matched).values()], req.query.key, facts),
         })),
         total: page.total,
         index: { ...state, building: Boolean(indexProgress(libraryId)?.running) },
