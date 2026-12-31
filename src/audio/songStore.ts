@@ -29,6 +29,16 @@ CREATE TABLE IF NOT EXISTS recording_works (
     originalId  TEXT,
     checkedAt   TEXT NOT NULL
 );
+-- What the listener thought of a join they heard (#305). Every vote is kept,
+-- with how the join was made, as evidence for teaching the mixer; the latest
+-- per pair is what the screen shows.
+CREATE TABLE IF NOT EXISTS join_votes (
+    fromId  TEXT NOT NULL,
+    toId    TEXT NOT NULL,
+    vote    INTEGER NOT NULL,
+    heard   TEXT NOT NULL,
+    setAt   TEXT NOT NULL
+);
 `;
 
 let db: DatabaseSync | null = null;
@@ -107,4 +117,18 @@ export function saveFavourite(favourite: Favourite, replacing: string[]): void {
 export function removeFavourites(itemIds: string[]): void {
     const remove = open().prepare("DELETE FROM favourites WHERE itemId = ?");
     for (const itemId of itemIds) remove.run(itemId);
+}
+
+/** `vote` is 1, -1, or 0 to take one back. `heard` is how the join was made. */
+export function saveJoinVote(fromId: string, toId: string, vote: 1 | -1 | 0, heard: unknown): void {
+    open()
+        .prepare("INSERT INTO join_votes (fromId, toId, vote, heard, setAt) VALUES (?, ?, ?, ?, ?)")
+        .run(fromId, toId, vote, JSON.stringify(heard ?? null), new Date().toISOString());
+}
+
+export function joinVote(fromId: string, toId: string): 1 | -1 | undefined {
+    const row = open()
+        .prepare("SELECT vote FROM join_votes WHERE fromId = ? AND toId = ? ORDER BY rowid DESC LIMIT 1")
+        .get(fromId, toId) as { vote: number } | undefined;
+    return row?.vote === 1 || row?.vote === -1 ? row.vote : undefined;
 }

@@ -285,3 +285,9 @@ swap, warnings) and what would be left off, with the reason. It runs the bake's
 own planner (`src/audio/djArrange.ts`) over stored beat grids, section maps and
 loudness, and reads no audio. The review screen records the order it showed, so
 it posts that order with `"reorder": false`.
+
+`POST /listen/cart/join-preview` takes the same body plus `"join": 0` and
+returns that one handover as a WAV, mixed by the bake's mixer from only the
+seconds it needs. `POST /listen/cart/join-vote` with
+`{ "fromId", "toId", "vote": 1 | -1 | 0 }` records what you thought of it in
+`songs.db`.

@@ -71,6 +71,20 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect(page.getByTestId("join-card")).toContainText("beats locked");
     await expect(page.getByTestId("left-off")).toContainText("no good point to mix out of");
 
+    await page.route("**/listen/cart/join-preview", (route) =>
+        route.fulfill({ contentType: "audio/wav", headers: { "X-Levels": "unmatched" }, body: Buffer.alloc(64) }),
+    );
+    const votes: unknown[] = [];
+    await page.route("**/listen/cart/join-vote", (route) => {
+        votes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { saved: true } });
+    });
+    await page.getByRole("button", { name: "Hear this join" }).click();
+    await expect(page.getByTestId("join-audio")).toBeVisible();
+    await page.getByRole("button", { name: "This join is good" }).click();
+    await expect.poll(() => votes.length).toBe(1);
+    expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });
+
     await page.getByRole("button", { name: "Record this tape" }).click();
     await page.getByRole("button", { name: "Make one stream" }).click();
     await expect.poll(() => posted.length).toBe(1);

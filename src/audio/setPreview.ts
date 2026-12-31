@@ -84,6 +84,8 @@ export type PreviewJoin = {
     verdict: BuddyJoin["verdict"] | "cut";
     summary: string;
     warnings: string[];
+    /** The listener's last word on this pair, when they gave one. */
+    vote?: 1 | -1;
 };
 
 export type SetPreview = {
@@ -192,6 +194,14 @@ function settle(inputs: PreviewInput[], opts: PreviewOptions): ArrangeResult {
 }
 
 export function previewSet(inputs: PreviewInput[], opts: PreviewOptions): SetPreview {
+    return buildSet(inputs, opts).preview;
+}
+
+/** The preview together with the mix it describes, for rendering a join. */
+export function buildSet(
+    inputs: PreviewInput[],
+    opts: PreviewOptions,
+): { preview: SetPreview; mix: DjMixPlan | null } {
     const analysed = opts.continuous || opts.beatmatch;
     const arranged = settle(inputs, opts);
     // Keys as they will be heard.
@@ -322,7 +332,7 @@ export function previewSet(inputs: PreviewInput[], opts: PreviewOptions): SetPre
         return { ...facts, summary: summarise(facts, judged.gaps, analysed), warnings };
     });
 
-    return {
+    const preview: SetPreview = {
         totalMs: timeline.totalMs,
         tracks,
         joins,
@@ -330,4 +340,5 @@ export function previewSet(inputs: PreviewInput[], opts: PreviewOptions): SetPre
         unanalysed: kept.filter((t) => !t.report).map((t) => t.itemId),
         unmeasured: opts.crossfadeMs > 0 ? kept.filter((t) => t.loudnessLufs == null).map((t) => t.itemId) : [],
     };
+    return { preview, mix: plan };
 }
