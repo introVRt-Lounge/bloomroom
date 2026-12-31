@@ -222,7 +222,7 @@ function AlbumRequestPanel({ seedQuery = '', emphasize = false }: AlbumRequestPa
             Discord ping for Listen requests. Leave this tab open, or come back to Listen later -
             we will toast once it lands.
           </p>
-          <Checkbox
+          <Checkbox color="secondary"
             isSelected={toastConfirmed}
             onValueChange={setToastConfirmed}
             size="sm"

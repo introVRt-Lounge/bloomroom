@@ -2,27 +2,33 @@ import React from 'react';
 import { Button } from '@heroui/react';
 import { setStory } from '../../../src/audio/setStory';
 import type { SetPreview } from '../../../src/audio/setPreview';
-import { trackTitle, VERDICT_COLOUR } from './format';
+import KeyJourney from './KeyJourney';
+import { trackTitle } from './format';
 
 const WIDTH = 600;
 const HEIGHT = 64;
 const EDGE = 18;
 
 /** One measure across the running order. A track without it leaves a gap. */
-function Trend({ label, values, names, format, colour }: {
+function Trend({ label, values, names, format, colour, steadyShown = false }: {
   label: string;
   values: Array<number | null>;
   names: string[];
   format: (v: number) => string;
   colour: string;
+  /** Draw a measure that never moves too: holding steady is worth seeing. */
+  steadyShown?: boolean;
 }) {
   const known = values.filter((v): v is number => v != null);
-  // A line that never moves says nothing the sentence above has not.
-  if (known.length < 2 || known.every((v) => format(v) === format(known[0]))) return null;
+  const steady = known.every((v) => format(v) === format(known[0]));
+  if (known.length < 2 || (steady && !steadyShown)) return null;
   const low = Math.min(...known);
   const high = Math.max(...known);
+  // A small wobble must not fill the chart, and a steady line sits in the middle.
+  const span = Math.max(high - low, steadyShown ? high * 0.08 : 0) || 1;
+  const floor = (low + high - span) / 2;
   const x = (i: number) => EDGE + (i * (WIDTH - 2 * EDGE)) / Math.max(1, values.length - 1);
-  const y = (v: number) => HEIGHT - 8 - ((v - low) / (high - low || 1)) * (HEIGHT - 28);
+  const y = (v: number) => HEIGHT - 8 - ((v - floor) / span) * (HEIGHT - 28);
   const path = values
     .map((v, i) => (v == null ? '' : `${i === 0 || values[i - 1] == null ? 'M' : 'L'}${x(i)},${y(v)}`))
     .join(' ');
@@ -67,7 +73,7 @@ function SetArc({ preview, onCopy, copied }: {
     <section aria-label="Set journey" data-testid="set-arc" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="lounge-eyebrow">The journey</p>
-        <Button size="sm" variant="flat" onPress={onCopy}>
+        <Button size="sm" variant="flat" color="secondary" onPress={onCopy}>
           {copied ? 'Copied' : 'Copy liner notes'}
         </Button>
       </div>
@@ -84,6 +90,7 @@ function SetArc({ preview, onCopy, copied }: {
         names={names}
         format={(v) => String(Math.round(v))}
         colour="var(--lounge-accent)"
+        steadyShown
       />
       <Trend
         label="Loudness as mastered (LUFS, higher is louder)"
@@ -92,28 +99,7 @@ function SetArc({ preview, onCopy, copied }: {
         format={(v) => v.toFixed(1)}
         colour="var(--lounge-violet)"
       />
-      {preview.tracks.some((t) => t.camelot) && (
-        <div>
-          <p className="text-xs text-gray-400">Keys (Camelot)</p>
-          <ol className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-            {preview.tracks.map((track, i) => {
-              const join = preview.joins[i];
-              return (
-                <li key={track.itemId} className="flex items-center gap-1">
-                  <span className="rounded border border-gray-600 px-1.5 py-0.5 text-gray-100" title={names[i]}>
-                    {track.camelot ?? '?'}
-                  </span>
-                  {join && (
-                    <span aria-label={join.keyRelation ?? 'unknown'} title={join.keyRelation ?? 'unknown'} style={{ color: VERDICT_COLOUR[join.keyRelation === 'clash' ? 'clash' : 'unknown'] }}>
-                      {join.keyRelation === 'clash' ? '✕ clash' : '→'}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      )}
+      {preview.tracks.some((t) => t.camelot) && <KeyJourney preview={preview} names={names} />}
     </section>
   );
 }

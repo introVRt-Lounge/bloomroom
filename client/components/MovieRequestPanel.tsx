@@ -225,7 +225,7 @@ function MovieRequestPanel({ seedQuery = '', emphasize = false }: MovieRequestPa
             get a ping (movies keep channel announcements). Leave this tab open, or come back later
             - we will toast once it lands.
           </p>
-          <Checkbox
+          <Checkbox color="secondary"
             isSelected={toastConfirmed}
             onValueChange={setToastConfirmed}
             size="sm"

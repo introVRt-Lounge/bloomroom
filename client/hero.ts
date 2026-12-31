@@ -9,7 +9,21 @@ export default heroui({
         foreground: "#EFFFF8",
         focus: "#5EEAB0",
         primary: { DEFAULT: "#5EEAB0", foreground: "#071C19" },
-        secondary: { DEFAULT: "#6EB8FF", foreground: "#071C19" },
+        /* The whole scale: flat buttons read their text from it, and HeroUI's own is purple. */
+        secondary: {
+          50: "#0A2135",
+          100: "#0F3456",
+          200: "#1A5286",
+          300: "#2E74B8",
+          400: "#4C96E0",
+          500: "#6EB8FF",
+          600: "#8FC8FF",
+          700: "#AFD8FF",
+          800: "#CFE7FF",
+          900: "#EAF5FF",
+          DEFAULT: "#6EB8FF",
+          foreground: "#071C19",
+        },
         content1: "#12342E",
         content2: "#1C4A41",
         default: {

@@ -22,6 +22,7 @@ import {
     buildUpstreamImageUrl,
     ImageUrlOptions,
 } from "./imageUrl";
+import { cachedEmbeddedArt, extractEmbeddedArt } from "../audio/embeddedArt";
 import { mapItemToListItem, mapSearchHintToListItem } from "./listItems";
 import { filterSeasonItems } from "./browseNav";
 import { assertSafeJellyfinDeviceId, resolveJellyfinDeviceId } from "./deviceId";
@@ -957,6 +958,20 @@ export default class JellyfinClient {
     }
 
     /** Server-side fetch of a Jellyfin item image (credential stays here). */
+    /** The picture inside a track's own file, for a track Jellyfin has no image for. */
+    public async getEmbeddedArt(itemId: string, max: number): Promise<Buffer | null> {
+        return cachedEmbeddedArt(`${itemId}:${max}`, async () => {
+            const response = await getItemsApi(this._api).getItems({
+                userId: this.userId!,
+                ids: [itemId],
+                enableTotalRecordCount: false,
+            });
+            // Only audio: the first video stream of a film is the film.
+            if (response.data.Items?.[0]?.Type !== BaseItemKind.Audio) return null;
+            return extractEmbeddedArt(this.buildStaticAudioUrl(itemId), max);
+        });
+    }
+
     public async getItemImage(itemId: string, imageType: string, options: ImageUrlOptions = {}) {
         return withJellyfinAuthRetry(async () => {
             const url = buildUpstreamImageUrl(this.serverUrl, itemId, imageType, this.apiKey, options);

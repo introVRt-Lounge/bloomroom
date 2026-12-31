@@ -3,6 +3,7 @@
  * mint a file-backed capability.
  */
 
+import { extractEmbeddedArt } from "./embeddedArt";
 import { createWriteStream } from "fs";
 import { mkdir, rm, unlink, writeFile } from "fs/promises";
 import path from "path";
@@ -254,11 +255,14 @@ export async function runAlbumBakeJob(
     const fetchCover = async (
       itemIds: string[],
       dest: string,
+      ownFile?: string,
     ): Promise<void> => {
       for (const itemId of itemIds) {
         if (await tryFetchCover(itemId, dest)) return;
       }
-      await writeFallbackCover(dest);
+      const embedded = ownFile ? await extractEmbeddedArt(ownFile, 720) : null;
+      if (embedded) await writeFile(dest, embedded);
+      else await writeFallbackCover(dest);
     };
     if (visual.visualize) {
       await writeFallbackCover(coverPath);
@@ -366,7 +370,7 @@ export async function runAlbumBakeJob(
         let trackCover = coverCache.get(cacheKey);
         if (!trackCover) {
           trackCover = path.join(workDir, `cover-${track.itemId}.jpg`);
-          await fetchCover(candidates, trackCover);
+          await fetchCover(candidates, trackCover, raw);
           coverCache.set(cacheKey, trackCover);
         }
         imagePaths.push(trackCover);

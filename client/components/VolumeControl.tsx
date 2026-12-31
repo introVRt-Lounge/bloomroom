@@ -20,7 +20,7 @@ function VolumeControl({ className = '' }: { className?: string }) {
         {muted ? <SpeakerXMarkIcon className="h-6 w-6" /> : <SpeakerWaveIcon className="h-6 w-6" />}
       </Button>
       <div className="flex h-14 flex-1 items-center">
-        <Slider
+        <Slider color="secondary"
           aria-label="Playback volume"
           size="lg"
           minValue={0}

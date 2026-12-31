@@ -1384,6 +1384,16 @@ app.get("/img/:itemId", requireJellyfin, async (req, res) => {
         if (response.status === 404 && fallback && /^[A-Za-z0-9-]+$/.test(fallback)) {
             response = await art(fallback);
         }
+        if (response.status === 404 && sanitized.imageType === "Primary") {
+            const max = Math.max(sanitized.maxWidth ?? 0, sanitized.maxHeight ?? 0);
+            const embedded = await client.getEmbeddedArt(itemId, max);
+            if (embedded) {
+                res.setHeader("Content-Type", "image/jpeg");
+                res.setHeader("Cache-Control", imageCacheControl(null, { tagged: false }));
+                res.send(embedded);
+                return;
+            }
+        }
         if (response.status === 404 && fallback !== null) {
             // An empty image still fires the <img>'s error, which shows the placeholder.
             res.setHeader("Cache-Control", "private, max-age=300");

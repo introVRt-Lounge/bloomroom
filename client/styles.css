@@ -24,6 +24,16 @@ html.theme-bloomroom {
   --lounge-violet: #6eb8ff;
 }
 
+/*
+ * The mark is green and blue, so both carry weight (#370). Green is what you can
+ * press; blue is what is being shown: section labels, levels, progress, ticks
+ * and data.
+ */
+html.theme-bloomroom .lounge-eyebrow {
+  color: #6eb8ff;
+  font-weight: 600;
+}
+
 html.theme-bloomroom body {
   background-color: #071c19;
   color: #effff8;

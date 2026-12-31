@@ -381,7 +381,7 @@ function AlbumMintModal({
               </Button>
             </div>
           )}
-          <Checkbox
+          <Checkbox color="secondary"
             isSelected={visualize}
             onValueChange={setVisualize}
             size="sm"
@@ -390,7 +390,7 @@ function AlbumMintModal({
             Add visualizations to this bake
           </Checkbox>
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && (
-            <Checkbox
+            <Checkbox color="secondary"
               isSelected={crossfade}
               onValueChange={setCrossfade}
               size="sm"
@@ -400,7 +400,7 @@ function AlbumMintModal({
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
-            <Checkbox
+            <Checkbox color="secondary"
               isSelected={beatmatch}
               onValueChange={setBeatmatch}
               size="sm"
@@ -411,7 +411,7 @@ function AlbumMintModal({
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
-            <Checkbox
+            <Checkbox color="secondary"
               isSelected={continuous}
               onValueChange={setContinuous}
               size="sm"
@@ -422,7 +422,7 @@ function AlbumMintModal({
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 2 && crossfade && continuous && (
-            <Checkbox
+            <Checkbox color="secondary"
               isSelected={reorder}
               onValueChange={setReorder}
               size="sm"
@@ -433,7 +433,7 @@ function AlbumMintModal({
             </Checkbox>
           )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
-            <Checkbox
+            <Checkbox color="secondary"
               isSelected={keyShift}
               onValueChange={setKeyShift}
               size="sm"
@@ -464,7 +464,7 @@ function AlbumMintModal({
               <Progress
                 aria-label="Bake progress"
                 value={Math.max(0, Math.min(100, progress?.percent ?? 0))}
-                color="primary"
+                color="secondary"
                 showValueLabel
               />
               <p className="text-sm text-blue-300">{progress?.label}</p>
