@@ -75,8 +75,8 @@ export function renderAudition(opts: {
     render?: typeof crossfadeTrackWavs;
 }): Promise<string> {
     const name = createHash("sha1")
-        // "peaks" retires renders made before they carried their waveforms.
-        .update(JSON.stringify(["peaks", opts.itemIds, opts.window, opts.bassSwap]))
+        // The marker retires renders made before the echo out lost its bass (#404).
+        .update(JSON.stringify(["lowcut-echo", opts.itemIds, opts.window, opts.bassSwap]))
         .digest("hex");
     const file = path.join(auditionDir(), `${name}.wav`);
     const run = queue.then(async () => {

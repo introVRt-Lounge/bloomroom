@@ -372,6 +372,8 @@ function tapSteps(i: number): string[] {
 
 /** Level of each echo against the one before. */
 export const ECHO_DECAY = 0.7;
+/** Echoes lose their bass, so no kick repeats against the incoming track's (#404). */
+export const ECHO_HIGHPASS_HZ = 180;
 
 /** An echo out or a cut brings the next track in at full level; anything else crosses equal-power. */
 function curves(incoming: DjInput): string {
@@ -412,8 +414,8 @@ export function buildCrossfadeFilter(
         for (let n = 0; n < (head?.times ?? 0); n += 1) parts.push(cut(0, head!.sec));
         parts.push("anull");
         for (let n = 0; n < (tail?.times ?? 0); n += 1) {
-            // The whole beat rings, kick and all, starting at its own level.
-            const ring = tail!.kind === "echo" ? `,volume=${at(ECHO_DECAY ** n)}` : "";
+            // The beat rings without its bass, starting at its own level.
+            const ring = tail!.kind === "echo" ? `,volume=${at(ECHO_DECAY ** n)},highpass=f=${ECHO_HIGHPASS_HZ}:poles=2` : "";
             parts.push(cut(length - tail!.sec, length) + ring);
         }
         steps.push(`[${i}:a]${gain},asplit=${parts.length}${parts.map((_, n) => `[r${i}_${n}]`).join("")}`);
