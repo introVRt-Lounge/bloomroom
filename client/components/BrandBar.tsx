@@ -8,7 +8,7 @@ function BrandBar() {
   return (
     <div className="border-b border-gray-700">
       <div className="max-w-6xl mx-auto px-4 sm:px-8 flex items-center justify-between gap-3">
-        <Link to="/" className="flex items-center min-h-14 shrink-0">
+        <Link to="/" className="flex items-center min-h-12 shrink-0">
           <img src="/assets/logo-dark.svg" alt={site.productName} className="h-8 sm:h-9 w-auto" />
         </Link>
         {site.communityName && (

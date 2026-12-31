@@ -101,7 +101,9 @@ function ItemPage() {
         {loading
           ? 'Loading item…'
           : mintItem
-            ? `Mint a stream URL for “${mintItem.name}”.`
+            ? site.features.vrchatMint
+              ? `Mint a stream URL for “${mintItem.name}”.`
+              : `Start a synced room for “${mintItem.name}”.`
             : 'Deep link from Jellyfin.'}
       </p>
 
