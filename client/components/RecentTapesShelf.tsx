@@ -9,7 +9,19 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Card, CardBody, Input, addToast } from '@heroui/react';
+import {
+  Button,
+  Card,
+  CardBody,
+  Input,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  addToast,
+} from '@heroui/react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
@@ -61,6 +73,10 @@ function lifeLabel(tape: Tape): string {
 
 function RecentTapesShelf() {
   const cart = useMixCart();
+  const navigate = useNavigate();
+  const { libraryId } = useParams();
+  /** A tape waiting on what to do with the tracks already in the cart. */
+  const [asking, setAsking] = useState<Tape | null>(null);
   const [tapes, setTapes] = useState<Tape[]>([]);
   const [copied, setCopied] = useState('');
   const [namedOnly, setNamedOnly] = useState(false);
@@ -133,15 +149,28 @@ function RecentTapesShelf() {
     load();
   };
 
-  // The entry holds the order, so editing it is just refilling the cart.
-  const editOrder = (tape: Tape) => {
-    cart.addMany(
+  // The entry holds the order, so editing it is refilling the cart and going to the Mix page.
+  const loadTape = (tape: Tape, mode: 'replace' | 'add') => {
+    setAsking(null);
+    cart.editTape(
+      { tapeId: tape.id, title: tape.name || tape.label },
       (tape.requested ?? []).map((track) => ({
         itemId: track.itemId,
         name: track.name,
         artist: track.artist,
       })),
+      mode,
     );
+    navigate(`/listen/${libraryId}/mix`);
+    window.scrollTo(0, 0);
+  };
+
+  const editOrder = (tape: Tape) => {
+    const wanted = (tape.requested ?? []).map((track) => track.itemId).join(',');
+    const have = cart.tracks.map((track) => track.itemId).join(',');
+    // Tracks already picked are never thrown away without asking.
+    if (have && have !== wanted) setAsking(tape);
+    else loadTape(tape, 'replace');
   };
 
   return (
@@ -287,6 +316,30 @@ function RecentTapesShelf() {
           )}
         </CardBody>
       </Card>
+
+      <Modal isOpen={Boolean(asking)} onClose={() => setAsking(null)}>
+        <ModalContent>
+          <ModalHeader>Your mix cart already has tracks</ModalHeader>
+          <ModalBody>
+            <p className="text-sm">
+              It holds {cart.count} {cart.count === 1 ? 'track' : 'tracks'}. Replace them with “
+              {asking?.name || asking?.label}”, or add the tape’s tracks after them? Undo brings back
+              what you had.
+            </p>
+          </ModalBody>
+          <ModalFooter className="flex-wrap">
+            <Button variant="light" onPress={() => setAsking(null)}>
+              Cancel
+            </Button>
+            <Button variant="flat" onPress={() => asking && loadTape(asking, 'add')}>
+              Add after them
+            </Button>
+            <Button color="primary" onPress={() => asking && loadTape(asking, 'replace')}>
+              Replace them
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
 
       {/* Recall mints the same kind of capability as any other mix bake. */}
       <AlbumMintModal

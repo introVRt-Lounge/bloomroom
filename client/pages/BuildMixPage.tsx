@@ -29,6 +29,7 @@ import { useMixCart } from '../MixCartContext';
 import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
 import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
 import MixCartPanel from '../components/MixCartPanel';
+import EditHintNote from '../components/EditHintNote';
 import VolumeControl from '../components/VolumeControl';
 import ListenTabs from '../components/ListenTabs';
 import GenreRadio from '../components/GenreRadio';
@@ -614,6 +615,22 @@ function BuildMixPage() {
         <h1 className="text-2xl sm:text-3xl font-bold">Build a mix</h1>
         <VolumeControl className="ml-auto sm:w-80" />
       </header>
+      {cart.editing && (
+        <section
+          aria-label="Editing a tape"
+          className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-primary bg-gray-800 p-3"
+        >
+          <p id="editing-tape" className="min-w-0 flex-1 basis-64 text-sm" role="status">
+            <span className="block break-words font-semibold">Editing “{cart.editing.title}”</span>
+            <span className="text-gray-300">
+              The original tape and its link stay as they are. Finishing makes a new tape.
+            </span>
+          </p>
+          <Button size="sm" variant="flat" onPress={cart.stopEditing}>
+            Stop editing, keep these tracks
+          </Button>
+        </section>
+      )}
       <p className="hidden sm:block text-sm text-gray-400 mb-3">
         Type to find tracks, not albums. Arrow keys move, Right and Left open and close a song's versions, Enter adds, Ctrl+Enter auditions from
         30% in. While a track plays, its button skips {SKIP_SECONDS} seconds.
@@ -766,12 +783,16 @@ function BuildMixPage() {
             ref={searchRef}
             type="search"
             aria-label="Search tracks"
+            aria-describedby={cart.editing ? 'editing-tape edit-hint-search' : undefined}
             placeholder="Track, artist or album…"
             value={q}
             onChange={(e) => patchParams({ q: e.target.value })}
             onKeyDown={onSearchKey}
             startContent={<MagnifyingGlassIcon className="w-4 h-4" />}
           />
+          <EditHintNote hint="search" point="up" className="mt-2">
+            1. Search and add more tracks for your mix, with the Add button on each song.
+          </EditHintNote>
           <p className="mt-2 text-sm text-gray-400">
             {busy
               ? 'Searching…'

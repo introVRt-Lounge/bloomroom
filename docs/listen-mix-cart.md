@@ -189,8 +189,11 @@ stored row never goes stale.
 
 The **Recent tapes** shelf on the Listen library page shows what a tape was, how many
 tracks actually made it, when it was recorded, how much life the link has left, and whether it
-carried visuals or crossfades — with copy, kill, and *Edit this order* (which refills the cart,
-since the entry already holds the running order).
+carried visuals or crossfades, with copy, kill, and *Edit this order*. That loads the tape's tracks
+in their running order and opens the Mix page, which names the tape being edited and points to the
+two next steps: add tracks, then *Review & make link*. The original tape and its link are not
+changed; finishing records a new tape. If the cart already holds other tracks it asks first whether
+to replace them or add after them, and Undo restores what was there.
 
 Reuse and the ledger cannot disagree: liveness comes from the capability record in both cases,
 and the ledger only adds what it remembers on top.
