@@ -5,7 +5,7 @@
  * mid-build does not drop the set.
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJsonWithRetry } from '../src/httpRetry';
 import { CART_MAX_RUNTIME_MS, TICKS_PER_MS } from '../src/audio/listenCue';
 
@@ -28,6 +28,26 @@ const STORAGE_KEY = 'listen.mixCart.v1';
 /** The cart as it was when it was last recorded, so it can be brought back (#362). */
 const RECORDED_KEY = 'listen.mixCart.recorded.v1';
 
+/** The tape whose order is being edited. The tape itself is never changed (#419). */
+export type EditingTape = {
+  tapeId: string;
+  title: string;
+  dismissed?: Partial<Record<EditHint, boolean>>;
+};
+
+export type EditHint = 'search' | 'finish';
+
+const EDITING_KEY = 'listen.mixCart.editing.v1';
+
+function readEditing(): EditingTape | null {
+  try {
+    const row = JSON.parse(window.localStorage.getItem(EDITING_KEY) || 'null');
+    return row && typeof row.tapeId === 'string' && typeof row.title === 'string' ? row : null;
+  } catch {
+    return null;
+  }
+}
+
 export type MixCart = {
   tracks: MixCartTrack[];
   count: number;
@@ -39,6 +59,11 @@ export type MixCart = {
   has: (itemId: string) => boolean;
   add: (track: MixCartTrack) => void;
   addMany: (tracks: MixCartTrack[]) => void;
+  /** Load a tape's order to edit, in place of the cart or added to it. */
+  editTape: (tape: EditingTape, tracks: MixCartTrack[], mode: 'replace' | 'add') => void;
+  editing: EditingTape | null;
+  stopEditing: () => void;
+  dismissHint: (hint: EditHint) => void;
   /** The version of this song already in the cart, if any. */
   versionOf: (song: string | null | undefined) => MixCartTrack | undefined;
   /** Put this version where the other version of its song sits. */
@@ -127,9 +152,23 @@ export function cartIdsFromSearch(search: string): string[] {
 
 export function MixCartProvider({ children }: { children: React.ReactNode }) {
   const [tracks, setTracks] = useState<MixCartTrack[]>(() => readStored());
-  const [undoState, setUndoState] = useState<{ tracks: MixCartTrack[]; action: string } | null>(
-    null,
-  );
+  const [undoState, setUndoState] = useState<{
+    tracks: MixCartTrack[];
+    action: string;
+    editing: EditingTape | null;
+  } | null>(null);
+  const [editing, setEditingState] = useState<EditingTape | null>(readEditing);
+  const editingRef = useRef(editing);
+  const setEditing = useCallback((next: EditingTape | null) => {
+    editingRef.current = next;
+    setEditingState(next);
+    try {
+      if (next) window.localStorage.setItem(EDITING_KEY, JSON.stringify(next));
+      else window.localStorage.removeItem(EDITING_KEY);
+    } catch {
+      // Only the reminder of what is being edited is lost.
+    }
+  }, []);
 
   const [recorded, setRecorded] = useState<MixCartTrack[] | null>(() => {
     const stored = readStored(RECORDED_KEY);
@@ -151,9 +190,10 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       if (!same || !current.length) return current;
       setRecorded(current);
       setUndoState(null);
+      setEditing(null);
       return [];
     });
-  }, []);
+  }, [setEditing]);
 
   useEffect(() => {
     try {
@@ -166,13 +206,15 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
   /** Every mutation snapshots the order it replaced, so undo is always one tap away. */
   const mutate = useCallback(
     (action: string, next: (current: MixCartTrack[]) => MixCartTrack[]) => {
+      const before = editingRef.current;
       setTracks((current) => {
         const updated = next(current);
-        if (updated !== current) setUndoState({ tracks: current, action });
+        if (updated !== current) setUndoState({ tracks: current, action, editing: before });
+        if (!updated.length) setEditing(null);
         return updated;
       });
     },
-    [],
+    [setEditing],
   );
 
   const addMany = useCallback(
@@ -182,6 +224,34 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       );
     },
     [mutate],
+  );
+
+  const editTape = useCallback(
+    (tape: EditingTape, incoming: MixCartTrack[], mode: 'replace' | 'add') => {
+      mutate('Loaded a tape', (current) =>
+        appendCartTracks(mode === 'add' ? current : [], incoming),
+      );
+      setEditing(tape);
+      // A tape remembers names, not lengths: fetch the rest so the run time is right.
+      const ids = incoming.map((track) => track.itemId).join(',');
+      fetchJsonWithRetry<{ tracks?: MixCartTrack[] }>(`/listen/cart/tracks?ids=${encodeURIComponent(ids)}`)
+        .then((data) => {
+          if (!Array.isArray(data.tracks)) return;
+          const found = new Map(data.tracks.map((track) => [track.itemId, track]));
+          setTracks((current) =>
+            current.map((track) => {
+              const full = found.get(track.itemId);
+              return full
+                ? { ...track, runtimeTicks: full.runtimeTicks, albumId: full.albumId }
+                : track;
+            }),
+          );
+        })
+        .catch(() => {
+          // The tracks are loaded; only their lengths are unknown.
+        });
+    },
+    [mutate, setEditing],
   );
 
   // Carts saved before #279 hold the album artist for compilation tracks.
@@ -291,6 +361,13 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       has: (itemId: string) => tracks.some((track) => track.itemId === itemId),
       add: (track: MixCartTrack) => addMany([track]),
       addMany,
+      editTape,
+      editing: tracks.length ? editing : null,
+      stopEditing: () => setEditing(null),
+      dismissHint: (hint: EditHint) => {
+        const current = editingRef.current;
+        if (current) setEditing({ ...current, dismissed: { ...current.dismissed, [hint]: true } });
+      },
       versionOf: (song) => (song ? tracks.find((track) => track.song === song) : undefined),
       swapVersion: (next: MixCartTrack) =>
         mutate('Swapped a version', (current) =>
@@ -323,12 +400,13 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       undo: () => {
         if (!undoState) return;
         setTracks(undoState.tracks);
+        setEditing(undoState.editing);
         setUndoState(null);
       },
       canUndo: undoState != null,
       lastAction: undoState?.action ?? null,
     };
-  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded]);
+  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded, editTape, editing, setEditing]);
 
   return <MixCartContext.Provider value={value}>{children}</MixCartContext.Provider>;
 }

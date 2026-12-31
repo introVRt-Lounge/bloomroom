@@ -39,6 +39,7 @@ import {
 import { moveCartTrack, useMixCart, type MixCartTrack } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
+import EditHintNote from './EditHintNote';
 import { unlockChime } from '../mixBuddyChime';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import JoinAudition, { type TryAnotherResult } from './setReview/JoinAudition';
@@ -135,6 +136,12 @@ function MixCartPanel() {
   const tried = useRef(new Set<string>());
   /** The last swap made from a join, so it can be named and taken back. */
   const [swapped, setSwapped] = useState<{ out: MixCartTrack; inId: string; reorder: boolean } | null>(null);
+
+  // Editing a tape keeps its running order unless the listener asks for another.
+  const editingId = cart.editing?.tapeId;
+  useEffect(() => {
+    if (editingId) setReorder(false);
+  }, [editingId]);
 
   const ids = cart.tracks.map((track) => track.itemId);
   const idKey = ids.join(',');
@@ -520,7 +527,7 @@ function MixCartPanel() {
   return (
     <>
       {/* Keeps the fixed bar from covering the end of the page. */}
-      <div className="h-20" aria-hidden="true" />
+      <div className={cart.editing ? 'h-36' : 'h-20'} aria-hidden="true" />
       {/* Summary bar: counts and one way in. Rows live in the editor. */}
       {cart.count === 0 ? (
         <aside
@@ -556,6 +563,9 @@ function MixCartPanel() {
         aria-label="Mix cart"
         className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
+        <EditHintNote hint="finish" point="down" className="mb-2 ml-auto">
+          2. When the tracks are right, press Review &amp; make link.
+        </EditHintNote>
         <div className="flex w-full items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="lounge-eyebrow">Mix cart</p>
@@ -579,7 +589,12 @@ function MixCartPanel() {
             }}>
             Mix buddy
           </Button>
-          <Button size="sm" color="primary" onPress={() => setEditorOpen(true)}>
+          <Button
+            size="sm"
+            color="primary"
+            aria-describedby={cart.editing ? 'edit-hint-finish' : undefined}
+            onPress={() => setEditorOpen(true)}
+          >
             Review &amp; make link
           </Button>
         </div>
