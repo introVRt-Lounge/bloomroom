@@ -10,9 +10,9 @@
 import type { DjTrackReport } from "./djAnalyze";
 import { camelotCode, compatibleKeys, keyRelation, planKeyShifts, type KeyRelation } from "./camelot";
 import {
+    artistParts,
     chooseSetOrder,
-    sameArtist,
-    sameSong,
+    normalizeTitle,
     selectIncompatibleTracks,
     tempoScore,
     transitionScore,
@@ -343,7 +343,12 @@ export function fixMix(
             const before = neighbour(i - 1);
             const after = neighbour(i + 1);
             const anchors = before || after ? [] : tracks.filter((t) => !problems.swap.has(t.itemId)).map(orderable);
-            const others = tracks.filter((t) => t !== out).map(orderable);
+            // What the rest of the cart already holds, gathered once per slot: asking
+            // track by track across the whole library stalled the server (#302).
+            const others = tracks.filter((t) => t !== out);
+            const songs = new Set(others.map((t) => t.song).filter(Boolean));
+            const titles = new Set(others.map((t) => normalizeTitle(t.name)).filter(Boolean));
+            const artists = new Set(others.flatMap((t) => artistParts(t.artist)));
 
             const ranked = pool
                 .filter((c) => !used.has(c.itemId))
@@ -352,12 +357,13 @@ export function fixMix(
                     const beside = [before, after, ...anchors.slice(0, 1)].filter(Boolean) as OrderableTrack[];
                     const fits = (x: OrderableTrack) =>
                         tempoScore(x.bpm, as.bpm) > 0 && keyRelation(x.key, as.key) !== "clash";
-                    if (!beside.every(fits) || others.some((o) => sameSong(o, as))) return null;
+                    if (!beside.every(fits)) return null;
+                    if ((as.song && songs.has(as.song)) || titles.has(normalizeTitle(as.name))) return null;
                     let score = 0;
                     if (before) score += transitionScore(before, as);
                     if (after) score += transitionScore(as, after);
                     for (const x of anchors) score += transitionScore(x, as) / anchors.length;
-                    if (others.some((o) => sameArtist(o, as))) score -= 20;
+                    if (artistParts(as.artist).some((part) => artists.has(part))) score -= 20;
                     return { c, score };
                 })
                 .filter(Boolean) as Array<{ c: Candidate; score: number }>;

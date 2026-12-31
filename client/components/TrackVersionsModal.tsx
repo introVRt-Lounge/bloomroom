@@ -7,6 +7,7 @@ import {
   upsertAlbumReadyWatch,
 } from '../../src/request/albumReadyNotify';
 import { formatRuntime } from '../formatRuntime';
+import { apiFetch, failureReason } from '../../src/httpRetry';
 
 const TICKS_PER_SECOND = 10_000_000;
 const STATUS_POLL_MS = 15_000;
@@ -47,9 +48,7 @@ interface Fetch {
 const length = (seconds: number) => formatRuntime(seconds * TICKS_PER_SECOND);
 
 async function readJson<T>(res: Response): Promise<T> {
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || 'Something went wrong.');
-  return body as T;
+  return (await res.json()) as T;
 }
 
 function watchForReady(id: string, title: string) {
@@ -89,7 +88,7 @@ function TrackVersionsModal({
   const query = subject ? new URLSearchParams(subject).toString() : '';
 
   const readFetches = useCallback(() => {
-    fetch(`/api/track-versions/fetches?libraryId=${encodeURIComponent(libraryId)}`)
+    apiFetch(`/api/track-versions/fetches?libraryId=${encodeURIComponent(libraryId)}`)
       .then((res) => readJson<{ fetches: Fetch[] }>(res))
       .then((body) => setFetches(body.fetches))
       .catch(() => undefined);
@@ -100,10 +99,10 @@ function TrackVersionsModal({
     setError('');
     if (!query) return;
     let cancelled = false;
-    fetch(`/api/track-versions?${query}`)
+    apiFetch(`/api/track-versions?${query}`)
       .then((res) => readJson<{ held: Held[]; versions: Version[] }>(res))
       .then((body) => !cancelled && setData(body))
-      .catch((err: Error) => !cancelled && setError(err.message));
+      .catch((err: unknown) => !cancelled && setError(failureReason(err)));
     readFetches();
     const timer = window.setInterval(readFetches, STATUS_POLL_MS);
     return () => {
@@ -116,7 +115,7 @@ function TrackVersionsModal({
     setBusy(version.id);
     setError('');
     try {
-      const body = await fetch('/api/track-versions', {
+      const body = await apiFetch('/api/track-versions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...subject, versionId: version.id }),
@@ -125,7 +124,7 @@ function TrackVersionsModal({
       addToast({ title: body.message, color: 'success' });
       readFetches();
     } catch (err) {
-      setError((err as Error).message);
+      setError(failureReason(err));
     } finally {
       setBusy('');
     }

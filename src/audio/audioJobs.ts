@@ -185,6 +185,13 @@ async function updateJob(
     return next;
 }
 
+/** Bakes this process is working on now; a restart would lose them. */
+const running = new Set<string>();
+
+export function runningAudioJobs(): number {
+    return running.size;
+}
+
 export function startAudioJob(jobId: string): void {
     if (!runner) {
         void updateJob(jobId, {
@@ -196,6 +203,7 @@ export function startAudioJob(jobId: string): void {
     const job = jobs.get(jobId);
     if (!job) return;
 
+    running.add(jobId);
     void (async () => {
         try {
             await updateJob(jobId, {
@@ -241,7 +249,7 @@ export function startAudioJob(jobId: string): void {
             });
             await recordFinishedJob(jobId);
         }
-    })();
+    })().finally(() => running.delete(jobId));
 }
 
 /**

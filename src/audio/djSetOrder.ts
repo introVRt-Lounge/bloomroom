@@ -86,14 +86,29 @@ export function energyScore(aLufs: number | null, bLufs: number | null): number 
     return ENERGY_POINTS * Math.max(0, 0.6 + changeDb / ENERGY_DROP_DB);
 }
 
-function normalizeTitle(name: string | null): string {
-    return (name || "")
+/** A swap search asks about the same few thousand strings millions of times (#302). */
+function remember<T>(work: (text: string) => T): (text: string | null) => T {
+    const known = new Map<string, T>();
+    return (text) => {
+        const key = text || "";
+        let value = known.get(key);
+        if (value === undefined) {
+            if (known.size >= 100_000) known.clear();
+            value = work(key);
+            known.set(key, value);
+        }
+        return value;
+    };
+}
+
+export const normalizeTitle = remember((name) =>
+    name
         .toLowerCase()
         // Strip remix and edit markers so two versions of one track still match.
         .replace(/[([][^)\]]*(remix|mix|edit|version|dub|rework|bootleg)[^)\]]*[)\]]/g, "")
         .replace(/[^a-z0-9]+/g, " ")
-        .trim();
-}
+        .trim(),
+);
 
 export function sameSong(a: OrderableTrack, b: OrderableTrack): boolean {
     if (a.song && a.song === b.song) return true;
@@ -103,13 +118,13 @@ export function sameSong(a: OrderableTrack, b: OrderableTrack): boolean {
 }
 
 /** A collaboration counts for each artist on it. */
-function artistParts(artist: string | null): string[] {
-    return (artist || "")
+export const artistParts = remember((artist) =>
+    artist
         .toLowerCase()
         .split(/[,;]|\s(?:feat\.?|ft\.|featuring)\s/)
         .map((part) => part.trim())
-        .filter(Boolean);
-}
+        .filter(Boolean),
+);
 
 export function sameArtist(a: OrderableTrack, b: OrderableTrack): boolean {
     const right = new Set(artistParts(b.artist));
