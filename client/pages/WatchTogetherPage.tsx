@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams, useLocation } from 'react-router-dom';
+import { Link, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { Button } from '@heroui/react';
 import Hls from 'hls.js';
 import WatchPreparePie, {
@@ -116,7 +116,7 @@ function WatchTogetherPage() {
       }
     }
     if (!hostSecretRef.current) {
-      setError('Missing host secret. Open the host URL from the create response.');
+      setError('This browser is not set up as the host. Open the host link you got when you started the room.');
     }
   }, [isHostRoute, sessionId, searchParams]);
 
@@ -412,7 +412,11 @@ function WatchTogetherPage() {
       }
       if (msg.type === 'error') {
         const code = String(msg.code || 'error');
-        setError(code);
+        setError(
+          code === 'REVOKED' || code === 'EXPIRED' || code === 'NOT_FOUND'
+            ? 'This room has closed.'
+            : code,
+        );
         if (code === 'REVOKED' || code === 'EXPIRED' || code === 'NOT_FOUND') {
           tearDownMedia();
           ws.close();
@@ -547,6 +551,22 @@ function WatchTogetherPage() {
     window.setTimeout(() => setJoinCopied(false), 2500);
   };
 
+  // No room to show: say why and offer the way back, without a loading ring under it.
+  if (error && !session) {
+    return (
+      <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
+        <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
+        <h1 className="text-2xl sm:text-3xl font-bold mb-2">No room here</h1>
+        <p className="mb-4" role="alert">
+          {error}
+        </p>
+        <Link to="/" className="inline-flex min-h-12 items-center font-semibold underline">
+          Back to Watch
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="p-4 sm:px-8 sm:pt-4 sm:pb-8 max-w-4xl mx-auto">
       <p className="lounge-eyebrow mb-2">{site.playTogetherLabel}</p>
@@ -565,7 +585,10 @@ function WatchTogetherPage() {
 
       {error && error !== prepareModel.error && error !== prepareModel.label && (
         <div className="text-red-400 mb-4" role="alert">
-          {error}
+          {error}{' '}
+          <Link to="/" className="inline-flex min-h-12 items-center font-semibold underline">
+            Back to Watch
+          </Link>
         </div>
       )}
 

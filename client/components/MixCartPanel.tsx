@@ -40,6 +40,7 @@ import { moveCartTrack, useMixCart, type MixCartTrack } from '../MixCartContext'
 import AlbumMintModal from './AlbumMintModal';
 import MixBuddyModal from './MixBuddyModal';
 import EditHintNote from './EditHintNote';
+import MixHint from './MixHint';
 import { unlockChime } from '../mixBuddyChime';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import JoinAudition, { type TryAnotherResult } from './setReview/JoinAudition';
@@ -527,7 +528,7 @@ function MixCartPanel() {
   return (
     <>
       {/* Keeps the fixed bar from covering the end of the page. */}
-      <div className={cart.editing ? 'h-36' : 'h-20'} aria-hidden="true" />
+      <div className={cart.editing ? 'h-48' : 'h-36'} aria-hidden="true" />
       {/* Summary bar: counts and one way in. Rows live in the editor. */}
       {cart.count === 0 ? (
         <aside
@@ -563,11 +564,12 @@ function MixCartPanel() {
         aria-label="Your mix"
         className="fixed bottom-0 inset-x-0 mb-[var(--nav-bottom,0px)] z-40 border-t border-gray-700 bg-gray-900/95 backdrop-blur px-3 py-2 sm:px-6"
       >
+        {!cart.editing && <MixHint libraryId={tapesId} />}
         <EditHintNote hint="finish" point="down" className="mb-2 ml-auto">
           2. When the tracks are right, press Review &amp; record.
         </EditHintNote>
-        <div className="flex w-full items-center gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <div className="min-w-0 flex-1 basis-40">
             <p className="lounge-eyebrow">Your mix</p>
             <p className="truncate text-sm text-gray-300" data-testid="mix-cart-summary">
               {`${cart.count} ${cart.count === 1 ? 'track' : 'tracks'} · ${formatSpanMs(cart.totalMs)}`}
