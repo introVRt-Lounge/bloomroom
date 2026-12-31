@@ -25,6 +25,17 @@ source of each published by their builder. If you need it, open an issue. Their
 replacement by the Alpine packages is tracked in
 [#384](https://github.com/introVRt-Lounge/bloomroom/issues/384).
 
+### Visual presets in the Discord Activity
+
+`/app/dist/activity/presets/` holds MilkDrop presets as converted by Jordan Berg in
+[butterchurn-presets](https://github.com/jberg/butterchurn-presets) (MIT for the
+package). The presets themselves were written by many MilkDrop authors, named in
+each preset's title, and were in almost all cases released without a licence; the
+projectM project's
+[preset pack notice](https://github.com/projectM-visualizer/presets-cream-of-the-crop/blob/master/LICENSE.md)
+treats them as public domain and removes any an author asks it to. Authors: open
+an issue to have one removed here.
+
 ## Analyser image (`bloomroom-dj-analyze`)
 
 **For non-commercial use only**, because of the madmom model files.

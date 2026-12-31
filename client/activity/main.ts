@@ -2,6 +2,7 @@
 import "./style.css";
 import { signIn } from "./discord";
 import { mixView, type MixView } from "./mix";
+import { visuals } from "./visuals";
 import { projectPositionSec, type WatchPlayState } from "../../src/watchTogether/playState";
 
 type Track = { name: string | null; artist: string | null; startMs: number; by?: string };
@@ -53,6 +54,18 @@ const mix = mixView({
     send: (message) => command(message),
     session: () => session,
     onClip: (playing) => (video.muted = playing),
+});
+
+const pictures = visuals({
+    media: video,
+    canvas: el<HTMLCanvasElement>("visuals"),
+    button: el<HTMLButtonElement>("visuals-toggle"),
+    playing: () => {
+        if (!tape || !joined) return null;
+        const at = video.currentTime * 1000 + 500;
+        const track = tape.tracks.filter((t) => t.startMs <= at).length;
+        return `${tape.id}:${track}`;
+    },
 });
 
 function showTab(which: "tape" | "mix") {
@@ -116,6 +129,7 @@ function showTape(next: Tape | null) {
         video.removeAttribute("src");
         video.hidden = joinButton.hidden = controls.hidden = true;
         joined = false;
+        pictures.refresh();
         return;
     }
     video.src = `/media/${session}/${tape.id}`;
@@ -134,6 +148,7 @@ function showTape(next: Tape | null) {
         item.append(button);
         list.append(item);
     }
+    pictures.refresh();
 }
 
 function connect() {
@@ -185,8 +200,12 @@ joinButton.onclick = async () => {
     await video.play().catch(() => undefined);
     joined = true;
     follow();
+    void pictures.begin();
 };
-toggle.onclick = () => command({ type: state?.paused ? "play" : "pause" });
+toggle.onclick = () => {
+    void pictures.begin();
+    command({ type: state?.paused ? "play" : "pause" });
+};
 seek.oninput = () => {
     dragging = true;
     clock.textContent = time(Number(seek.value));

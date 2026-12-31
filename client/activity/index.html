@@ -15,7 +15,10 @@
       </nav>
       <section id="tape-view">
       <button id="source" class="ghost" type="button" hidden></button>
-      <video id="tape" playsinline preload="auto" hidden></video>
+      <div class="stage">
+        <video id="tape" playsinline preload="auto" hidden></video>
+        <canvas id="visuals" width="640" height="360" aria-hidden="true" hidden></canvas>
+      </div>
       <button id="join" type="button" hidden>Join the listening</button>
       <section id="controls" hidden>
         <div class="transport">
@@ -23,6 +26,7 @@
           <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position" />
           <span id="clock">0:00</span>
         </div>
+        <button id="visuals-toggle" class="ghost" type="button" hidden></button>
         <ol id="tracks"></ol>
       </section>
       </section>
