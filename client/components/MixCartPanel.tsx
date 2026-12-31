@@ -859,7 +859,7 @@ function MixCartPanel() {
                   <>
                     <p className="font-semibold">
                       {proposal.position
-                        ? `Move ${proposal.name} to number ${proposal.position}.`
+                        ? `Better spot found: move ${proposal.name} to number ${proposal.position}.`
                         : `Moving ${proposal.name} makes the mix worse.`}{' '}
                       Now: {tallyWords(proposal.effect.before)}. After:{' '}
                       {tallyWords(proposal.effect.after)}.

@@ -88,11 +88,15 @@ test("offers a better spot for a weak join and moves only on confirm", async ({ 
     });
     await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
     await page.getByRole("button", { name: "Move it anyway" }).click();
-    await page.getByRole("button", { name: "Find a better spot" }).click();
+    await page.setViewportSize({ width: 1280, height: 960 });
+    const find = page.getByRole("button", { name: "Find a better spot" });
+    await find.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: "test-results/better-spot-before.png" });
+    await find.click();
     const ask = page.getByRole("alertdialog", { name: "Check this move" });
-    await expect(ask).toContainText("Move Sunrise to number 3. Now: 1 smooth, 1 risky. After: 2 smooth, 0 risky.");
+    await expect(ask).toContainText("Better spot found: move Sunrise to number 3. Now: 1 smooth, 1 risky. After: 2 smooth, 0 risky.");
     expect((await order(page))[0]).toBe("Sunrise");
-    await page.screenshot({ path: "test-results/better-spot.png" });
+    await page.screenshot({ path: "test-results/better-spot-after.png" });
     await ask.getByRole("button", { name: "Move it", exact: true }).click();
     await expect.poll(() => order(page)).toEqual(NAMES);
 });
