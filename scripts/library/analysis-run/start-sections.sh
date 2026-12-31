@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# (Re)start SongFormer and the CPU extras.
-# usage: start-sections.sh <GPUs for SongFormer, e.g. 1 or 0,1> <extras workers>
+# (Re)start SongFormer, the CPU extras and the CNN key pass.
+# usage: start-sections.sh <GPUs for SongFormer, e.g. 1 or 0,1> <extras workers> [key workers, default 14]
 # GPUs are numbered as nvidia-smi lists them.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -16,4 +16,7 @@ for i in "${!gpus[@]}"; do
 done
 for n in $(seq 0 $(($2 - 1))); do
     OMP_NUM_THREADS=1 nohup nice /data/venv-cpu/bin/python extras.py manifest.jsonl --data /data --shard "$n/$2" >"/data/logs/extras-$n.log" 2>&1 &
+done
+for n in $(seq 0 $((${3:-14} - 1))); do
+    OMP_NUM_THREADS=1 nohup nice /data/venv-cpu/bin/python extras.py manifest.jsonl --data /data --keys --shard "$n/${3:-14}" >"/data/logs/keys-$n.log" 2>&1 &
 done

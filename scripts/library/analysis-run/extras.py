@@ -8,7 +8,12 @@ file per track. Each comes from the standard tool for it:
   loudness     EBU R128 integrated, range and true peak (ffmpeg ebur128)
   fingerprint  Chromaprint (fpcalc), as AcoustID uses
 
-    extras.py manifest.jsonl --data /data --shard 0/8
+  madmomKey    madmom's CNN key recogniser, the key source chosen in #277
+
+    extras.py manifest.jsonl --data /data --shard 0/8 [--keys]
+
+`--keys` adds `madmomKey` to the records the other measurements have made; it
+is a pass of its own, so tracks measured before it existed get it too.
 """
 
 import argparse
@@ -51,6 +56,59 @@ def measure(es, path):
     return {"essentiaKeys": keys, "loudness": loudness(path), "chromaprint": json.loads(fingerprint.stdout)}
 
 
+FLATS = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
+
+
+def sharp(label):
+    """"Db major" as "C# major", the spelling of the stored keys."""
+    tonic, mode = label.split()
+    return f"{FLATS.get(tonic, tonic)} {mode}"
+
+
+def add_keys(rows, data, out, current):
+    import madmom
+    from madmom.features.key import CNNKeyRecognitionProcessor, key_prediction_to_label
+
+    recognise = CNNKeyRecognitionProcessor()
+    analyzer = f"madmom-cnnkey/{madmom.__version__}"
+    seen = set()
+    while True:
+        waiting = 0
+        worked = False
+        for row in rows:
+            item = row["itemId"]
+            result, error = out / f"{item}.json", out / f"{item}.keyerr"
+            if item in seen or error.exists() or (data / "fetch-errors" / item).exists():
+                continue
+            # The other pass writes first, so that only one writer has the file.
+            if not (data / "audio" / item).exists() or not (result.exists() or (out / f"{item}.err").exists()):
+                waiting += 1
+                continue
+            record = json.loads(result.read_text()) if result.exists() else {
+                "itemId": item, "runtimeTicks": row["runtimeTicks"]}
+            if "madmomKey" not in record:
+                current.value = item.encode()
+                try:
+                    label = key_prediction_to_label(recognise(str(data / "audio" / item)))
+                    record["madmomKey"] = {"key": sharp(label), "analyzer": analyzer}
+                    part = out / f"{item}.part"
+                    part.write_text(json.dumps(record))
+                    os.replace(part, result)
+                except Exception as exc:  # one bad file must not end a long run
+                    error.write_text(f"{type(exc).__name__}: {exc}")
+                worked = True
+            seen.add(item)
+        if not worked and (not waiting or not (fetching() or measuring())):
+            return
+        if not worked:
+            time.sleep(30)
+
+
+def measuring():
+    """Whether the other measurements are still making records."""
+    return subprocess.run(["pgrep", "-f", "[e]xtras[.]py manifest.jsonl --data [^ ]+ --shard"], capture_output=True).returncode == 0
+
+
 def work(rows, data, out, current):
     import essentia
     import essentia.standard as es
@@ -89,6 +147,7 @@ def main():
     parser.add_argument("manifest")
     parser.add_argument("--data", required=True)
     parser.add_argument("--shard", default="0/1", help="this worker / number of workers")
+    parser.add_argument("--keys", action="store_true", help="add madmom's CNN key instead")
     args = parser.parse_args()
     mine, of = map(int, args.shard.split("/"))
 
@@ -102,12 +161,12 @@ def main():
     # in a child, and set aside whichever track takes it down.
     current = multiprocessing.Array("c", 64)
     while True:
-        child = multiprocessing.Process(target=work, args=(rows, data, out, current))
+        child = multiprocessing.Process(target=add_keys if args.keys else work, args=(rows, data, out, current))
         child.start()
         child.join()
         if child.exitcode not in (-signal.SIGSEGV, -signal.SIGABRT, -signal.SIGFPE):
             raise SystemExit(child.exitcode)
-        (out / f"{current.value.decode()}.err").write_text(f"crashed the measurement: signal {-child.exitcode}")
+        (out / f"{current.value.decode()}.{'keyerr' if args.keys else 'err'}").write_text(f"crashed the measurement: signal {-child.exitcode}")
 
 
 if __name__ == "__main__":

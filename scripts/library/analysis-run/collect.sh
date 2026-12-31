@@ -40,8 +40,9 @@ while true; do
         detail="BPM/key: $ok done, $bad damaged or unreadable, $gone missing from disk; sections $sections"
     else
         done_=$sections
+        cnn=$(remote 'grep -l madmomKey /data/extras/*.json 2>/dev/null | wc -l') || true
         read -r scale vocals < <(remote 'cd /data; echo "$(ls sections/scale 2>/dev/null | grep -c "jams$") $(ls vocals/htdemucs 2>/dev/null | grep -c "npy$")"') || true
-        detail="SongFormer $sections, SCALE ${scale:-0}, vocals ${vocals:-0}, keys/loudness $extras, $gone missing from disk"
+        detail="SongFormer $sections, SCALE ${scale:-0}, vocals ${vocals:-0}, keys/loudness $extras, CNN key ${cnn:-0}, $gone missing from disk"
     fi
     hapi job update "$session" "$job" --done "$done_" --total "$total" --detail "$detail" >/dev/null || true
     echo "$(date -Is) phase=$phase done=$done_ ok=$ok bad=$bad gone=$gone sections=$sections extras=$extras" >>"$state/collect.log"
