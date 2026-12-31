@@ -16,6 +16,7 @@ import {
   Select,
   SelectItem,
   Slider,
+  Spinner,
 } from '@heroui/react';
 import { BackwardIcon, ForwardIcon, MagnifyingGlassIcon, StopIcon } from '@heroicons/react/24/outline';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
@@ -146,7 +147,7 @@ function BuildMixPage() {
   const unfollowRef = useRef<() => void>(() => undefined);
   const positionRef = useRef(0);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   // Bumped on every new search, so a late page from the old one is dropped.
   const generation = useRef(0);
@@ -584,6 +585,8 @@ function BuildMixPage() {
       if (treeKey(e.key, cursor)) e.preventDefault();
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // The rows still on screen answer the previous search.
+      if (busy) return;
       const line = lines[cursor];
       // Ctrl/Cmd+Enter auditions instead of adding; plain Enter is the hot path.
       if (line && (e.ctrlKey || e.metaKey)) preview(line.row);
@@ -866,7 +869,16 @@ function BuildMixPage() {
 
           </div>
 
-          <ul ref={listRef} className="relative mt-1" style={{ height: virtualizer.getTotalSize() }}>
+          {/* Old results are about to be replaced: covered and inert until then (#358). */}
+          <div ref={listRef} className={`relative mt-1 ${busy ? 'min-h-48' : ''}`} aria-busy={busy}>
+          {busy && (
+            <div className="absolute inset-0 z-20 bg-background/70" data-testid="searching">
+              <div className="sticky top-48 flex justify-center pt-8">
+                <Spinner size="lg" label="Searching…" />
+              </div>
+            </div>
+          )}
+          <ul inert={busy} className="relative" style={{ height: virtualizer.getTotalSize() }}>
             {virtualRows.map((item) => {
               const i = item.index;
               const { row, level, parent } = lines[i];
@@ -923,6 +935,7 @@ function BuildMixPage() {
               );
             })}
           </ul>
+          </div>
 
           {loadingMore && <p className="py-3 text-center text-sm text-gray-500">Loading more…</p>}
           {moreError && (

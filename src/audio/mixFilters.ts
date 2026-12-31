@@ -23,24 +23,29 @@ export function factMatches(fact: TrackFact, ranges: Array<[number, number]>, ke
 }
 
 /** The `only` option for a track search, or undefined when neither filter is set. */
-export function factFilter(bpm: unknown, key: unknown) {
+export function factFilter(bpm: unknown, key: unknown, known?: Map<string, TrackFact>) {
     const ranges = parseBpmRanges(bpm);
     const list = typeof key === "string" ? compatibleKeys(key) : [];
     const keys = list.length ? new Set(list.map((row) => row.key)) : null;
     if (!ranges.length && !keys) return undefined;
-    const facts = trackFacts();
+    const facts = known ?? trackFacts();
     return {
         signature: JSON.stringify([ranges, key ?? "", factsGeneration()]),
         ids: () => [...facts].filter(([, fact]) => factMatches(fact, ranges, keys)).map(([id]) => id),
     };
 }
 
-/** Add tempo and key to result rows, naming each key's relation to the chosen one. */
+/**
+ * Add tempo and key to result rows, naming each key's relation to the chosen one.
+ *
+ * `trackFacts()` checks every stored grid for changes (about 70 ms on 40,000
+ * tracks), so a request that calls this more than once passes `facts` in (#358).
+ */
 export function withFacts<T extends { itemId: string }>(
     rows: T[],
     chosenKey: unknown,
+    facts: Map<string, TrackFact> = trackFacts(),
 ): Array<T & TrackFact & { keyRelation: KeyRelation | null }> {
-    const facts = trackFacts();
     return rows.map((row) => {
         const fact = facts.get(row.itemId);
         return {
