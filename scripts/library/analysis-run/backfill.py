@@ -42,6 +42,7 @@ def more_audio_coming(data):
 
 def beat(rows, data):
     import numpy as np
+    import torch
     from beat_this.inference import Audio2Frames
 
     import run
@@ -77,6 +78,8 @@ def beat(rows, data):
                 result.parent.mkdir(parents=True, exist_ok=True)
                 error.write_text(f"{type(exc).__name__}: {exc}")
                 print(f"FAILED {item}: {exc}", flush=True)
+            # A long track leaves gigabytes cached that SongFormer needs.
+            torch.cuda.empty_cache()
             worked = True
         if not worked:
             if not waiting or not more_audio_coming(data):
