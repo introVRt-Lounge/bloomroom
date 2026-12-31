@@ -103,6 +103,12 @@ least-squares fit of beat index to time, taken locally around each cue point,
 recovers the period to a fraction of a millisecond - and a uniform grid is what
 a deck plays anyway.
 
+Beats are numbered by count, so one beat the tracker skipped or doubled shifts
+every number after it. The fit therefore runs over the evenly spaced beats
+around the join and stops at the first break (#376). If the tempo moves inside
+that run, the join's own beats are fitted instead, provided they run at the
+track's usual tempo.
+
 ### How a join is built
 
 1. Fit each track's grid locally around its cue point. A fit residual above

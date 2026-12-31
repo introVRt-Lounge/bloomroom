@@ -382,13 +382,45 @@ describe("selectUnfitRows", () => {
         return wobbly;
     };
 
+    /** A plan whose fit at one end of one track is bad, whatever the cue search would pick. */
+    const looseEnd = (row, end, lineup = 3) => {
+        const plan = planDjSet(Array.from({ length: lineup }, () => report({ beats: 400 })));
+        plan.rows[row][end] = { ...plan.rows[row][end], residualRmsMs: MAX_FIT_RESIDUAL_MS + 20 };
+        return plan;
+    };
+
     it("flags a bad fit at cue-in even when cue-out is clean (#250)", () => {
-        const plan = planDjSet([report({ beats: 400 }), looseBetween(80, 120, 600, 0.12), report({ beats: 400 })]);
-        const row = plan.rows[1];
-        assert.ok(row.entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the entry must be loose");
-        assert.ok(row.grid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the exit must be clean");
+        const plan = looseEnd(1, "entryGrid");
         assert.deepEqual(selectUnfitRows(plan), [1]);
-        assert.match(describeUnfitReason(row), /unreliable at cue-in/);
+        assert.match(describeUnfitReason(plan.rows[1]), /unreliable at cue-in/);
+    });
+
+    it("keeps a track whose skipped beat is nowhere near a join (#376)", () => {
+        const skipped = report({ beats: 600 });
+        skipped.beats.splice(200, 1);
+        const plan = planDjSet([report({ beats: 400 }), skipped, report({ beats: 400 })]);
+        const row = plan.rows[1];
+        assert.ok(row.grid.residualRmsMs < 10, `exit fit ${row.grid.residualRmsMs}ms`);
+        assert.ok(row.entryGrid.residualRmsMs < 10, `entry fit ${row.entryGrid.residualRmsMs}ms`);
+        assert.ok(row.track.playMs >= MIN_PLAYABLE_MS, `${row.track.playMs}`);
+        assert.deepEqual(selectUnfitRows(plan), []);
+    });
+
+    it("does not lock a join onto a stretch at some other tempo (#376)", () => {
+        const track = report({ beats: 400, bpm: 140 });
+        // A run the tracker followed at 125 BPM, wobbling around it.
+        for (let i = 64; i < track.beats.length; i += 1) {
+            track.beats[i] = track.beats[63] + (i - 63) * 0.48 + (i % 2 ? 0.04 : -0.04) * (i > 100 ? 1 : 0);
+        }
+        track.medianBpm = 140;
+        assert.equal(gridSteady(track, 300), false);
+    });
+
+    it("exits a quiet but steady track late rather than on its one early loud stretch (#376)", () => {
+        const quiet = report({ beats: 700, quietOutroBeats: 600 });
+        const row = planDjSet([report({ beats: 400 }), quiet, report({ beats: 400 })]).rows[1];
+        assert.ok(row.track.playMs >= MIN_PLAYABLE_MS, `${row.track.playMs}`);
+        assert.ok(row.track.playMs <= MAX_PLAYABLE_MS + 1000, `${row.track.playMs}`);
     });
 
     it("ignores loose beats that are never played (#254)", () => {
@@ -401,33 +433,29 @@ describe("selectUnfitRows", () => {
         assert.deepEqual(selectUnfitRows(plan), []);
     });
 
-    it("rejects a bad overlap that a long clean fit would average away (#254)", () => {
-        // Quiet throughout, so the cue search falls back to the last phrase
-        // without asking whether its beats are steady.
+    it("exits before a loose tail rather than on it (#376)", () => {
         const tail = looseBetween(352, 385, 400, 0.05);
         tail.beatLoudness.fill(0.1);
         const plan = planDjSet([report({ beats: 400 }), tail, report({ beats: 400 })]);
-        assert.equal(plan.rows[1].cues.cueOutBeat, 352, "the fixture must cue out onto the loose run");
+        assert.ok(plan.rows[1].cues.cueOutBeat + 32 <= 352, `${plan.rows[1].cues.cueOutBeat}`);
+        assert.deepEqual(selectUnfitRows(plan), []);
+    });
+
+    it("rejects a track with no steady place to leave from (#254)", () => {
+        const plan = planDjSet([report({ beats: 400 }), looseBetween(40, 400), report({ beats: 400 })]);
         assert.deepEqual(selectUnfitRows(plan), [1]);
-        assert.match(describeUnfitReason(plan.rows[1]), /unreliable at cue-out/);
+        assert.match(describeUnfitReason(plan.rows[1]), /grid unreliable/);
     });
 
     it("does not gate the opener's cue-in fit, which no join uses (#254)", () => {
-        const plan = planDjSet([looseBetween(80, 120, 600, 0.12), report({ beats: 400 })]);
-        const row = plan.rows[0];
-        assert.ok(row.entryGrid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the entry must be loose");
-        assert.ok(row.grid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the exit must be clean");
+        const plan = looseEnd(0, "entryGrid", 2);
         assert.deepEqual(selectUnfitRows(plan), []);
         assert.match(describeExemptFit(plan), /first track cue-in fit/);
     });
 
     it("ignores the last track's exit fit, and says so (#250)", () => {
-        const plan = planDjSet([report({ beats: 400 }), report({ beats: 400 }), looseBetween(256, 320)]);
-        const row = plan.rows[2];
-        assert.ok(row.grid.residualRmsMs > MAX_FIT_RESIDUAL_MS, "the exit must be loose");
-        assert.ok(row.entryGrid.residualRmsMs <= MAX_FIT_RESIDUAL_MS, "the entry must be clean");
+        const plan = looseEnd(2, "grid");
         assert.deepEqual(selectUnfitRows(plan), []);
-        assert.ok(plan.worstFitResidualMs <= MAX_FIT_RESIDUAL_MS);
         assert.match(describeExemptFit(plan), /last track exit fit/);
         assert.equal(describeExemptFit(planDjSet([report({ beats: 400 })])), null);
     });
@@ -459,11 +487,8 @@ describe("selectUnfitRows", () => {
         assert.equal(hopeless.rows.length, 2);
     });
 
-    it("flags a track whose only solid cue window is too short to register (#242)", () => {
-        // Loud for the first quarter, then quiet for the rest: cuePoints has
-        // nowhere solid to cue out to but near the start, the same shape as the
-        // 52 s-out-of-8-minutes track that triggered this rule.
-        const short = report({ beats: 400, quietOutroBeats: 300 });
+    it("flags a track too short to hold a window worth playing (#242)", () => {
+        const short = report({ beats: 200 });
         const plan = planDjSet([report({ beats: 400 }), short, report({ beats: 400 })]);
         assert.ok(plan.rows[1].track.playMs < MIN_PLAYABLE_MS, "the fixture itself must cue out short");
         assert.deepEqual(selectUnfitRows(plan), [1]);

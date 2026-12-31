@@ -131,6 +131,67 @@ export function gridTimeSec(grid: BeatGrid, beatIndex: number): number {
     return grid.offsetSec + grid.periodSec * beatIndex;
 }
 
+/** A beat interval this far from its neighbours' is a skipped or doubled beat. */
+const BEAT_BREAK = 0.2;
+/** A grid fitted on a join alone must run at the track's own tempo, within this. */
+const JOIN_TEMPO_TOLERANCE = 0.03;
+
+function medianInterval(beats: number[], from: number, to: number): number {
+    const gaps: number[] = [];
+    for (let i = Math.max(1, from); i < Math.min(to, beats.length); i += 1) gaps.push(beats[i] - beats[i - 1]);
+    gaps.sort((a, b) => a - b);
+    return gaps[Math.floor(gaps.length / 2)] ?? 0;
+}
+
+/** Furthest any beat of the join sits from the grid, in milliseconds. */
+function joinErrorMs(grid: BeatGrid, beats: number[], start: number, length: number): number {
+    let worst = 0;
+    for (let i = start; i <= start + length && i < beats.length; i += 1) {
+        worst = Math.max(worst, Math.abs(beats[i] - gridTimeSec(grid, i)) * 1000);
+    }
+    return worst;
+}
+
+/**
+ * The grid of the join that starts at `start`, fitted on the evenly spaced
+ * beats around it within `from`..`to` (exclusive). Beats are numbered by count,
+ * so one skipped or doubled beat shifts every number after it, and a fit that
+ * crosses it fails a join that is itself steady (#376).
+ */
+export function joinGrid(
+    beats: number[],
+    start: number,
+    lengthBeats = TRANSITION_BEATS,
+    from = start - FIT_SPAN_BEATS,
+    to = start + FIT_SPAN_BEATS,
+): BeatGrid | null {
+    const low = Math.max(0, from);
+    const high = Math.min(beats.length, to);
+    const period = medianInterval(beats, start + 1, start + lengthBeats + 1);
+    if (!(period > 0)) return fitBeatGrid(beats, { from: low, to: high });
+    const even = (i: number) => Math.abs(beats[i] - beats[i - 1] - period) <= BEAT_BREAK * period;
+    let first = Math.max(low, start);
+    while (first > low && even(first)) first -= 1;
+    let end = Math.min(high, start + lengthBeats + 1);
+    while (end < high && even(end)) end += 1;
+    const wide = fitBeatGrid(beats, { from: first, to: end });
+    // The planner's gate reads the whole fit's residual, so a wide fit has to hold as a whole too.
+    if (wide && wide.residualRmsMs <= GRID_TOLERANCE_MS && joinErrorMs(wide, beats, start, lengthBeats) <= GRID_TOLERANCE_MS) {
+        return wide;
+    }
+    // The tempo moves somewhere in that run: the join only needs its own beats.
+    const narrow = fitBeatGrid(beats, { from: start, to: Math.min(high, start + lengthBeats + 1) });
+    const usual = medianInterval(beats, 1, beats.length);
+    if (
+        narrow &&
+        joinErrorMs(narrow, beats, start, lengthBeats) <= GRID_TOLERANCE_MS &&
+        Math.abs(narrow.periodSec - usual) <= JOIN_TEMPO_TOLERANCE * usual
+    ) {
+        return narrow;
+    }
+    return fitBeatGrid(beats, { from: low, to: high });
+}
+
 /** Downbeats that begin a phrase, as beat indexes. */
 export function phraseStarts(report: DjTrackReport, phraseBars = PHRASE_BARS): number[] {
     const downbeats: number[] = [];
@@ -150,13 +211,9 @@ export function gridSteady(
     startBeat: number,
     lengthBeats = TRANSITION_BEATS,
 ): boolean {
-    const grid = fitBeatGrid(report.beats, { around: startBeat });
-    if (!grid) return false;
     if (startBeat < 0 || startBeat + lengthBeats >= report.beats.length) return false;
-    for (let i = startBeat; i <= startBeat + lengthBeats; i += 1) {
-        if (Math.abs(report.beats[i] - gridTimeSec(grid, i)) * 1000 > GRID_TOLERANCE_MS) return false;
-    }
-    return true;
+    const grid = joinGrid(report.beats, startBeat, lengthBeats);
+    return grid != null && joinErrorMs(grid, report.beats, startBeat, lengthBeats) <= GRID_TOLERANCE_MS;
 }
 
 export type DjCuePoints = {
@@ -171,8 +228,9 @@ export type DjCuePoints = {
 };
 
 /**
- * Enter one phrase before the first section that holds up on its own, leave on
- * the last phrase boundary that still has core either side of it.
+ * Enter one phrase before the first section that holds up on its own. Leave on
+ * the last phrase boundary that still has core either side of it, else on the
+ * last steady one; either way, not before the window is worth playing.
  */
 export function cuePoints(
     report: DjTrackReport,
@@ -183,6 +241,8 @@ export function cuePoints(
         minLoud?: number;
         /** Longest a cue-in to cue-out span may run, in seconds (#242). */
         maxPlayableSec?: number;
+        /** An exit that leaves a shorter window is taken only when there is no other. */
+        minPlayableSec?: number;
     } = {},
 ): DjCuePoints {
     const transitionBeats = opts.transitionBeats ?? TRANSITION_BEATS;
@@ -199,7 +259,8 @@ export function cuePoints(
         return loudBeats / transitionBeats >= 0.9 && gridSteady(report, start, transitionBeats);
     };
 
-    const dropBeat = starts.find(solid) ?? starts[0] ?? 0;
+    const steady = (start: number): boolean => gridSteady(report, start, transitionBeats);
+    const dropBeat = starts.find(solid) ?? starts.find(steady) ?? starts[0] ?? 0;
     let cueInBeat = dropBeat;
     let foundIn = starts.some(solid);
     if (opts.keepIntro) {
@@ -223,27 +284,21 @@ export function cuePoints(
     // The actual exit time a caller computes runs transitionBeats past this
     // cue point (the join itself), so the cap has to leave room for that tail
     // or the real span still overshoots it.
+    // Cue-in to the end of the exit join. An opener plays from the top of the
+    // file, so its intro counts too.
+    const windowSec = (b: number): number =>
+        report.beats[Math.min(b + transitionBeats, beats - 1)] - (opts.keepIntro ? 0 : report.beats[cueInBeat]);
     const cappedStarts =
         opts.maxPlayableSec != null
-            ? starts.filter((b) => {
-                if (b <= cueInBeat) return true;
-                const exitBeat = Math.min(b + transitionBeats, beats - 1);
-                // An opener plays from the top of the file, so its intro counts too.
-                const from = opts.keepIntro ? 0 : report.beats[cueInBeat];
-                return report.beats[exitBeat] - from <= opts.maxPlayableSec!;
-            })
+            ? starts.filter((b) => b <= cueInBeat || windowSec(b) <= opts.maxPlayableSec!)
             : starts;
-    let cueOutBeat = cappedStarts.length ? cappedStarts[cappedStarts.length - 1] : (starts.length ? starts[starts.length - 1] : 0);
-    let foundOut = false;
-    for (let i = cappedStarts.length - 1; i >= 0; i -= 1) {
-        const candidate = cappedStarts[i];
-        if (candidate <= cueInBeat) break;
-        if (solid(candidate) && solid(candidate - transitionBeats)) {
-            cueOutBeat = candidate;
-            foundOut = true;
-            break;
-        }
-    }
+    const exits = cappedStarts.filter((b) => b > cueInBeat && steady(b));
+    const longEnough = exits.filter((b) => windowSec(b) >= (opts.minPlayableSec ?? 0));
+    const core = [...longEnough].reverse().find((b) => solid(b) && solid(b - transitionBeats));
+    const chosen = core ?? longEnough[longEnough.length - 1] ?? exits[exits.length - 1];
+    const cueOutBeat =
+        chosen ?? (cappedStarts.length ? cappedStarts[cappedStarts.length - 1] : (starts[starts.length - 1] ?? 0));
+    const foundOut = chosen != null;
     return {
         cueInBeat,
         dropBeat,
