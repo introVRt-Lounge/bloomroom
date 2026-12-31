@@ -50,19 +50,19 @@ test("shows cassettes by default and remembers the list", async ({ page }) => {
 test("each cassette keeps the row's actions and notes, by keyboard too", async ({ page }) => {
     const shelf = await open(page);
     const items = shelf.locator("li:has(> .cassette)");
-    for (const name of ["Copy link", "Extend", "Kill", "Edit this order", "Make link again", "Rename"]) {
+    for (const name of ["Copy link", "Extend", "Turn off link", "Edit a copy", "Record again", "Rename"]) {
         await expect(items.nth(0).getByRole("button", { name, exact: true })).toBeVisible();
     }
     await expect(items.nth(1)).toContainText("Unnamed tape");
-    await expect(items.nth(1).getByRole("button", { name: "Name this set" })).toBeVisible();
-    await expect(items.nth(2)).toContainText("Link killed");
+    await expect(items.nth(1).getByRole("button", { name: "Name this tape" })).toBeVisible();
+    await expect(items.nth(2)).toContainText("Link off");
     await expect(items.nth(3)).toContainText("Expired");
     await items.nth(4).locator("summary").press("Enter");
     await expect(items.nth(4)).toContainText("the baker fell over");
     await items.nth(2).locator("summary").press("Enter");
     await expect(items.nth(2)).toContainText("the file is missing");
-    await items.nth(1).getByRole("button", { name: "Name this set" }).press("Enter");
-    await expect(items.nth(1).getByLabel("Set name")).toBeFocused();
+    await items.nth(1).getByRole("button", { name: "Name this tape" }).press("Enter");
+    await expect(items.nth(1).getByLabel("Tape name")).toBeFocused();
 });
 
 test("hides dead tapes until asked, in both views, and remembers", async ({ page }) => {
@@ -76,7 +76,7 @@ test("hides dead tapes until asked, in both views, and remembers", async ({ page
     await expect(shelf).toContainText("sleep");
     await shelf.getByRole("button", { name: "Hide dead tapes (3)" }).click();
     await expect(shelf).not.toContainText("sleep");
-    await shelf.getByRole("button", { name: "Show named sets" }).click();
+    await shelf.getByRole("button", { name: "Show named tapes" }).click();
     await expect(shelf).toContainText("sleep");
 });
 
@@ -94,7 +94,7 @@ for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone
         expect([...new Set(sizes)]).toHaveLength(1);
         // Nothing on a label is clipped out of the meta line.
         expect(await shelf.locator(".cassette-meta").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
-        await shelf.locator("li", { hasText: "Link killed" }).first().getByRole("button", { name: "Show full name" }).press("Enter");
+        await shelf.locator("li", { hasText: "Link off" }).first().getByRole("button", { name: "Show full name" }).press("Enter");
         await expect(page.getByRole("dialog")).toContainText("the second half");
         await page.keyboard.press("Escape");
         await expect(page.getByRole("dialog")).toHaveCount(0);

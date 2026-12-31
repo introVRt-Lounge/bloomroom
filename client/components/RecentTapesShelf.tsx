@@ -1,5 +1,5 @@
 /**
- * Recent tapes: the Listen bake history, and the named sets kept out of it.
+ * Recent tapes: the Listen recording history, and the named tapes kept out of it.
  *
  * A finished bake used to die with the tab, and an expired link looked exactly
  * like a failed one. Entries outlive their capability so a dead link can
@@ -22,6 +22,7 @@ import {
   ModalHeader,
   addToast,
 } from '@heroui/react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
@@ -89,7 +90,7 @@ function labelDate(iso: string): string {
 }
 
 function lifeLabel(tape: Tape): string {
-  if (tape.status === 'revoked') return 'Killed';
+  if (tape.status === 'revoked') return 'Link off';
   if (tape.status === 'failed') return tape.error || 'Failed';
   if (tape.status === 'expired') return 'Expired';
   if (!tape.expiresAt) return 'Link live';
@@ -144,7 +145,7 @@ function RecentTapesShelf() {
       })
       .catch((err) => {
         setTapes([]);
-        addToast({ title: `Could not load recent pressings. ${failureReason(err)}`, color: 'danger' });
+        addToast({ title: `Could not load your tapes. ${failureReason(err)}`, color: 'danger' });
       });
   }, [namedOnly]);
 
@@ -152,7 +153,7 @@ function RecentTapesShelf() {
   useEffect(load, [load, cart.recorded]);
 
   if (tapes.length === 0 && !namedOnly) {
-    return <p className="text-sm text-gray-400">No tapes yet. Every link you make from a mix is kept here.</p>;
+    return <p className="text-sm text-gray-400">No tapes yet. Every tape you record from a mix is kept here.</p>;
   }
 
   // A killed, expired or failed tape is hidden until asked for, never removed.
@@ -191,7 +192,7 @@ function RecentTapesShelf() {
     if (!tape.proxyId) return;
     await apiFetch(`/streams/${tape.proxyId}/revoke`, { method: 'POST' }, { repeatable: true })
       .then(() => {
-        if (!showDead && !namedOnly) addToast({ title: 'Link killed. The tape is under Show dead tapes.' });
+        if (!showDead && !namedOnly) addToast({ title: 'Link turned off. The tape is under Show dead tapes.' });
       })
       .catch((err) => addToast({ title: `Link still live. ${failureReason(err)}`, color: 'danger' }));
     load();
@@ -249,7 +250,7 @@ function RecentTapesShelf() {
               Extend
             </Button>
             <Button size="sm" variant="light" color="danger" className={cell} onPress={() => revoke(tape)}>
-              Kill
+              Turn off link
             </Button>
           </>
         ) : (
@@ -258,10 +259,10 @@ function RecentTapesShelf() {
         {orderable ? (
           <>
             <Button size="sm" variant="light" className={cell} onPress={() => editOrder(tape)}>
-              Edit this order
+              Edit a copy
             </Button>
             <Button size="sm" variant="flat" className={cell} onPress={() => setRecall(tape)}>
-              {tape.status === 'live' ? 'Make link again' : 'Make link'}
+              Record again
             </Button>
           </>
         ) : (
@@ -273,7 +274,7 @@ function RecentTapesShelf() {
           className={cell}
           onPress={() => setNaming({ id: tape.id, value: tape.name || '' })}
         >
-          {tape.name ? 'Rename' : 'Name this set'}
+          {tape.name ? 'Rename' : 'Name this tape'}
         </Button>
       </span>
     );
@@ -285,7 +286,7 @@ function RecentTapesShelf() {
         <Input
           size="sm"
           autoFocus
-          aria-label="Set name"
+          aria-label="Tape name"
           placeholder="sleep, afterparty, last Friday"
           value={naming.value}
           onValueChange={(value) => setNaming({ id: tape.id, value })}
@@ -328,7 +329,7 @@ function RecentTapesShelf() {
   return (
     <section id="recent-tapes" aria-label="Recent tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{namedOnly ? 'Named sets' : 'Recent tapes'}</h2>
+        <h2 className="text-lg font-semibold">{namedOnly ? 'Named tapes' : 'Recent tapes'}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <ButtonGroup size="sm" role="group" aria-label="View tapes as">
             {(['cassettes', 'list'] as const).map((option) => (
@@ -344,13 +345,13 @@ function RecentTapesShelf() {
             ))}
           </ButtonGroup>
           <Button size="sm" variant="light" onPress={() => setNamedOnly((only) => !only)}>
-            {namedOnly ? 'Show all tapes' : 'Show named sets'}
+            {namedOnly ? 'Show all tapes' : 'Show named tapes'}
           </Button>
         </div>
       </div>
       <p className="text-sm text-gray-400 mb-3">
         {namedOnly
-          ? 'Named sets are kept even after history rolls over. Make link again records the same order.'
+          ? 'Named tapes are kept even as older ones drop away. Record again uses the same track order.'
           : 'Every tape is kept, including dead ones. Name one to keep it.'}
       </p>
       {!namedOnly && dead.length > 0 && (
@@ -358,7 +359,7 @@ function RecentTapesShelf() {
           <Button size="sm" variant="flat" aria-pressed={showDead} onPress={() => chooseShowDead(!showDead)}>
             {showDead ? 'Hide' : 'Show'} dead tapes ({dead.length})
           </Button>
-          {hiddenNamed && <span>Named ones are also under Show named sets.</span>}
+          {hiddenNamed && <span>Named ones are also under Show named tapes.</span>}
         </div>
       )}
       {view === 'cassettes' && shown.length > 0 ? (
@@ -404,7 +405,7 @@ function RecentTapesShelf() {
         <CardBody>
           {shown.length === 0 ? (
             <p className="text-sm text-gray-400">
-              {namedOnly ? 'No named sets yet. Name a tape below to keep it as a set.' : 'No live tapes right now.'}
+              {namedOnly ? 'No named tapes yet. Name a tape to keep it.' : 'No live tapes right now.'}
             </p>
           ) : (
             <ul className="divide-y divide-gray-700">
@@ -457,7 +458,7 @@ function RecentTapesShelf() {
 
       <Modal isOpen={Boolean(asking)} onClose={() => setAsking(null)}>
         <ModalContent>
-          <ModalHeader>Your mix cart already has tracks</ModalHeader>
+          <ModalHeader>Your mix already has tracks</ModalHeader>
           <ModalBody>
             <p className="text-sm">
               It holds {cart.count} {cart.count === 1 ? 'track' : 'tracks'}. Replace them with “
@@ -487,10 +488,10 @@ function RecentTapesShelf() {
           load();
         }}
         albumId={recall?.id || 'named-set'}
-        albumName={recall?.name || recall?.label || 'Set'}
+        albumName={recall?.name || recall?.label || 'Tape'}
         trackCount={recall?.requested.length || 0}
         streamPath="/listen/cart/stream"
-        heading={recall?.name ? `Make link for "${recall.name}"` : 'Make link for this set'}
+        heading={recall?.name ? `Record "${recall.name}" again` : 'Record this tape again'}
         bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId) }}
         initialTracks={(recall?.requested || []).map((track) => ({
           itemId: track.itemId,

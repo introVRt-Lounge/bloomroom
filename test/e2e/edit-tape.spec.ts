@@ -51,7 +51,7 @@ async function open(page: Page, cart: unknown[] = []) {
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
 }
 
-const edit = (page: Page) => page.getByRole("button", { name: "Edit this order" }).click();
+const edit = (page: Page) => page.getByRole("button", { name: "Edit a copy" }).click();
 const summary = (page: Page) => page.getByTestId("mix-cart-summary");
 
 test("lands on the Mix page with both steps, and they can be dismissed", async ({ page }) => {
@@ -84,7 +84,7 @@ test("lands on the Mix page with both steps, and they can be dismissed", async (
 test("asks before replacing picked tracks, and Undo brings them back", async ({ page }) => {
     await open(page, [OTHER]);
     await edit(page);
-    const dialog = page.getByRole("dialog", { name: "Your mix cart already has tracks" });
+    const dialog = page.getByRole("dialog", { name: "Your mix already has tracks" });
     await expect(dialog).toBeVisible();
     await shot(page, "3-ask");
 

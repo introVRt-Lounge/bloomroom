@@ -28,7 +28,7 @@ type Props = {
 const STAMPS: Record<CassetteState, string | null> = {
   live: null,
   expired: 'Expired',
-  revoked: 'Link killed',
+  revoked: 'Link off',
   failed: 'Failed',
 };
 

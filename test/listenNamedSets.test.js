@@ -104,16 +104,16 @@ describe("named set wiring", () => {
 
     it("names, renames, and clears from the shelf", () => {
         assert.match(shelf, /\/listen\/ledger\/\$\{id\}\/name/);
-        assert.match(shelf, /Name this set/);
+        assert.match(shelf, /Name this tape/);
         assert.match(shelf, /Rename/);
         assert.match(shelf, /Remove name/);
         assert.match(shelf, /sleep, afterparty, last Friday/);
     });
 
     it("recalls a set by pressing the same order through the bake path", () => {
-        assert.match(shelf, /Make link for this set/);
+        assert.match(shelf, /Record this tape again/);
         assert.match(shelf, /streamPath="\/listen\/cart\/stream"/);
         assert.match(shelf, /trackIds: \(recall\?\.requested \|\| \[\]\)\.map\(\(track\) => track\.itemId\)/);
-        assert.match(shelf, /Show named sets/);
+        assert.match(shelf, /Show named tapes/);
     });
 });
