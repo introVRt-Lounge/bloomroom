@@ -56,6 +56,13 @@ export default withMermaid(
                     ],
                 },
                 {
+                    text: "IntroVRt Lounge service",
+                    items: [
+                        { text: "Terms of Service", link: "/terms" },
+                        { text: "Privacy Policy", link: "/privacy" },
+                    ],
+                },
+                {
                     text: "Reference",
                     collapsed: true,
                     items: [
