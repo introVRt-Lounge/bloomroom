@@ -413,6 +413,12 @@ of the beat intervals near the median, left out when under 80% of them agree.
 The command only reads, and logs in under its
 own device id so the running server stays signed in.
 
+All times, including the Serato markers, are on ffmpeg's gapless timeline. Serato
+counts more of an MP3: a writer adds the Xing/Info header frame (if there is one)
+and the samples ffmpeg trims to BeatGrid and cue positions, 51 ms on a typical
+LAME file. FLAC needs no shift
+([#267](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/267)).
+
 ## Analysing a whole library at once
 
 The nightly pre-warm keeps up with new arrivals. A backlog of thousands of
