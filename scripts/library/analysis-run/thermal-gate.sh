@@ -6,7 +6,12 @@
 # been enough: hold the fetcher and exit nonzero, for a person to look.
 # usage: thermal-gate.sh <user@vm> <ssh key> [media mount point]
 set -uo pipefail
-vm=$1 key=$2 mount=${3:-/mnt/drives/media_10tb}
+# Settings for your machines: an untracked host.env beside this script (see
+# host.env.example), or the file named by ANALYSIS_RUN_ENV.
+config=${ANALYSIS_RUN_ENV:-$(dirname "$0")/host.env}
+# shellcheck source=/dev/null
+[ -f "$config" ] && . "$config"
+vm=$1 key=$2 mount=${3:-${DJ_MEDIA_MOUNT:?set it in $config or pass it}}
 PAUSE_ABOVE=${DJ_PAUSE_ABOVE:-58}
 RESUME_BELOW=${DJ_RESUME_BELOW:-52}
 STOP_ABOVE=${DJ_STOP_ABOVE:-62}

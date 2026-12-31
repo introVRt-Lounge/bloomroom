@@ -30,7 +30,7 @@ describe("OCI HLS bake mode config", () => {
         const cfg = buildOciHlsPublishConfig({
             ...baseCreds,
             OCI_HLS_BAKE_MODE: "dffmpeg",
-            DFFMPEG_COORDINATOR_URL: "http://100.127.140.34:18000",
+            DFFMPEG_COORDINATOR_URL: "http://192.0.2.10:18000",
             DFFMPEG_CLIENT_ID: "estate-client",
             DFFMPEG_HMAC_KEY: Buffer.from("x".repeat(32)).toString("base64"),
             DFFMPEG_FANOUT_PATH_VAR: "Fanout",
@@ -40,7 +40,7 @@ describe("OCI HLS bake mode config", () => {
         });
         assert.equal(cfg.bakeMode, "dffmpeg");
         assert.equal(cfg.dffmpeg.enabled, true);
-        assert.equal(cfg.dffmpeg.coordinatorUrl, "http://100.127.140.34:18000");
+        assert.equal(cfg.dffmpeg.coordinatorUrl, "http://192.0.2.10:18000");
         assert.equal(cfg.dffmpeg.pathVar, "Fanout");
         assert.equal(cfg.dffmpeg.localDir, "/var/lib/dffmpeg/work");
         assert.equal(cfg.sourceBase, "http://127.0.0.1:8096");

@@ -20,7 +20,7 @@ def env(name: str, default: str = "") -> str:
 HOST = env("LUMIBAKE_BAKE_HOST", "0.0.0.0")
 PORT = int(env("LUMIBAKE_BAKE_PORT", "8765") or "8765")
 TOKEN = env("LUMIBAKE_BAKE_TOKEN")
-BIN = env("LUMIBAKE_BIN", "/home/heavygee/coding/lumibake/bin/lumibake")
+BIN = env("LUMIBAKE_BIN", "lumibake")
 WORKDIR = Path(env("LUMIBAKE_BAKE_WORKDIR", "/tmp/lumibake-listen"))
 
 
@@ -147,7 +147,7 @@ def parse_multipart(content_type: str, body: bytes) -> tuple[bytes, bytes, list[
 def main() -> None:
     if not TOKEN:
         raise SystemExit("LUMIBAKE_BAKE_TOKEN is required")
-    if not Path(BIN).exists():
+    if not shutil.which(BIN) and not Path(BIN).exists():
         raise SystemExit(f"lumibake binary missing: {BIN}")
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"lumibake bake server on {HOST}:{PORT} bin={BIN}", flush=True)

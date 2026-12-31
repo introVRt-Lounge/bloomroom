@@ -53,17 +53,17 @@ describe("stream URL TTL helpers", () => {
     it("allowsExtendedTtl checks guild roles claim", () => {
         const env = {
             DISCORD_GUILD_ID: "1103814778616557638",
-            STREAM_URL_EXTENDED_ROLE_IDS: "1104016475150352565",
+            STREAM_URL_EXTENDED_ROLE_IDS: "222222222222222222",
         };
-        const other = "1237830433203552276";
+        const other = "333333333333333333";
         const ok = {
-            custom: { "roles:1103814778616557638": ["1104016475150352565", other] },
+            custom: { "roles:1103814778616557638": ["222222222222222222", other] },
         };
         const no = { custom: { "roles:1103814778616557638": [other] } };
         assert.equal(allowsExtendedTtl(ok, env), true);
         assert.equal(allowsExtendedTtl(no, env), false);
         const roles = rolesFromAccessPayload(ok, env);
-        assert.ok(roles.includes("1104016475150352565"));
+        assert.ok(roles.includes("222222222222222222"));
         assert.ok(roles.includes(other));
     });
 });

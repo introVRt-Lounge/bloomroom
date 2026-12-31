@@ -9,9 +9,14 @@
 # Safe at any point: results are renamed into place whole, so a stop costs only
 # the tracks in flight.
 set -euo pipefail
+# Settings for your machines: an untracked host.env beside this script (see
+# host.env.example), or the file named by ANALYSIS_RUN_ENV.
+config=${ANALYSIS_RUN_ENV:-$(dirname "$0")/host.env}
+# shellcheck source=/dev/null
+[ -f "$config" ] && . "$config"
 cd /
-VM=9263
-CARD=0000:01:00
+VM=${DJ_RUN_VMID:?set it in $config}
+CARD=${DJ_RUN_GPU:?set it in $config}
 HOLD=/root/dj263.hold
 
 holder() { # running VMs that have the card

@@ -42,7 +42,7 @@ export interface OciHlsPublishConfig {
     dffmpeg: DffmpegBakeConfig;
     /**
      * Rewrite Jellyfin compose-DNS URLs to this origin before handing off to
-     * workers (e.g. http://127.0.0.1:8096 on the proxmox host).
+     * workers (e.g. http://127.0.0.1:8096 on the Jellyfin host).
      */
     sourceBase: string;
     /** libx264 (default) or h264_nvenc when the worker has NVENC. */

@@ -5,12 +5,17 @@
 # is complete.
 # usage: collect.sh grids|sections <user@vm> <ssh key> <hapi session id> <job key> <tracks to do>
 set -euo pipefail
+# Settings for your machines: an untracked host.env beside this script (see
+# host.env.example), or the file named by ANALYSIS_RUN_ENV.
+config=${ANALYSIS_RUN_ENV:-$(dirname "$0")/host.env}
+# shellcheck source=/dev/null
+[ -f "$config" ] && . "$config"
 phase=$1 vm=$2 key=$3 session=$4 job=$5 total=$6
 here=$(cd "$(dirname "$0")" && pwd)
 state=${DJ_RUN_STATE:-$HOME/dj263}
-keep=${DJ_RUN_RESULTS:-/mnt/drives/backup2_1tb/vrchat-jellyfin-analysis}
+keep=${DJ_RUN_RESULTS:?set it in $config}
 # A second copy, on another physical disk.
-copy=${DJ_RUN_COPY:-/mnt/drives/backup_2tb/vrchat-jellyfin-analysis}
+copy=${DJ_RUN_COPY:?set it in $config}
 mkdir -p "$state/batches" "$keep" "$copy"
 cp "$here/results-README.md" "$keep/README.md"
 remote() { ssh -i "$key" -o ConnectTimeout=15 "$vm" "$@"; }
