@@ -174,7 +174,9 @@ function cueTrim(track: DjTrackAnalysis): { startMs: number; durationMs: number 
         // Only a cue at the very top can sit inside the leading silence.
         const startMs = Math.max(cueMs, Math.round(track.headSilenceMs || 0));
         const playMs = Math.round(track.playMs) - (startMs - cueMs);
-        const available = duration > 0 ? Math.max(0, duration - startMs) : playMs;
+        // Nor into the trailing silence: a cut or an echo would ring into dead air.
+        const end = duration - Math.max(0, Math.round(track.tailSilenceMs || 0));
+        const available = duration > 0 ? Math.max(0, end - startMs) : playMs;
         return { startMs, durationMs: Math.min(playMs, available) };
     }
     const head = Math.max(0, Math.round(track.headSilenceMs || 0));

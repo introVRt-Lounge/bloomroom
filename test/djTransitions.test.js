@@ -91,6 +91,14 @@ describe("join techniques (#377)", () => {
 });
 
 describe("join techniques on tape (#377)", () => {
+    it("stops a track before its trailing silence, so a cut is not into dead air", () => {
+        const mix = planDjMix({
+            tracks: [{ durationMs: 100_000, cueInMs: 0, playMs: 100_000, tailSilenceMs: 6_000 }, { durationMs: 30_000 }],
+            requestedOverlapMs: 6000,
+        });
+        assert.equal(mix.inputs[0].durationMs, 94_000);
+    });
+
     const ffmpeg = require("../dist/audio/albumBake").ffmpegBinary();
     const usable = spawnSync(ffmpeg, ["-hide_banner", "-filters"]).stdout?.toString().includes("rubberband");
 

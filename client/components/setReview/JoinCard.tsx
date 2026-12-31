@@ -102,7 +102,11 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
           />
           <Fact
             label="Overlap"
-            value={`${join.overlapBeats ? `${join.overlapBeats} beats, ` : ''}${Math.round(join.overlapMs / 1000)}s`}
+            value={
+              join.technique === 'cut'
+                ? 'none'
+                : `${join.overlapBeats ? `${join.overlapBeats} beats, ` : ''}${Math.round(join.overlapMs / 1000)}s`
+            }
           />
           <Fact
             label="Bass"
