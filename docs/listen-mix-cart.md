@@ -299,3 +299,6 @@ seconds it needs. `POST /listen/cart/join-vote` with
 keys in order. A track with no figure is counted as unknown. **Copy liner notes** puts a
 timestamped tracklist on the clipboard, and the recording dialog repeats the same sentences.
 The video itself already names the next track (lumibake's UP NEXT).
+
+**Playback volume** (#315): one slider and mute, remembered on the device and starting at half,
+govern track previews, join auditions and the Mix Buddy beep (`client/playbackVolume.ts`).

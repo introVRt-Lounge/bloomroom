@@ -7,6 +7,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Progress, Spinner } from '@heroui/react';
+import VolumeControl from './VolumeControl';
 import {
   ArrowUturnLeftIcon,
   LockClosedIcon,
@@ -237,6 +238,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               {muted ? <SpeakerXMarkIcon className="w-4 h-4" /> : <SpeakerWaveIcon className="w-4 h-4" />}
             </Button>
           </span>
+          <VolumeControl />
           {critique && (
             <span className="text-sm font-normal text-gray-400" data-testid="buddy-summary">
               {critique.score == null

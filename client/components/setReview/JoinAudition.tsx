@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button, Spinner } from '@heroui/react';
 import { HandThumbDownIcon, HandThumbUpIcon, PlayIcon } from '@heroicons/react/24/outline';
 import { apiFetch, failureReason } from '../../../src/httpRetry';
 import type { PreviewJoin } from '../../../src/audio/setPreview';
+import { followPlayback, setPlayback } from '../../playbackVolume';
 
 /**
  * Hear the join the recording will have, say what you think, or try another
@@ -20,6 +21,9 @@ function JoinAudition({ join, index, request, onTryAnother }: {
   const [vote, setVote] = useState<1 | -1 | 0>(join.vote ?? 0);
   const body = JSON.stringify({ ...request, join: index });
   const json = { 'Content-Type': 'application/json' };
+  const audioRef = useRef<HTMLAudioElement>(null);
+  // Set before the autoplay starts.
+  React.useLayoutEffect(() => (audioRef.current ? followPlayback(audioRef.current) : undefined), [url]);
 
   // A changed set is a different join: drop the audio that no longer applies.
   useEffect(() => {
@@ -113,7 +117,21 @@ function JoinAudition({ join, index, request, onTryAnother }: {
           Try another track
         </Button>
       </div>
-      {url && <audio className="mt-2 w-full" src={url} controls autoPlay data-testid="join-audio" />}
+      {url && (
+        <audio
+          ref={audioRef}
+          className="mt-2 w-full"
+          src={url}
+          controls
+          autoPlay
+          data-testid="join-audio"
+          // The player has its own volume control: it moves the shared one.
+          onVolumeChange={(e) => {
+            const { volume, muted } = e.currentTarget;
+            setPlayback({ level: Math.sqrt(volume), muted });
+          }}
+        />
+      )}
       {note && (
         <p className="mt-1 text-xs text-amber-300" role="status">
           {note}
