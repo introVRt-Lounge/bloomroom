@@ -1,9 +1,11 @@
-import { lookup } from "dns/promises";
 import { mkdir, readdir, rm, writeFile } from "fs/promises";
 import path from "path";
 import ffmpeg from "fluent-ffmpeg";
 import ffmpegPath from "ffmpeg-static";
 import type { OciHlsPublishConfig } from "./config";
+import { rewriteUrlHostToIp } from "../util/ffmpegUrl";
+
+export { rewriteUrlHostToIp };
 
 if (ffmpegPath) {
     ffmpeg.setFfmpegPath(ffmpegPath);
@@ -13,20 +15,6 @@ export interface BakeResult {
     workDir: string;
     playlistPath: string;
     segmentPaths: string[];
-}
-
-/**
- * johnvansickle ffmpeg-static cannot resolve Docker Compose DNS names
- * ("Failed to resolve hostname jellyfin: System error"). Rewrite host → IP.
- */
-export async function rewriteUrlHostToIp(inputUrl: string): Promise<string> {
-    const u = new URL(inputUrl);
-    if (!u.hostname || /^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) {
-        return inputUrl;
-    }
-    const { address } = await lookup(u.hostname);
-    u.hostname = address;
-    return u.toString();
 }
 
 /**
