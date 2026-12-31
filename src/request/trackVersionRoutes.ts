@@ -3,6 +3,7 @@ import { client } from "../jellyfin";
 import { identityFromRequest } from "./accessIdentity";
 import type { AlbumRequestStore } from "./albumRequestStore";
 import type { LidarrClient } from "./lidarrClient";
+import { versionsOfSong } from "../audio/songs";
 import { searchRecordings } from "./musicBrainz";
 import {
     baseTitle,
@@ -33,7 +34,17 @@ async function versionsFor(wanted: Wanted): Promise<TrackVersion[]> {
 }
 
 /** Every copy of the song in the library, asked live so new imports show up. */
-async function heldCopies(libraryId: string | undefined, wanted: Wanted) {
+async function heldCopies(libraryId: string | undefined, wanted: Wanted, itemId = "") {
+    // The whole song group when the index knows the track (#280); titles otherwise.
+    const group = itemId ? versionsOfSong(itemId) : [];
+    if (group.length) {
+        return group.map((r) => ({
+            itemId: r.itemId,
+            name: r.name,
+            artist: r.artist,
+            seconds: Math.round((r.runtimeTicks || 0) / TICKS_PER_SECOND),
+        }));
+    }
     const rows = await client.searchMusicTracks(libraryId, baseTitle(wanted.title), 100);
     return rows
         .filter((r) =>
@@ -72,7 +83,7 @@ export function mountTrackVersionRoutes(
         }
         try {
             const [held, versions] = await Promise.all([
-                heldCopies(libraryOf(req.query.libraryId), wanted),
+                heldCopies(libraryOf(req.query.libraryId), wanted, String(req.query.itemId || "")),
                 versionsFor(wanted),
             ]);
             res.json({

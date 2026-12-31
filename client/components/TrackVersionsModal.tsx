@@ -12,6 +12,7 @@ const TICKS_PER_SECOND = 10_000_000;
 const STATUS_POLL_MS = 15_000;
 
 export interface VersionSubject {
+  itemId: string;
   name: string;
   artist: string;
   runtimeTicks: number;
@@ -79,6 +80,7 @@ function TrackVersionsModal({
   const [busy, setBusy] = useState('');
 
   const subject = track && {
+    itemId: track.itemId,
     title: track.name,
     artist: track.artist,
     seconds: String(Math.round(track.runtimeTicks / TICKS_PER_SECOND)),

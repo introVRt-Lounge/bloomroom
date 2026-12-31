@@ -16,6 +16,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "fs";
 import path from "path";
+import { songKeys, type GroupableTrack } from "./songGroups";
+import { corrections, favourites, recordingWorks } from "./songStore";
 import { displayGenre, genreKey } from "./genreName";
 
 export type IndexedTrack = {
@@ -31,11 +33,21 @@ export type IndexedTrack = {
     playCount: number;
     favorite: boolean;
     createdAt: string | null;
+    /** MusicBrainz ids from the file's tags, for grouping versions (#280). */
+    recordingId?: string | null;
+    releaseId?: string | null;
+    artistMbid?: string | null;
 };
 
 export type TrackSearchRow = IndexedTrack & {
-    /** Other copies of the same artist+title collapsed into this row. */
-    copies: number;
+    /** Which song this is a version of; equal for all its versions. */
+    song: string;
+    /** How many versions of this song the library holds (#280). */
+    versions: number;
+    /** This row is the version the operator marked as the favourite. */
+    songFavourite: boolean;
+    /** Versions that answer the search, when the row shown does not. */
+    matched: string[];
 };
 
 export function trackIndexPath(): string {
@@ -57,7 +69,11 @@ CREATE TABLE IF NOT EXISTS tracks (
     runtimeTicks  INTEGER,
     playCount     INTEGER NOT NULL DEFAULT 0,
     favorite      INTEGER NOT NULL DEFAULT 0,
-    createdAt     TEXT
+    createdAt     TEXT,
+    recordingId   TEXT,
+    releaseId     TEXT,
+    artistMbid    TEXT,
+    songKey       TEXT
 );
 CREATE INDEX IF NOT EXISTS tracks_library ON tracks(libraryId);
 CREATE INDEX IF NOT EXISTS tracks_play ON tracks(libraryId, playCount DESC);
@@ -100,6 +116,7 @@ export function openTrackIndex(filePath = trackIndexPath()): DatabaseSync {
     // WAL keeps reads fast while a rebuild writes.
     if (filePath !== ":memory:") opened.exec("PRAGMA journal_mode = WAL");
     opened.exec(SCHEMA);
+    addSongColumns(opened);
     // Indexes built before genres were merged are fixed without a rescan.
     opened.exec("BEGIN");
     mergeGenreSpellings(opened);
@@ -112,8 +129,9 @@ export function openTrackIndex(filePath = trackIndexPath()): DatabaseSync {
  * How rows were derived from Jellyfin, kept in SQLite's `user_version`. Bump it
  * when that mapping changes, so existing indexes get rebuilt once.
  * 1: the track's own artist, not the album artist (#279).
+ * 2: MusicBrainz ids, for grouping versions of a song (#280).
  */
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 export function trackIndexOutdated(): boolean {
     const row = openTrackIndex().prepare("PRAGMA user_version").get() as { user_version: number };
@@ -129,6 +147,16 @@ export function indexedArtist(itemId: string): string | null {
         | { artist: string | null }
         | undefined;
     return row?.artist ?? null;
+}
+
+function addSongColumns(handle: DatabaseSync): void {
+    const present = new Set(
+        (handle.prepare("PRAGMA table_info(tracks)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    for (const column of ["recordingId", "releaseId", "artistMbid", "songKey"]) {
+        if (!present.has(column)) handle.exec(`ALTER TABLE tracks ADD COLUMN ${column} TEXT`);
+    }
+    handle.exec("CREATE INDEX IF NOT EXISTS tracks_song ON tracks(songKey)");
 }
 
 export function closeTrackIndex(): void {
@@ -186,7 +214,7 @@ export function searchTracksPage(opts: TrackSearchOptions): TrackSearchResult {
 
     const trackStmt = handle.prepare("SELECT * FROM tracks WHERE itemId = ?");
     const genreStmt = handle.prepare("SELECT genre FROM track_genres WHERE itemId = ? ORDER BY genre");
-    const tracks: TrackSearchRow[] = page.map(({ itemId, copies }) => {
+    const tracks: TrackSearchRow[] = page.map(({ itemId, song, versions, songFavourite, matched }) => {
         const row = trackStmt.get(itemId) as Record<string, unknown>;
         return {
             itemId,
@@ -201,13 +229,16 @@ export function searchTracksPage(opts: TrackSearchOptions): TrackSearchResult {
             playCount: Number(row.playCount || 0),
             favorite: Number(row.favorite || 0) === 1,
             createdAt: (row.createdAt as string) ?? null,
-            copies,
+            song,
+            versions,
+            songFavourite,
+            matched,
         };
     });
     return { tracks, total: songs.length };
 }
 
-type Song = { itemId: string; copies: number };
+type Song = { itemId: string; song: string; versions: number; songFavourite: boolean; matched: string[] };
 
 /**
  * Ordered results of recent searches. Scrolling asks for the same search many
@@ -252,29 +283,51 @@ function matchingSongs(handle: DatabaseSync, opts: TrackSearchOptions): Song[] {
                 ? "score, plays DESC"
                 : "plays DESC, added DESC";
 
-    // Copies of one artist+title are collapsed before paging, so a page boundary
-    // can never show the same song twice. The longest copy represents it: a
-    // 7-second "intro" row is rarely the one you meant. The runtime is prefixed
-    // to the id so one max() picks that copy.
+    // Versions of one song are collapsed before paging, so a page boundary can
+    // never show the same song twice. The favourite represents it; without one,
+    // the longest matching version does: a 7-second "intro" row is rarely the one
+    // you meant. The runtime is prefixed to the id so one max() picks that copy.
     const sql = `
         WITH matched AS MATERIALIZED (
-            SELECT t.itemId, t.artist, t.name, t.runtimeTicks, t.playCount, t.createdAt,
-                   ${match ? "bm25(tracks_fts)" : "0"} AS score
+            SELECT t.itemId, coalesce(t.songKey, t.itemId) AS song, t.runtimeTicks, t.playCount,
+                   t.createdAt, ${match ? "bm25(tracks_fts)" : "0"} AS score
             FROM ${from}
             WHERE ${where.join(" AND ")}
         )
-        SELECT substr(max(printf('%020d', coalesce(runtimeTicks, 0)) || itemId), 21) AS itemId,
-               COUNT(*) AS copies,
+        SELECT song,
+               substr(max(printf('%020d', coalesce(runtimeTicks, 0)) || itemId), 21) AS itemId,
+               json_group_array(itemId) AS ids,
                MIN(score) AS score,
                MAX(playCount) AS plays,
                MAX(createdAt) AS added
         FROM matched
-        GROUP BY lower(coalesce(artist, '')), lower(coalesce(name, ''))
+        GROUP BY song
         ORDER BY ${order}, itemId
     `;
-    const songs = (handle.prepare(sql).all(...params) as Array<{ itemId: string; copies: number }>).map(
-        (row) => ({ itemId: String(row.itemId), copies: Number(row.copies) }),
+    const sizes = new Map(
+        (
+            handle
+                .prepare(
+                    "SELECT coalesce(songKey, itemId) AS song, COUNT(*) AS n FROM tracks WHERE libraryId = ? GROUP BY song",
+                )
+                .all(opts.libraryId) as Array<{ song: string; n: number }>
+        ).map((row) => [row.song, Number(row.n)]),
     );
+    const chosen = favouriteBySong(opts.libraryId);
+    const songs = (
+        handle.prepare(sql).all(...params) as Array<{ song: string; itemId: string; ids: string }>
+    ).map((row) => {
+        const ids = JSON.parse(row.ids) as string[];
+        const favourite = chosen.get(row.song);
+        const itemId = favourite ?? String(row.itemId);
+        return {
+            itemId,
+            song: row.song,
+            versions: sizes.get(row.song) ?? 1,
+            songFavourite: Boolean(favourite),
+            matched: ids.includes(itemId) ? [] : ids,
+        };
+    });
 
     recentSearches.set(key, songs);
     if (recentSearches.size > RECENT_SEARCHES) {
@@ -346,8 +399,9 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
 
         const insertTrack = handle.prepare(
             `INSERT INTO tracks (itemId, libraryId, name, artist, album, albumId, year,
-                                 runtimeTicks, playCount, favorite, createdAt)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 runtimeTicks, playCount, favorite, createdAt,
+                                 recordingId, releaseId, artistMbid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
         const insertFts = handle.prepare(
             "INSERT INTO tracks_fts (itemId, name, artist, album) VALUES (?, ?, ?, ?)",
@@ -368,6 +422,9 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
                 track.playCount,
                 track.favorite ? 1 : 0,
                 track.createdAt,
+                track.recordingId ?? null,
+                track.releaseId ?? null,
+                track.artistMbid ?? null,
             );
             insertFts.run(track.itemId, track.name || "", track.artist || "", track.album || "");
             for (const genre of track.genres) {
@@ -391,6 +448,110 @@ export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]):
         handle.exec("ROLLBACK");
         throw err;
     }
+    regroupSongs();
+}
+
+/**
+ * Recompute which song each indexed track belongs to, and store the changes.
+ * Run after anything that could move a track: a rebuild, a new MusicBrainz
+ * answer, or the operator's correction.
+ */
+export function regroupSongs(): void {
+    const handle = openTrackIndex();
+    const rows = handle
+        .prepare("SELECT itemId, name, artist, artistMbid, recordingId, songKey FROM tracks")
+        .all() as Array<GroupableTrack & { songKey: string | null }>;
+    const keys = songKeys(rows, recordingWorks(), corrections());
+    const update = handle.prepare("UPDATE tracks SET songKey = ? WHERE itemId = ?");
+    handle.exec("BEGIN");
+    try {
+        for (const row of rows) {
+            const key = keys.get(row.itemId)!;
+            if (row.songKey !== key) update.run(key, row.itemId);
+        }
+        handle.exec("COMMIT");
+    } catch (err) {
+        handle.exec("ROLLBACK");
+        throw err;
+    }
+    recentSearches.clear();
+}
+
+/** Each song's favourite version, by item id (or recording id if the file moved). */
+export function favouriteBySong(libraryId?: string): Map<string, string> {
+    const handle = openTrackIndex();
+    const find = handle.prepare(
+        `SELECT itemId, libraryId, coalesce(songKey, itemId) AS song FROM tracks
+         WHERE itemId = ? OR recordingId = ? ORDER BY itemId = ? DESC`,
+    );
+    const chosen = new Map<string, string>();
+    for (const { itemId, recordingId } of favourites()) {
+        const rows = find.all(itemId, recordingId, itemId) as Array<{
+            itemId: string;
+            libraryId: string;
+            song: string;
+        }>;
+        const row = rows.find((r) => !libraryId || r.libraryId === libraryId);
+        if (row && !chosen.has(row.song)) chosen.set(row.song, row.itemId);
+    }
+    return chosen;
+}
+
+export function dropSearchCache(): void {
+    recentSearches.clear();
+}
+
+export type SongTrack = {
+    itemId: string;
+    libraryId: string;
+    song: string;
+    name: string | null;
+    artist: string | null;
+    album: string | null;
+    albumId: string | null;
+    year: number | null;
+    runtimeTicks: number | null;
+    playCount: number;
+    recordingId: string | null;
+};
+
+const SONG_TRACK = `itemId, libraryId, coalesce(songKey, itemId) AS song, name, artist, album,
+    albumId, year, runtimeTicks, playCount, recordingId`;
+
+export function songTracks(itemIds: string[]): Map<string, SongTrack> {
+    const rows = openTrackIndex()
+        .prepare(`SELECT ${SONG_TRACK} FROM tracks WHERE itemId IN (SELECT value FROM json_each(?))`)
+        .all(JSON.stringify(itemIds)) as SongTrack[];
+    return new Map(rows.map((row) => [row.itemId, row]));
+}
+
+/** Every version of the song this track belongs to, longest first. */
+export function songVersions(itemId: string): SongTrack[] {
+    const track = songTracks([itemId]).get(itemId);
+    if (!track) return [];
+    return openTrackIndex()
+        .prepare(
+            `SELECT ${SONG_TRACK} FROM tracks
+             WHERE libraryId = ? AND coalesce(songKey, itemId) = ?
+             ORDER BY runtimeTicks DESC, itemId`,
+        )
+        .all(track.libraryId, track.song) as SongTrack[];
+}
+
+/**
+ * Recordings MusicBrainz has not been asked about, those that already look like
+ * one of several versions first.
+ */
+export function recordingsToResolve(
+    known: Set<string>,
+): Array<{ recordingId: string; releaseId: string | null }> {
+    const rows = openTrackIndex()
+        .prepare(
+            `SELECT recordingId, releaseId, COUNT(*) OVER (PARTITION BY songKey) AS versions
+             FROM tracks WHERE recordingId IS NOT NULL ORDER BY versions DESC, songKey`,
+        )
+        .all() as Array<{ recordingId: string; releaseId: string | null }>;
+    return rows.filter((row) => !known.has(row.recordingId));
 }
 
 export type IndexState = {

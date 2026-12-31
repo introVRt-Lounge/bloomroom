@@ -98,6 +98,7 @@ function MixBuddyModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
               artist: row?.artist ?? null,
               albumId: row?.albumId ?? null,
               runtimeTicks: row?.runtimeTicks ?? null,
+              song: row?.song,
             }
           );
         }),

@@ -74,6 +74,7 @@ import {
     markTrackIndexCurrent,
     searchTracksPage,
     trackIndexOutdated,
+    songTracks,
 } from "../audio/trackIndex";
 import {
     indexProgress,
@@ -118,6 +119,8 @@ import WatchTogetherManager from "../watchTogether/sessionManager";
 import WatchTogetherStore from "../watchTogether/sessionStore";
 import { registerWatchTogetherRoutes, bindFanoutPlaylistToSessions } from "../watchTogether/httpRoutes";
 import { attachWatchTogetherWs } from "../watchTogether/wsServer";
+import { favouriteVersions, mountSongRoutes, oneVersionEach } from "../audio/songs";
+import { startWorkResolver } from "../audio/workResolver";
 // SPA deep-link routes below mirror client/App.tsx.
 /** The index's one link to Jellyfin, kept narrow so the builder stays testable. */
 const indexPager: LibraryTrackPager = (libraryId, onPage) =>
@@ -327,11 +330,16 @@ app.get("/music/:libraryId/search", requireJellyfin, (req, res) => {
         sort: sortParam === "recent" || sortParam === "played" ? sortParam : "relevance",
     });
     res.json({
-        tracks: withFacts(page.tracks, req.query.key),
+        tracks: withFacts(page.tracks, req.query.key).map((row) => ({
+            ...row,
+            matchedVersions: withFacts([...songTracks(row.matched).values()], req.query.key),
+        })),
         total: page.total,
         index: { ...state, building: Boolean(indexProgress(libraryId)?.running) },
     });
 });
+
+mountSongRoutes(app, requireJellyfin);
 
 /** The keys, in wheel notation, for the key filter; each with what mixes with it. */
 app.get("/music/keys", requireJellyfin, (_req, res) => {
@@ -737,7 +745,7 @@ app.post("/listen/cart/resolve", requireJellyfin, async (req, res) => {
             res.status(400).json({ error: "Paste a tracklist or post queries to resolve" });
             return;
         }
-        res.json(resolved);
+        res.json({ ...resolved, tracks: favouriteVersions(resolved.tracks) });
     } catch (error) {
         logJellyfinError("Error resolving mix cart tracklist:", error);
         res.status(500).json({ error: "Failed to resolve this tracklist" });
@@ -753,7 +761,8 @@ app.get("/listen/cart/tracks", requireJellyfin, async (req, res) => {
             return;
         }
         const tracks = await client.getAudioTracksByIds(trackIds);
-        res.json({ tracks });
+        const known = songTracks(trackIds);
+        res.json({ tracks: tracks.map((t) => ({ ...t, song: known.get(t.itemId)?.song })) });
     } catch (error) {
         logJellyfinError("Error loading mix cart tracks:", error);
         res.status(500).json({ error: "Failed to load these tracks" });
@@ -926,7 +935,8 @@ app.post("/streams/:id/revoke", (req, res) => {
 app.post("/listen/cart/stream", requireJellyfin, async (req, res) => {
     const ttlMs = readBakeTtl(req, res);
     if (ttlMs == null) return;
-    const trackIds = normalizeCartTrackIds(req.body?.trackIds);
+    // A set never carries two versions of one song.
+    const trackIds = oneVersionEach(normalizeCartTrackIds(req.body?.trackIds));
     if (!trackIds.length) {
         res.status(400).json({ error: "Add tracks to the mix cart first" });
         return;
@@ -1406,6 +1416,7 @@ server.listen(port, () => {
     console.log(`Webserver listening on port ${port}`);
     void authenticateWithRetry();
     // Off the request path: the first BPM filter would otherwise pay for it.
+    startWorkResolver();
     void warmTrackFacts().catch((error) => console.warn("Tempo warm-up failed:", error));
 });
 

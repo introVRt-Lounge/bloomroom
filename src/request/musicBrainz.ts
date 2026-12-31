@@ -28,6 +28,21 @@ async function get(url: string): Promise<{ count?: number; recordings?: MbRecord
     }
 }
 
+/**
+ * One lookup through the same queue as searches, so the whole station stays
+ * within the limit. Null when MusicBrainz has no such thing.
+ */
+export async function getMusicBrainz(url: string): Promise<unknown> {
+    const run = queue.then(() =>
+        get(url).catch((err: Error) => {
+            if (/\((400|404)\)$/.test(err.message)) return null;
+            throw err;
+        }),
+    );
+    queue = run.catch(() => undefined);
+    return run;
+}
+
 export async function searchRecordings(query: string): Promise<MbRecording[]> {
     const hit = cache.get(query);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.rows;

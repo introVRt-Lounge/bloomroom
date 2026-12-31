@@ -16,6 +16,7 @@ type ResolvedCart = {
     artist: string | null;
     albumId?: string | null;
     runtimeTicks?: number | null;
+    song?: string | null;
   }>;
   unmatched?: string[];
   error?: string;
@@ -53,6 +54,7 @@ function MixCartPastePanel({ libraryId }: { libraryId?: string }) {
           artist: track.artist,
           albumId: track.albumId ?? null,
           runtimeTicks: track.runtimeTicks ?? null,
+          song: track.song,
         })),
       );
       setAdded(tracks.length);

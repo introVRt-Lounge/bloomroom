@@ -11,6 +11,7 @@ import {
     selectMixWindow,
     type MixTrack,
 } from "./listenMix";
+import { favouriteVersions } from "./songs";
 
 const ARTIST_TRACKS = MAX_RECORDINGS_PER_ARTIST;
 const ARTIST_LOOKUPS = 40;
@@ -78,12 +79,14 @@ export async function buildAlbumListenMix(
         }
     }
 
-    const pool = assembleListenMix({
-        seedTracks,
-        similarArtists,
-        localTracksByArtist,
-        limit: MIX_MAX,
-    });
+    const pool = favouriteVersions(
+        assembleListenMix({
+            seedTracks,
+            similarArtists,
+            localTracksByArtist,
+            limit: MIX_MAX,
+        }),
+    );
     if (!pool.length) throw new Error("Listen mix returned no tracks");
 
     const count = Math.min(normalizeMixCount(options.count), pool.length);
@@ -132,11 +135,13 @@ export async function buildGenreListenMix(
           )
         : [];
     const filler = await client.getLocalGenreTracks(libraryId, genre, MIX_MAX * 2);
-    const pool = assembleGenreMix({
-        preferred,
-        filler,
-        limit: MIX_MAX,
-    });
+    const pool = favouriteVersions(
+        assembleGenreMix({
+            preferred,
+            filler,
+            limit: MIX_MAX,
+        }),
+    );
     if (!pool.length) {
         throw new Error(`No local tracks found for genre "${genre}"`);
     }

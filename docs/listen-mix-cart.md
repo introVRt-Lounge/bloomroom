@@ -247,3 +247,30 @@ the ones that mix with it on the Camelot wheel. Rows carry `bpm`, `camelot` and
 `POST /listen/cart/mixbuddy` with `{ trackIds, pinnedIds, seenIds, fix }`
 returns how the cart will bake. With `fix: true` it also returns the swapped
 running order and why each track was swapped. Favourites count as pinned.
+
+## One song, many versions
+
+A song is a MusicBrainz **Work** by one primary artist, so copies, edits and
+remixes group together and a cover by someone else does not. Recording and
+release ids come from the files' tags; the work behind each recording is looked
+up from MusicBrainz in the background, one request a second, songs that already
+look multi-version first. `SONG_WORK_LOOKUP=off` turns the lookup off.
+
+Tracks with no work (untagged, unknown to MusicBrainz, or not looked up yet)
+are matched on artist and title with the version label removed.
+
+In Build a mix a song is one row that opens into its versions (Right and Left
+arrows, or the "N versions" button). The star picks the favourite, which the
+row, radio mixes, pasted tracklists and Mix buddy then use. A set holds one
+version of a song. The ⋮ menu corrects a wrong group.
+
+Favourites and corrections are kept in `songs.db` beside the listen index
+(`SONG_STORE_PATH`). Back it up: unlike the index, it cannot be rebuilt.
+
+| Request | Does |
+| --- | --- |
+| `GET /music/song/:itemId` | every version of this track's song |
+| `PUT` / `DELETE /music/song/:itemId/favourite` | choose or clear the favourite |
+| `POST /music/song/:itemId/split` | this track is not a version of the others |
+| `POST /music/song/:itemId/join` `{joinItemId}` | it is the same song as that one |
+| `DELETE /music/song/:itemId/correction` | undo either |
