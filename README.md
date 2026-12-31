@@ -7,9 +7,11 @@
 
 **Bring your Jellyfin. Bring your friends.**
 
-[![Docker](https://github.com/introVRt-Lounge/vrchat-jellyfin/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/introVRt-Lounge/vrchat-jellyfin/actions/workflows/docker-publish.yml)
+[![Docker](https://github.com/introVRt-Lounge/bloomroom/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/introVRt-Lounge/bloomroom/actions/workflows/docker-publish.yml)
 
 Films, shows and music, enjoyed together: in VRChat or in the browser.
+
+Bloomroom began as a fork of [orcachillin/vrchat-jellyfin](https://github.com/orcachillin/vrchat-jellyfin) and has since grown far beyond it.
 
 > [!NOTE]
 >
@@ -55,9 +57,9 @@ Docker Compose (recommended):
 ```yaml
 version: '3'
 services:
-  vrchat-jellyfin:
-    image: ghcr.io/introvrt-lounge/vrchat-jellyfin:master
-    container_name: vrchat-jellyfin
+  bloomroom:
+    image: ghcr.io/introvrt-lounge/bloomroom:master
+    container_name: bloomroom
     restart: unless-stopped
     ports:
       - 4000:4000
@@ -81,7 +83,7 @@ Docker CLI:
 
 ```bash
 docker run -d \
---name vrchat-jellyfin \
+--name bloomroom \
 --restart unless-stopped \
 -p 4000:4000 \
 -v vrchat-jellyfin-data:/data \
@@ -93,8 +95,10 @@ docker run -d \
 -e VIDEO_BITRATE=3000000 \
 -e MAX_HEIGHT=720 \
 -e MAX_WIDTH=1280 \
-ghcr.io/introvrt-lounge/vrchat-jellyfin:master
+ghcr.io/introvrt-lounge/bloomroom:master
 ```
+
+**Upgrading from `vrchat-jellyfin`:** the image is now `ghcr.io/introvrt-lounge/bloomroom`. The old name still receives the same builds. If you also rename the service or container, run `docker compose up -d --remove-orphans` and keep your existing volume name, `vrchat-jellyfin-data`, so your data stays with you.
 
 Capability stream URLs: see [docs/capability-urls.md](docs/capability-urls.md).
 
@@ -199,5 +203,5 @@ For albums: **Listen** → music library → latest 20 or search → album → *
 - [x] Listen brainstorm map: [docs/listen-brainstorm.md](docs/listen-brainstorm.md)
 - [ ] Jellyfin cast API / Chromecast-style remote (aspirational)
 - [ ] Video stream generation (splash screen with instructions, etc)
-- [x] Docker / GHCR (`ghcr.io/introvrt-lounge/vrchat-jellyfin`)
+- [x] Docker / GHCR (`ghcr.io/introvrt-lounge/bloomroom`)
 - [ ] Seeking (not sure if this is possible)

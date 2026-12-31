@@ -5,9 +5,9 @@ networks:
     external: true
 
 services:
-  vrchat-jellyfin:
-    image: ghcr.io/introvrt-lounge/vrchat-jellyfin:master
-    container_name: vrchat-jellyfin
+  bloomroom:
+    image: ghcr.io/introvrt-lounge/bloomroom:master
+    container_name: bloomroom
     restart: unless-stopped
     ports:
       - "4000:4000"
@@ -54,10 +54,10 @@ services:
       - traefik_net
     labels:
       # Note: For Traefik deployments, add these labels to protect the interface but not video streams:
-      - "traefik.http.routers.vrchat-jellyfin.rule=Host(`vrchat.introvrtlounge.com`) && !PathPrefix(`/v/`)"
-      - "traefik.http.routers.vrchat-jellyfin.middlewares=auth@file,secureHeaders@file"
-      - "traefik.http.routers.vrchat-jellyfin-video.rule=Host(`vrchat.introvrtlounge.com`) && PathPrefix(`/v/`)"
-      - "traefik.http.routers.vrchat-jellyfin-video.middlewares=secureHeaders@file"
+      - "traefik.http.routers.bloomroom.rule=Host(`vrchat.introvrtlounge.com`) && !PathPrefix(`/v/`)"
+      - "traefik.http.routers.bloomroom.middlewares=auth@file,secureHeaders@file"
+      - "traefik.http.routers.bloomroom-video.rule=Host(`vrchat.introvrtlounge.com`) && PathPrefix(`/v/`)"
+      - "traefik.http.routers.bloomroom-video.middlewares=secureHeaders@file"
 
   # Beat, downbeat and key analysis for DJ joins (#201). Its own image because
   # madmom and librosa need scipy and numba, which have no musl wheels, so this
@@ -65,7 +65,7 @@ services:
   # 90 s for a 10-minute track on one core - so point DJ_ANALYZE_URLS at every
   # host running one of these to spread the load (#211).
   dj-analyze:
-    image: ghcr.io/introvrt-lounge/vrchat-jellyfin-dj-analyze:master
+    image: ghcr.io/introvrt-lounge/bloomroom-dj-analyze:master
     container_name: dj-analyze
     restart: unless-stopped
     environment:

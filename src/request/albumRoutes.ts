@@ -53,7 +53,7 @@ export function mountAlbumRequestRoutes(
                 return;
             }
             const img = await fetch(coverUrl, {
-                headers: { "User-Agent": "vrchat-jellyfin-album-request/1.0" },
+                headers: { "User-Agent": "bloomroom-album-request/1.0" },
             });
             if (!img.ok) {
                 res.status(404).end();

@@ -57,7 +57,7 @@ export class LidarrClient {
             "X-Api-Key": this.config.apiKey,
             Accept: "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "vrchat-jellyfin-album-request/1.0",
+            "User-Agent": "bloomroom-album-request/1.0",
         };
     }
 

@@ -49,7 +49,7 @@ environment:
 
 Docker's default log file is deleted with the container. On a systemd host, send
 the app's log to the journal instead, and read it with
-`journalctl CONTAINER_NAME=vrchat-jellyfin`:
+`journalctl CONTAINER_NAME=bloomroom`:
 
 ```yaml
 logging:

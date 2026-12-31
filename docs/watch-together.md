@@ -2,8 +2,8 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 >
-> **Planning issue:** [#99](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/99) (this document closes planning).
-> **Implementation:** [#101](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/101) — do not implement runtime in the planning PR.
+> **Planning issue:** [#99](https://github.com/introVRt-Lounge/bloomroom/issues/99) (this document closes planning).
+> **Implementation:** [#101](https://github.com/introVRt-Lounge/bloomroom/issues/101) — do not implement runtime in the planning PR.
 >
 > Public product plan path: `docs/watch-together.md` (not `docs/plans/` — that tree is estate-private on other repos).
 
@@ -254,7 +254,7 @@ Aligned with [W3C Good Practices for Capability URLs](https://www.w3.org/TR/capa
 
 ## 8. Estate / product constraints
 
-- OOS personal lounge product (`introVRt-Lounge/vrchat-jellyfin`).
+- OOS personal lounge product (`introVRt-Lounge/bloomroom`).
 - UI host remains Cloudflare Access; public paths are deliberate Bypass exceptions.
 - Do not start host previews with production `JELLYFIN_DEVICE_ID=jellyfin-vrchat`.
 - Do not edit the shared dirty checkout; use the issue worktree / branch.
@@ -364,8 +364,8 @@ Two browsers: host + guest; play/pause/seek/resync; revoke; confirm 410.
 
 ## 13. References
 
-- Issue [#99](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/99) (planning)
-- Issue [#101](https://github.com/introVRt-Lounge/vrchat-jellyfin/issues/101) (implementation)
+- Issue [#99](https://github.com/introVRt-Lounge/bloomroom/issues/99) (planning)
+- Issue [#101](https://github.com/introVRt-Lounge/bloomroom/issues/101) (implementation)
 - [docs/capability-urls.md](capability-urls.md)
 - [OpenWatchParty architecture](https://openwatchparty.com/technical/architecture/) / [protocol](https://openwatchparty.com/technical/protocol/) / [FAQ](https://openwatchparty.com/product/faq/)
 - [Syncplay protocol](https://syncplay.pl/about/protocol/)

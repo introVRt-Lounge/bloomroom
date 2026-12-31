@@ -1,4 +1,4 @@
-# Agent instructions — vrchat-jellyfin
+# Agent instructions — Bloomroom
 
 This repo is a **VRChat media station**: video and music performance, and the
 library maintenance that serves it. Tooling for keeping a library worth mixing

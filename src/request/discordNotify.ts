@@ -43,7 +43,7 @@ async function postWebhook(webhookUrl: string, content: string, userId: string):
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            "User-Agent": "vrchat-jellyfin-movie-request/1.0",
+            "User-Agent": "bloomroom-movie-request/1.0",
         },
         body: JSON.stringify({
             content,
