@@ -118,6 +118,17 @@ describe("join techniques on tape (#377)", () => {
     const ffmpeg = require("../dist/audio/albumBake").ffmpegBinary();
     const usable = spawnSync(ffmpeg, ["-hide_banner", "-filters"]).stdout?.toString().includes("rubberband");
 
+    it("cuts the bass from the echoes, and only from the echoes (#404)", () => {
+        const { buildCrossfadeFilter } = require("../dist/audio/crossfade");
+        const graph = (move) => {
+            const mix = planDjMix({ tracks: [{ durationMs: 30_000 }, { durationMs: 30_000 }], requestedOverlapMs: 6000, overlapsMs: [2000], moves: [move] });
+            return buildCrossfadeFilter(mix.inputs, mix.overlapsMs);
+        };
+        const beat = (kind) => ({ technique: kind, why: "", tail: { kind, sec: 0.5, times: 4 } });
+        assert.equal(graph(beat("echo")).match(/highpass=f=180:poles=2/g).length, 4);
+        assert.doesNotMatch(graph(beat("loop")), /highpass/);
+    });
+
     it("renders each technique to the length the plan says, in the bake and in the audition", { skip: !usable }, () => {
         const dir = mkdtempSync(path.join(tmpdir(), "transitions-"));
         try {

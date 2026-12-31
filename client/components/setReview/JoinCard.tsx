@@ -21,6 +21,9 @@ const TECHNIQUE = {
   cut: 'Clean cut',
 };
 
+/** Judged by ear (#404): usable, but the listener should know before recording. */
+const NOT_RECOMMENDED: ReadonlyArray<keyof typeof TECHNIQUE> = ['loop', 'echo'];
+
 function place(ms: number, section: string | null): string {
   return section ? `${sectionName(section)} (${formatOffsetMs(ms)})` : formatOffsetMs(ms);
 }
@@ -72,10 +75,11 @@ function JoinCard({ join, from, to, onSwap, onKeyShift, onRemove, onBetterSpot, 
           data-testid="join-technique"
         >
           <span className="font-semibold">
-            {join.technique === 'blend' ? '' : 'Compromise: '}
+            {join.technique === 'blend' ? '' : NOT_RECOMMENDED.includes(join.technique) ? 'Not recommended: ' : 'Compromise: '}
             {TECHNIQUE[join.technique]}.
           </span>{' '}
           {join.techniqueWhy}
+          {NOT_RECOMMENDED.includes(join.technique) && ' You can still use it.'}
         </p>
       )}
       {join.verdict !== 'cut' && (

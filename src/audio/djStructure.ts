@@ -9,9 +9,9 @@
  * in-house code could only guess at (#201).
  */
 
-const CONTINUOUS_SUFFIX = ":cm3";
-/** Mixes made before the bass swap, and before join techniques; still read, never written. */
-const LEGACY_CONTINUOUS_SUFFIXES = [":cm2", ":cm1"];
+const CONTINUOUS_SUFFIX = ":cm4";
+/** Mixes made before the bass swap, join techniques and the bass-cut echo; still read, never written. */
+const LEGACY_CONTINUOUS_SUFFIXES = [":cm3", ":cm2", ":cm1"];
 
 export function wantContinuousMix(value: unknown): boolean {
     return value === true || value === "true";
