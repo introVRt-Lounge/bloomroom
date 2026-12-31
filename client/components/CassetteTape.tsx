@@ -8,7 +8,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@heroui/react';
 import fitty, { type FittyInstance } from 'fitty';
 import type { TapeContributor } from '../../src/audio/tapeContributors';
-import Contributors from './Contributors';
+import { ContributorStickers } from './Contributors';
 import {
   CAPSTAN,
   CENTRE,
@@ -213,9 +213,7 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
       <p className="cassette-sub">
         <span>{name ? label : 'Unnamed tape'}</span>
       </p>
-      <div className="cassette-people">
-        <Contributors contributors={contributors} />
-      </div>
+      <ContributorStickers tapeId={id} contributors={contributors} />
       {stamp && <span className="cassette-stamp">{stamp}</span>}
       <p className="cassette-meta">
         <span>
