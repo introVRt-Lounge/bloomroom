@@ -41,7 +41,9 @@ ELECTRONIC = re.compile(
     r"|hardstyle|uk hardcore|rave$|acid(?! rock| jazz)|hi.?nrg|eurobeat|chill.?(out|wave)|ebm|ambient"
 )
 ACCEPTED = ("madmom-dbn-downbeat+librosa/1", "beat-this-dbn+librosa/1")
-FETCHERS = 6
+FETCHERS = 2
+# How old the go-ahead from thermal-gate.sh may be.
+GATE_FRESH_SEC = 90
 OUTAGE_AFTER = 40
 
 
@@ -133,12 +135,34 @@ def fetch(args):
             if len(streak) >= OUTAGE_AFTER:
                 outage.set()
 
+    paced_until = [0.0]
+
+    def wait_for_disk():
+        """Block while the media host has not recently said its disk is cool."""
+        while args.gate:
+            try:
+                if time.time() - os.path.getmtime(args.gate) < GATE_FRESH_SEC:
+                    return
+            except FileNotFoundError:
+                pass
+            time.sleep(10)
+
+    def pace(bytes_read):
+        """Hold the average rate over all fetchers to --max-mbps."""
+        if not args.max_mbps:
+            return
+        with lock:
+            paced_until[0] = max(paced_until[0], time.time()) + bytes_read / (args.max_mbps * 1e6)
+            until = paced_until[0]
+        time.sleep(max(0.0, until - time.time()))
+
     def one(row):
         item = row["itemId"]
         url = f"{host}/Audio/{item}/stream?" + urllib.parse.urlencode({"api_key": token, "static": "true"})
         for attempt in range(3):
             if outage.is_set():
                 return 0
+            wait_for_disk()
             try:
                 part = audio / f"{item}.part"
                 with urllib.request.urlopen(url, timeout=120) as response, open(part, "wb") as handle:
@@ -150,7 +174,9 @@ def fetch(args):
                 os.replace(part, audio / item)
                 with lock:
                     streak.clear()
-                return (audio / item).stat().st_size
+                got = (audio / item).stat().st_size
+                pace(got)
+                return got
             except urllib.error.HTTPError as err:
                 if err.code in (404, 500):  # listed but no longer on disk
                     missing(item, err.code)
@@ -162,7 +188,7 @@ def fetch(args):
         print(f"gave up on {item}: {reason}", flush=True)  # retried by the next run
         return 0
 
-    with concurrent.futures.ThreadPoolExecutor(FETCHERS) as pool:
+    with concurrent.futures.ThreadPoolExecutor(args.fetchers) as pool:
         for count, got in enumerate(pool.map(one, pending), 1):
             size += got
             if count % 100 == 0 or count == len(pending):
@@ -276,6 +302,9 @@ def main():
         p.add_argument("--data", required=True)
         if name == "fetch":
             p.add_argument("--grids-only", action="store_true", help="only tracks that lack a grid")
+            p.add_argument("--fetchers", type=int, default=FETCHERS)
+            p.add_argument("--max-mbps", type=float, default=0, help="average MB/s ceiling; 0 is none")
+            p.add_argument("--gate", help="read only while this file is fresh (see thermal-gate.sh)")
     p = commands.add_parser("pending")
     p.add_argument("--manifest", required=True)
     p.add_argument("--data", required=True)

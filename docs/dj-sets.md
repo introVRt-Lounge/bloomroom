@@ -408,7 +408,8 @@ tracks wants a throwaway machine with a GPU instead, and
 |---|---|---|
 | `provision.sh` | the VM | driver, CUDA and the beat-tracking environments |
 | `run.py manifest` | app host | every track, electronic genres first |
-| `start-fetch.sh` | the VM | downloads each track once from Jellyfin |
+| `thermal-gate.sh` | app host | lets the fetcher read only while the media disk is cool |
+| `start-fetch.sh` | the VM | downloads each track once from Jellyfin, at a capped rate |
 | `start-grids.sh 0 12` | the VM | beat-this workers, one count per GPU |
 | `collect.sh` | app host | imports finished grids and updates a session job meter |
 | `start-sections.sh 1 6` | the VM | SongFormer records and MuQ embeddings on one GPU; CPU key, loudness and fingerprint measurements (`extras.py`) |
