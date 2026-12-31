@@ -1,9 +1,10 @@
-/** Play one tape in step with everyone else in the Activity (#399). */
+/** Play one tape in step with everyone else in the Activity (#399), and build a mix together (#422). */
 import "./style.css";
 import { signIn } from "./discord";
+import { mixView, type MixView } from "./mix";
 import { projectPositionSec, type WatchPlayState } from "../../src/watchTogether/playState";
 
-type Track = { name: string | null; artist: string | null; startMs: number };
+type Track = { name: string | null; artist: string | null; startMs: number; by?: string };
 type Tape = { id: string; title: string; tracks: Track[]; totalMs: number | null };
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +29,14 @@ let serverOffsetMs = 0;
 let dragging = false;
 let joined = false;
 
+const tabs = el("tabs");
+const tapeTab = el<HTMLButtonElement>("tab-tape");
+const mixTab = el<HTMLButtonElement>("tab-mix");
+const tapeViewEl = el("tape-view");
+const mixViewEl = el("mix-view");
+const sourceButton = el<HTMLButtonElement>("source");
+let source: MixView["source"] = "named";
+
 const time = (sec: number) => {
     const s = Math.max(0, Math.floor(sec));
     const h = Math.floor(s / 3600);
@@ -39,6 +48,32 @@ const target = () => (state ? projectPositionSec(state, Date.now() + serverOffse
 const command = (message: object) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
+
+const mix = mixView({
+    send: (message) => command(message),
+    session: () => session,
+    onClip: (playing) => (video.muted = playing),
+});
+
+function showTab(which: "tape" | "mix") {
+    tapeViewEl.hidden = which !== "tape";
+    mixViewEl.hidden = which !== "mix";
+    tapeTab.setAttribute("aria-pressed", String(which === "tape"));
+    mixTab.setAttribute("aria-pressed", String(which === "mix"));
+}
+tapeTab.onclick = () => showTab("tape");
+mixTab.onclick = () => showTab("mix");
+sourceButton.onclick = () => command({ type: "listen", source: source === "mix" ? "named" : "mix" });
+
+function showMix(next: MixView) {
+    tabs.hidden = false;
+    // The room has just been handed a new tape: show it.
+    if (next.source === "mix" && source !== "mix") showTab("tape");
+    source = next.source;
+    sourceButton.hidden = !next.recorded;
+    sourceButton.textContent = source === "mix" ? "Play the shared tape instead" : "Play the tape from your mix";
+    mix.show(next);
+}
 
 function follow() {
     if (!state || !tape || !joined) return;
@@ -92,7 +127,8 @@ function showTape(next: Tape | null) {
         const button = document.createElement("button");
         button.type = "button";
         const who = track.artist ? `${track.artist} - ` : "";
-        button.textContent = `${time(track.startMs / 1000)}  ${who}${track.name ?? "Untitled"}`;
+        const added = track.by ? `  (added by ${track.by})` : "";
+        button.textContent = `${time(track.startMs / 1000)}  ${who}${track.name ?? "Untitled"}${added}`;
         button.onclick = () => command({ type: "seek", positionSec: track.startMs / 1000 });
         const item = document.createElement("li");
         item.append(button);
@@ -112,10 +148,15 @@ function connect() {
         } else if (message.type === "room") {
             state = message.state;
             showTape(message.tape);
+            if (message.mix) showMix(message.mix);
             const count = message.listeners === 1 ? "1 listener" : `${message.listeners} listeners`;
             status.textContent = tape
                 ? `${tape.title} · ${count}`
-                : "No tape is up right now. Ask your host to record one.";
+                : message.mix
+                  ? `No tape yet. Build one under Your mix · ${count}`
+                  : "No tape is up right now. Ask your host to record one.";
+        } else if (message.type === "notice") {
+            mix.notice(message.text);
         }
         follow();
     };

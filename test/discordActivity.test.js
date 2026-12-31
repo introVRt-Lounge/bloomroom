@@ -9,7 +9,10 @@ const { createActivityServer, SESSION_TTL_MS, CLOSE_SIGN_IN_AGAIN } = require(".
 const api = {
     exchangeCode: async (code) => (code === "bad" ? null : `token-${code}`),
     userId: async (token) => token.slice("token-".length),
-    isGuildMember: async (token) => token !== "token-outsider",
+    member: async (token) =>
+        token === "token-outsider"
+            ? null
+            : { name: token.slice("token-".length), canHost: token.startsWith("token-host") },
     isInInstance: async (instanceId, userId) => userId !== "elsewhere",
 };
 

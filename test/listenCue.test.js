@@ -113,9 +113,9 @@ describe("bake key composition", () => {
     it("is the single helper the bake route uses", () => {
         const server = read("src/webserver/index.ts");
         // Tolerant of new modifiers; strict that the route composes through the helper.
-        assert.match(server, /bakeKey = composeBakeKey\(bakeKey, \{[^}]*\}\)/);
+        assert.match(read("src/audio/startBake.ts"), /composeBakeKey\(cartKey, profile\)/);
         // The reuse check must respect every modifier the bake route applies.
-        const profile = /bakeKey = composeBakeKey\(bakeKey, \{([^}]*)\}\)/.exec(server)[1];
+        const profile = /startBake\(cartKey, ttlMs, label, \{([^}]*)\}\)/.exec(server)[1];
         for (const field of profile.split(",").map((f) => f.trim()).filter(Boolean)) {
             assert.ok(
                 new RegExp(
@@ -129,10 +129,10 @@ describe("bake key composition", () => {
     });
 
     it("refuses a DJ join when the analyser is not configured", () => {
-        const server = read("src/webserver/index.ts");
+        const server = read("src/audio/startBake.ts");
         // Tempo matching without the analyser was not accurate enough to
         // beatmatch, so the route says so rather than baking a bad join.
-        assert.match(server, /\(beatmatch \|\| continuous\) && !djAnalyzerConfigured\(\)/);
+        assert.match(server, /\(profile\.beatmatch \|\| profile\.continuous\) && !djAnalyzerConfigured\(\)/);
         assert.match(server, /DJ analyser is not configured/);
     });
 });

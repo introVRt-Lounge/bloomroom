@@ -13,6 +13,7 @@ import { allowedBakeRoots } from "../audio/bakeDir";
 import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
 import { listTapes, LEDGER_MAX_ENTRIES } from "../audio/listenLedger";
 import { discordApi } from "./discordApi";
+import type { MixLibrary } from "./mixLibrary";
 import { proxyVerifier } from "./signInLimits";
 import { createActivityServer, type ActivityTape } from "./server";
 
@@ -37,7 +38,7 @@ export function tapeNamed(name: string): ActivityTape | null {
 }
 
 /** Returns how many people are listening right now, for the restart check. */
-export function startDiscordActivity(track?: RequestHandler): () => number {
+export function startDiscordActivity(track?: RequestHandler, library?: MixLibrary): () => number {
     const nobody = () => 0;
     const env = (key: string) => (process.env[key] || "").trim();
     const port = Number(env("DISCORD_ACTIVITY_PORT"));
@@ -58,7 +59,14 @@ export function startDiscordActivity(track?: RequestHandler): () => number {
     const tapeName = env("DISCORD_ACTIVITY_TAPE") || "discord";
     const server = createActivityServer({
         clientId: config.appId,
-        api: discordApi(config),
+        api: discordApi({
+            ...config,
+            hostRoles: env("DISCORD_ACTIVITY_HOST_ROLE")
+                .split(",")
+                .map((role) => role.trim())
+                .filter(Boolean),
+        }),
+        library,
         verifyProxy: proxyVerifier(env("DISCORD_PUBLIC_KEY"), config.appId),
         tape: () => tapeNamed(tapeName),
         staticDir: path.resolve("dist/activity"),
