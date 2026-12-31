@@ -1298,12 +1298,27 @@ app.get("/img/:itemId", requireJellyfin, async (req, res) => {
         return;
     }
 
-    try {
-        const response = await client.getItemImage(itemId, sanitized.imageType, {
+    // `fallback` (an album id, or empty) says the caller has its own placeholder:
+    // try both, and answer "no art" without an error in the browser's console.
+    const fallback = typeof req.query.fallback === "string" ? req.query.fallback : null;
+    const art = (id: string) =>
+        client.getItemImage(id, sanitized.imageType, {
             tag: sanitized.tag,
             maxWidth: sanitized.maxWidth,
             maxHeight: sanitized.maxHeight,
         });
+
+    try {
+        let response = await art(itemId);
+        if (response.status === 404 && fallback && /^[A-Za-z0-9-]+$/.test(fallback)) {
+            response = await art(fallback);
+        }
+        if (response.status === 404 && fallback !== null) {
+            // An empty image still fires the <img>'s error, which shows the placeholder.
+            res.setHeader("Cache-Control", "private, max-age=300");
+            res.status(204).end();
+            return;
+        }
 
         if (!response.ok || !response.body) {
             res.status(response.status === 404 ? 404 : 502).send("Image unavailable");

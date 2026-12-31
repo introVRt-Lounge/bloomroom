@@ -10,12 +10,11 @@ function TrackCover({ itemId, albumId, name, className }: {
   name?: string | null;
   className?: string;
 }) {
-  const ids = [itemId, albumId].filter(Boolean) as string[];
-  const [at, setAt] = useState(0);
-  useEffect(() => setAt(0), [itemId, albumId]);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => setMissing(false), [itemId, albumId]);
   const size = className ?? 'h-14 w-14';
 
-  if (at >= ids.length) {
+  if (missing) {
     return (
       <span
         aria-hidden="true"
@@ -27,11 +26,11 @@ function TrackCover({ itemId, albumId, name, className }: {
   }
   return (
     <img
-      src={`/img/${ids[at]}?imageType=Primary&maxWidth=160&maxHeight=160`}
+      src={`/img/${itemId}?imageType=Primary&maxWidth=160&maxHeight=160&fallback=${albumId ?? ''}`}
       alt=""
       decoding="async"
       className={`${size} shrink-0 rounded bg-gray-800 object-cover`}
-      onError={() => setAt((current) => current + 1)}
+      onError={() => setMissing(true)}
     />
   );
 }

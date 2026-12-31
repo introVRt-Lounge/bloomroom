@@ -153,6 +153,8 @@ function MixCartPanel() {
     if (preview) cart.refreshArtists(preview.tracks);
   }, [preview, cart.refreshArtists]);
 
+  useEffect(() => setNotesCopied(false), [preview]);
+
   if (cart.count === 0) return null;
 
   const rows = cueSheet(shown);
@@ -163,8 +165,6 @@ function MixCartPanel() {
   const overRuntime = totalMs > CART_MAX_RUNTIME_MS;
   const count = plan ? shown.length : cart.count;
   const summary = `${count} ${count === 1 ? 'track' : 'tracks'} · ${totalLabel}`;
-
-  useEffect(() => setNotesCopied(false), [preview]);
 
   const copyText = async (text: string) => {
     try {
