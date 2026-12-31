@@ -18,8 +18,6 @@ from pathlib import Path
 
 import numpy as np
 
-from sections import fetching
-
 RATE = 44100
 HOP = RATE // 10
 
@@ -30,6 +28,31 @@ def levels(stereo):
     return cut.pow(2).mean(dim=(0, 2)).sqrt()
 
 
+def load_model():
+    from demucs.pretrained import get_model
+
+    model = get_model("htdemucs").cuda().eval()
+    return model, [model.sources.index(name) for name in ("vocals", "drums", "bass", "other")]
+
+
+def separate(audio, model, order):
+    """The levels array for one audio file."""
+    import torch
+    from demucs.apply import apply_model
+
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "quiet", "-i", str(audio), "-map", "0:a:0", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout
+    mix = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).copy()).reshape(-1, 2).T
+    mean, std = mix.mean(), mix.std() + 1e-8
+    with torch.no_grad():
+        stems = apply_model(model, ((mix - mean) / std)[None].cuda(), split=True, overlap=0.1)[0]
+    vocals, *rest = [levels(stems[i].cpu() * std + mean) for i in order]
+    return torch.stack([vocals, levels(mix), *rest], dim=1).numpy().astype(np.float16)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest")
@@ -37,16 +60,15 @@ def main():
     args = parser.parse_args()
 
     import torch
-    from demucs.apply import apply_model
-    from demucs.pretrained import get_model
+
+    from sections import fetching
 
     data = Path(args.data)
     out = data / "vocals" / "htdemucs"
     out.mkdir(parents=True, exist_ok=True)
     with open(args.manifest, encoding="utf-8") as handle:
         rows = [row for row in map(json.loads, handle) if row["rank"] == 0]
-    model = get_model("htdemucs").cuda().eval()
-    order = [model.sources.index(name) for name in ("vocals", "drums", "bass", "other")]
+    model, order = load_model()
 
     while True:
         waiting, worked = False, False
@@ -61,18 +83,9 @@ def main():
                 waiting = True
                 continue
             try:
-                raw = subprocess.run(
-                    ["ffmpeg", "-v", "quiet", "-i", str(data / "audio" / item), "-map", "0:a:0",
-                     "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
-                    capture_output=True,
-                ).stdout
-                mix = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).copy()).reshape(-1, 2).T
-                mean, std = mix.mean(), mix.std() + 1e-8
-                with torch.no_grad():
-                    stems = apply_model(model, ((mix - mean) / std)[None].cuda(), split=True, overlap=0.1)[0]
-                vocals, *rest = [levels(stems[i].cpu() * std + mean) for i in order]
+                levelled = separate(data / "audio" / item, model, order)
                 part = out / f"{item}.part.npy"
-                np.save(part, torch.stack([vocals, levels(mix), *rest], dim=1).numpy().astype(np.float16))
+                np.save(part, levelled)
                 os.replace(part, result)
             except torch.cuda.OutOfMemoryError:
                 torch.cuda.empty_cache()
