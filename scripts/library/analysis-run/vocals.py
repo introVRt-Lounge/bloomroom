@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 RATE = 44100
+CLAIM_SEC = 1800  # a claim this old was left by a worker that died
 HOP = RATE // 10
 
 
@@ -62,6 +63,17 @@ def levels_of(samples, model, order):
     return torch.stack([vocals, levels(mix), *rest], dim=1).numpy().astype(np.float16)
 
 
+def take(claim):
+    """Whether this worker gets the track: several may share one list."""
+    try:
+        os.close(os.open(claim, os.O_CREAT | os.O_EXCL))
+    except FileExistsError:
+        if time.time() - claim.stat().st_mtime < CLAIM_SEC:
+            return False
+        os.utime(claim)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest")
@@ -75,6 +87,8 @@ def main():
     data = Path(args.data)
     out = data / "vocals" / "htdemucs"
     out.mkdir(parents=True, exist_ok=True)
+    claims = data / "vocals-claims"
+    claims.mkdir(exist_ok=True)
     with open(args.manifest, encoding="utf-8") as handle:
         rows = [row for row in map(json.loads, handle) if row["rank"] == 0]
     model, order = load_model()
@@ -91,9 +105,11 @@ def main():
             if not (data / "audio" / item).exists():
                 waiting = True
                 continue
+            if not take(claims / item) or result.exists():
+                continue
             try:
                 levelled = separate(data / "audio" / item, model, order)
-                part = out / f"{item}.part.npy"
+                part = out / f"{item}.{os.getpid()}.part.npy"
                 np.save(part, levelled)
                 os.replace(part, result)
             except torch.cuda.OutOfMemoryError:
