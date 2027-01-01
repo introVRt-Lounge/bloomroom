@@ -39,6 +39,7 @@ import { followPlayback } from '../playbackVolume';
 import { mediaFailure, reportPlaybackFailure } from '../mediaFailure';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
+import { unplayable } from '../unplayable';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 
 type IndexInfo = {
@@ -487,6 +488,11 @@ function BuildMixPage() {
     setMixing(seedName);
     setMixError('');
     try {
+      const why = await unplayable(row.itemId);
+      if (why) {
+        setMixError(`Could not make a mix from “${seedName}”. ${why}`);
+        return;
+      }
       const style = storedStyle();
       const options = mixOptions(djAnalyzerEnabled ? style : style === 'cut' ? 'cut' : 'crossfade', false, false);
       const response = await apiFetch('/listen/cart/from-song', {

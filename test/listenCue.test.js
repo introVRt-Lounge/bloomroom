@@ -180,8 +180,7 @@ describe("review as proof", () => {
         assert.match(panel, /heldIndex/);
         assert.match(panel, /Pick up \$\{track\.name \|\| 'track'\}/);
         assert.match(panel, /Drop here/);
-        assert.match(panel, /Move \$\{track\.name \|\| 'track'\} to the top/);
-        assert.match(panel, /Move \$\{track\.name \|\| 'track'\} to the end/);
+        assert.match(panel, /ArrowUp/);
         assert.match(context, /canUndo/);
         assert.match(context, /setUndoState\(\{ tracks: current, action, editing: before, songMix: beforeMix \}\)/);
     });

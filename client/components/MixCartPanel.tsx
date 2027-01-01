@@ -18,14 +18,13 @@ import {
   ModalFooter,
   ModalHeader,
   Progress,
+  Tooltip,
 } from '@heroui/react';
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
+  ArrowsUpDownIcon,
   ArrowUturnLeftIcon,
   Bars3Icon,
-  ChevronDoubleDownIcon,
-  ChevronDoubleUpIcon,
+  SparklesIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import {
@@ -43,7 +42,7 @@ import EditHintNote from './EditHintNote';
 import MixHint from './MixHint';
 import { unlockChime } from '../mixBuddyChime';
 import { apiFetch, failureReason } from '../../src/httpRetry';
-import JoinAudition, { type TryAnotherResult } from './setReview/JoinAudition';
+import JoinAudition from './setReview/JoinAudition';
 import JoinCard from './setReview/JoinCard';
 import SetTimeline from './setReview/SetTimeline';
 import SetArc from './setReview/SetArc';
@@ -52,8 +51,7 @@ import { useLibraries } from '../LibrariesContext';
 import { isListenLibrary } from '../../src/jellyfin/libraryModes';
 import { linerNotes, setStory } from '../../src/audio/setStory';
 import TrackCover from './setReview/TrackCover';
-import { moveEffect, orderStory, tallyWords, type MoveEffect } from '../../src/audio/moveEffect';
-import type { PreviewJoin, SetPreview } from '../../src/audio/setPreview';
+import type { Fit } from '../../src/audio/autoFit';
 import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
 import { useSiteConfig } from '../SiteConfigContext';
 
@@ -123,25 +121,18 @@ function MixCartPanel() {
   const style: MixStyle = !djAnalyzerEnabled && needsAnalyzer(chosenStyle) ? 'crossfade' : chosenStyle;
   const [reorder, setReorder] = useState(true);
   const [listening, setListening] = useState('');
-  const [keyShift, setKeyShift] = useState(false);
+  // Key shift is decided join by join when the plan is fitted, never for the whole mix.
+  const keyShift = false;
   /** Joins to key shift on their own, each "fromId>toId". */
   const [shiftPairs, setShiftPairs] = useState<string[]>([]);
   /** Orders as they were on screen before each change, newest last (#360). */
-  const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean; added?: string }>>([]);
-  /** Bridge songs already offered, so "Try another song" brings a new one. */
-  const offered = useRef(new Set<string>());
-  /** A move held back until the listener has seen what it does to the joins. */
-  const [proposal, setProposal] = useState<
-    { next: MixCartTrack[]; name: string; effect?: MoveEffect; failed?: boolean; position?: number; bridge?: { id: string; join: PreviewJoin } } | null
-  >(null);
+  const [history, setHistory] = useState<Array<{ tracks: MixCartTrack[]; reorder: boolean }>>([]);
+  /** Where each track the system moved used to sit, counting from 1. */
+  const [moved, setMoved] = useState<Record<string, number>>({});
+  /** Orders already fitted, and the ones they replaced, so an undo stays undone. */
+  const fitted = useRef(new Set<string>());
   const [moveNote, setMoveNote] = useState('');
-  /** The newest move asked for; an older answer is ignored. */
-  const moveAsked = useRef(0);
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
-  /** Tracks already offered by "try another", so each press brings a new one. */
-  const tried = useRef(new Set<string>());
-  /** The last swap made from a join, so it can be named and taken back. */
-  const [swapped, setSwapped] = useState<{ out: MixCartTrack; inId: string; reorder: boolean } | null>(null);
 
   // A mix made from a song opens on that song: keep the order, and show Review.
   const songMixId = cart.songMix?.id;
@@ -216,11 +207,47 @@ function MixCartPanel() {
 
   useEffect(() => setNotesCopied(false), [preview]);
 
-  // A held move belongs to the cart and options it was checked against.
+  // A plan with a rough join is made to work without being asked (key shift, or a move).
   useEffect(() => {
-    moveAsked.current += 1;
-    setProposal(null);
-  }, [idKey, style, reorder, keyShift, shiftPairs, editorOpen]);
+    if (!editorOpen || !plan || taping || !plan.joins.some((join) => join.verdict === 'clash')) return;
+    const order = plan.tracks.map((track) => track.itemId);
+    // A plan left over from before the last change must not put the old order back.
+    if (!reorder && order.join(',') !== idKey) return;
+    const signature = (list: string[], chosen = reorder) => `${style}|${chosen}|${plan.unanalysed.length}|${list.join(',')}`;
+    if (fitted.current.has(signature(order))) return;
+    let cancelled = false;
+    const fixed = shown.filter((t, i) => t.pinned || (i === 0 && cart.songMix)).map((t) => t.itemId);
+    apiFetch(
+      '/listen/cart/fit',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackIds: order, fixed, ...mixOptions(style, reorder, keyShift, shiftPairs) }),
+      },
+      { repeatable: true },
+    )
+      .then((response) => response.json())
+      .then((fit: Fit) => {
+        if (cancelled) return;
+        fitted.current.add(signature(order));
+        const pairs = fit.shifts.map((shift) => `${shift.from}>${shift.to}`);
+        if (pairs.join() !== shiftPairs.join()) setShiftPairs(pairs);
+        if (!fit.moves.length) return;
+        fitted.current.add(signature(fit.order, false));
+        remember();
+        setReorder(false);
+        cart.replace(
+          [...fit.order.flatMap((id) => inCart.get(id) ?? []), ...leftOff.map((row) => row.track)],
+          'Moved a track',
+        );
+        setMoved(Object.fromEntries(fit.moves.map((move) => [move.itemId, move.from + 1])));
+      })
+      // The plan on screen still records; it is only not improved.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [editorOpen, preview, loading, style, reorder, keyShift, shiftPairs, taping]);
 
   if (cart.count === 0 && !cart.recorded && !taping) return null;
 
@@ -286,139 +313,32 @@ function MixCartPanel() {
     }
   };
 
-  const remember = (added?: string) =>
+  const remember = () =>
     setHistory((past) => [
       ...past.slice(-19),
-      { tracks: [...shown, ...leftOff.map((row) => row.track)], reorder, added },
+      { tracks: [...shown, ...leftOff.map((row) => row.track)], reorder },
     ]);
 
   /** Moving a track by hand means this order, so the mix stops choosing one. */
-  const applyOrder = (next: MixCartTrack[], note: string, added?: string) => {
-    remember(added);
+  const applyOrder = (next: MixCartTrack[], note: string) => {
+    remember();
     cart.replace([...next, ...leftOff.map((row) => row.track)], 'Moved a track');
     setReorder(false);
-    setProposal(null);
+    setMoved({});
     setMoveNote(note);
   };
 
-  /** Ask the planner first, and only stop to ask the listener when a join would get worse. */
-  const moveShown = async (from: number, to: number) => {
+  /** The system checks the new order afterwards and moves what cannot work. */
+  const moveShown = (from: number, to: number) => {
     const next = moveCartTrack(shown, from, to);
-    if (next === shown) return;
-    const name = shown[from].name || 'the track';
-    if (!plan) return applyOrder(next, '');
-    const asked = ++moveAsked.current;
-    setMoveNote('');
-    setProposal({ next, name });
-    try {
-      const response = await apiFetch(
-        '/listen/cart/plan',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackIds: next.map((t) => t.itemId), ...mixOptions(style, false, keyShift, shiftPairs) }),
-        },
-        { repeatable: true },
-      );
-      const effect = moveEffect(plan, (await response.json()) as SetPreview);
-      if (asked !== moveAsked.current) return;
-      if (effect.worse) setProposal({ next, name, effect });
-      else applyOrder(next, `Moved ${name}. Joins now: ${tallyWords(effect.after)}.`);
-    } catch {
-      if (asked === moveAsked.current) setProposal({ next, name, failed: true });
-    }
-  };
-
-  /** Ask where else either track of a weak join could go; nothing moves until confirmed. */
-  const findSpot = async (join: number) => {
-    const asked = ++moveAsked.current;
-    setProposal(null);
-    setMoveNote('Looking for a better spot…');
-    try {
-      const response = await apiFetch(
-        '/listen/cart/better-spot',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trackIds: bakeIds, ...options, join }),
-        },
-        { repeatable: true },
-      );
-      const { spot } = (await response.json()) as {
-        spot: { itemId: string; order: string[]; preview: SetPreview } | null;
-      };
-      if (asked !== moveAsked.current || !plan) return;
-      if (!spot) {
-        setMoveNote('No other position for either track blends better without dropping something.');
-        return;
-      }
-      setMoveNote('');
-      setProposal({
-        next: spot.order.flatMap((id) => inCart.get(id) ?? []),
-        name: nameOf(spot.itemId),
-        effect: moveEffect(plan, spot.preview),
-        position: spot.order.indexOf(spot.itemId) + 1,
-      });
-    } catch (err) {
-      if (asked === moveAsked.current) setMoveNote(`Could not look for a better spot. ${failureReason(err)}`);
-    }
-  };
-
-  /** Offer a library song to sit between the two tracks of a weak join. */
-  const findBridge = async (join: PreviewJoin) => {
-    const asked = ++moveAsked.current;
-    setProposal(null);
-    setMoveNote('Looking for a bridge song…');
-    const post = async (path: string, body: object) =>
-      (
-        await apiFetch(
-          path,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-          { repeatable: true },
-        )
-      ).json();
-    try {
-      const { bridge } = (await post('/listen/cart/mixbuddy', {
-        trackIds: bakeIds,
-        pinnedIds: [],
-        seenIds: [...offered.current],
-        bridgeAfter: join.fromId,
-      })) as { bridge: MixCartTrack | null };
-      if (asked !== moveAsked.current || !plan) return;
-      if (!bridge) {
-        setMoveNote(
-          offered.current.size
-            ? 'No more songs in the library fit between these two.'
-            : 'No song in the library mixes with both of these.',
-        );
-        offered.current.clear();
-        return;
-      }
-      offered.current.add(bridge.itemId);
-      const next = shown.slice();
-      next.splice(next.findIndex((t) => t.itemId === join.fromId) + 1, 0, bridge);
-      const after = (await post('/listen/cart/plan', {
-        trackIds: next.map((t) => t.itemId),
-        ...mixOptions(style, false, keyShift, shiftPairs),
-      })) as SetPreview;
-      if (asked !== moveAsked.current) return;
-      setMoveNote('');
-      setProposal({
-        next,
-        name: [bridge.artist, bridge.name || 'Untitled'].filter(Boolean).join(' - '),
-        effect: moveEffect(plan, after),
-        bridge: { id: bridge.itemId, join },
-      });
-    } catch (err) {
-      if (asked === moveAsked.current) setMoveNote(`Could not look for a bridge song. ${failureReason(err)}`);
-    }
+    if (next !== shown) applyOrder(next, '');
   };
 
   const bestOrder = () => {
     remember();
     setReorder(true);
-    setSwapped(null);
-    setMoveNote('Back to the order the mix chooses. No track was swapped or removed.');
+    setMoved({});
+    setMoveNote('Back to the order the mix chooses. No track was removed.');
   };
 
   const undoOrder = () => {
@@ -428,25 +348,23 @@ function MixCartPanel() {
     const now = new Map(cart.tracks.map((track) => [track.itemId, track]));
     const back = last.tracks.flatMap((track) => now.get(track.itemId) ?? []);
     const added = cart.tracks.filter(
-      (track) => track.itemId !== last.added && !last.tracks.some((t) => t.itemId === track.itemId),
+      (track) => !last.tracks.some((t) => t.itemId === track.itemId),
     );
     cart.replace([...back, ...added], 'Undid a move');
     setReorder(last.reorder);
     setHistory(history.slice(0, -1));
-    setMoveNote(last.added ? 'Bridge song removed.' : 'Move undone.');
+    setMoved({});
+    setMoveNote('Move undone.');
   };
 
   // After a move, "undo" means the order that was on screen, not the order tracks were added in.
   const undo =
     history.length && ['Moved a track', 'Undid a move'].includes(cart.lastAction ?? '') ? undoOrder : cart.undo;
 
-  const nameOf = (itemId: string) =>
-    (inCart.get(itemId) ?? proposal?.next.find((t) => t.itemId === itemId))?.name || 'Untitled';
-
   const dropOn = (index: number) => {
     const from = dragIndex ?? heldIndex;
     if (from == null) return;
-    void moveShown(from, index);
+    moveShown(from, index);
     setDragIndex(null);
     setHeldIndex(null);
   };
@@ -481,73 +399,6 @@ function MixCartPanel() {
       setListening('');
       refresh();
     }
-  };
-
-  const label = (track: MixCartTrack) => [track.artist, track.name || 'Untitled'].filter(Boolean).join(' - ');
-
-  /** Swap one track for a different song that mixes with its neighbours. */
-  const tryAnother = async (outId: string, force: boolean): Promise<TryAnotherResult> => {
-    try {
-      const response = await apiFetch(
-        '/listen/cart/mixbuddy',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            trackIds: bakeIds,
-            pinnedIds: shown.filter((t) => t.pinned).map((t) => t.itemId),
-            seenIds: [...ids, ...tried.current],
-            fix: true,
-            replace: outId,
-            force,
-          }),
-        },
-        { repeatable: true },
-      );
-      const data = await response.json();
-      if (data.kept) return { kept: data.kept };
-      const swap = (data.swaps as Array<{ outId: string; inId: string }> | undefined)?.find(
-        (s) => s.outId === outId,
-      );
-      const row = (data.rows as MixCartTrack[] | undefined)?.find((r) => r.itemId === swap?.inId);
-      const out = inCart.get(outId);
-      if (!swap || !row || !out) return { note: 'No different song in the library fits there.' };
-      tried.current.add(outId);
-      setSwapped({ out, inId: row.itemId, reorder });
-      cart.replace(
-        [
-          ...shown.map((track) =>
-            track.itemId === outId
-              ? {
-                  itemId: row.itemId,
-                  name: row.name,
-                  artist: row.artist,
-                  albumId: row.albumId,
-                  song: row.song,
-                  runtimeTicks: row.runtimeTicks,
-                }
-              : track,
-          ),
-          ...leftOff.map((left) => left.track),
-        ],
-        'Swapped a track',
-      );
-      setReorder(false);
-      return {};
-    } catch (err) {
-      return { note: `Could not look for another track. ${failureReason(err)}` };
-    }
-  };
-
-  /** Put the swapped-out track back where its replacement sits, whatever else changed since. */
-  const undoSwap = () => {
-    if (!swapped) return;
-    cart.replace(
-      cart.tracks.map((track) => (track.itemId === swapped.inId ? swapped.out : track)),
-      'Undid a swap',
-    );
-    setReorder(swapped.reorder);
-    setSwapped(null);
   };
 
   const pick = (itemId: string) =>
@@ -680,12 +531,6 @@ function MixCartPanel() {
                   Let the mix choose the track order from key and tempo
                 </Checkbox>
               )}
-              {(style === 'continuous' || style === 'beatmatch') && cart.count > 1 && (
-                <Checkbox color="secondary" className="mt-1 block" size="sm" isSelected={keyShift} onValueChange={setKeyShift}>
-                  Key shift: move a track one semitone when that fixes a key clash (keys are detected, so
-                  check by ear)
-                </Checkbox>
-              )}
             </div>
 
             {reuse?.reused && reuse.expiresAt && (
@@ -784,28 +629,22 @@ function MixCartPanel() {
               </div>
             </div>
 
-            {plan && plan.joins.length > 0 && (
-              <div className="rounded border border-gray-700 bg-black/20 p-3 text-sm text-gray-300" data-testid="order-help">
-                {orderStory(plan.joins, reorder && style === 'continuous').map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {style === 'continuous' && !reorder && shown.length > 2 && (
-                    <Button size="sm" color="primary" variant="flat" onPress={bestOrder}>
-                      Restore the best order
+            {((style === 'continuous' && !reorder && shown.length > 2) || history.length > 0) && (
+              <div className="flex gap-1">
+                {style === 'continuous' && !reorder && shown.length > 2 && (
+                  <Tooltip content="Let the mix choose the best order">
+                    <Button isIconOnly size="sm" variant="light" aria-label="Restore the best order" onPress={bestOrder}>
+                      <SparklesIcon className="h-4 w-4" />
                     </Button>
-                  )}
-                  {history.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="flat"
-                      startContent={<ArrowUturnLeftIcon className="h-4 w-4" />}
-                      onPress={undoOrder}
-                    >
-                      {history[history.length - 1].added ? 'Remove the bridge song' : 'Undo move'}
+                  </Tooltip>
+                )}
+                {history.length > 0 && (
+                  <Tooltip content="Undo the last move">
+                    <Button isIconOnly size="sm" variant="light" aria-label="Undo move" onPress={undoOrder}>
+                      <ArrowUturnLeftIcon className="h-4 w-4" />
                     </Button>
-                  )}
-                </div>
+                  </Tooltip>
+                )}
               </div>
             )}
 
@@ -822,50 +661,17 @@ function MixCartPanel() {
                       else rowRefs.current.delete(track.itemId);
                     }}
                   >
-                    {swapped?.inId === track.itemId && (
-                      <div className="flex flex-wrap items-center gap-2 rounded border border-sky-800 bg-sky-950/40 px-3 py-2 text-sm text-sky-100" role="status" data-testid="swap-notice">
-                        <span>
-                          Swapped “{label(swapped.out)}” for “{label(track)}”.
-                        </span>
-                        <Button size="sm" variant="flat" onPress={undoSwap}>
-                          Undo swap
-                        </Button>
-                      </div>
-                    )}
                     {before && previous && line && (
                       <JoinCard
                         join={before}
                         from={previous}
                         to={line}
-                        onSwap={() => void moveShown(index, index - 1)}
-                        onKeyShift={
-                          keyShift || style === 'crossfade' || style === 'cut' ? undefined : () => setKeyShift(true)
+                        shifted={shiftPairs.includes(`${before.fromId}>${before.toId}`)}
+                        onUndoShift={() =>
+                          setShiftPairs((pairs) => pairs.filter((p) => p !== `${before.fromId}>${before.toId}`))
                         }
-                        onRemove={cart.remove}
-                        joinShifted={shiftPairs.includes(`${before.fromId}>${before.toId}`)}
-                        onShiftJoin={
-                          keyShift || style === 'crossfade' || style === 'cut'
-                            ? undefined
-                            : () => {
-                                const pair = `${before.fromId}>${before.toId}`;
-                                setShiftPairs((pairs) =>
-                                  pairs.includes(pair) ? pairs.filter((p) => p !== pair) : [...pairs, pair],
-                                );
-                              }
-                        }
-                        onBetterSpot={shown.length > 2 ? () => void findSpot(index - 1) : undefined}
-                        onBridge={cart.isFull ? undefined : () => {
-                          offered.current.clear();
-                          void findBridge(before);
-                        }}
                       >
-                        <JoinAudition
-                          join={before}
-                          index={index - 1}
-                          request={{ trackIds: bakeIds, ...options }}
-                          incoming={track.name || 'Untitled'}
-                        onTryAnother={(force) => tryAnother(before.toId, force)}
-                        />
+                        <JoinAudition join={before} index={index - 1} request={{ trackIds: bakeIds, ...options }} />
                       </JoinCard>
                     )}
                     <div
@@ -881,6 +687,13 @@ function MixCartPanel() {
                       <Button
                         isIconOnly
                         size="sm"
+                        title="Drag, or press and then press where it should go. Arrow keys move it."
+                        onKeyDown={(e: React.KeyboardEvent) => {
+                          const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                          if (!step) return;
+                          e.preventDefault();
+                          moveShown(index, index + step);
+                        }}
                         variant={heldIndex === index ? 'solid' : 'light'}
                         aria-label={
                           heldIndex === index
@@ -917,51 +730,25 @@ function MixCartPanel() {
                         </Button>
                       ) : (
                         <span className="flex shrink-0 items-center">
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="light"
-                            aria-label={`Move ${track.name || 'track'} to the top`}
-                            isDisabled={index === 0}
-                            onPress={() => void moveShown(index, 0)}
-                          >
-                            <ChevronDoubleUpIcon className="w-3 h-3" />
-                          </Button>
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="light"
-                            aria-label={`Move ${track.name || 'track'} up`}
-                            isDisabled={index === 0}
-                            onPress={() => void moveShown(index, index - 1)}
-                          >
-                            <ArrowUpIcon className="w-3 h-3" />
-                          </Button>
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="light"
-                            aria-label={`Move ${track.name || 'track'} down`}
-                            isDisabled={index === shown.length - 1}
-                            onPress={() => void moveShown(index, index + 1)}
-                          >
-                            <ArrowDownIcon className="w-3 h-3" />
-                          </Button>
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="light"
-                            aria-label={`Move ${track.name || 'track'} to the end`}
-                            isDisabled={index === shown.length - 1}
-                            onPress={() => void moveShown(index, shown.length - 1)}
-                          >
-                            <ChevronDoubleDownIcon className="w-3 h-3" />
-                          </Button>
+                          {moved[track.itemId] && (
+                            <Tooltip content={`Moved here from number ${moved[track.itemId]} so the joins work. Press to undo.`}>
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                aria-label={`${track.name || 'Track'} was moved from number ${moved[track.itemId]}: undo`}
+                                onPress={undoOrder}
+                              >
+                                <ArrowsUpDownIcon className="h-4 w-4 text-sky-300" />
+                              </Button>
+                            </Tooltip>
+                          )}
                           <Button
                             isIconOnly
                             size="sm"
                             variant="light"
                             aria-label={`Remove ${track.name || 'track'} from your mix`}
+                            title="Remove from your mix"
                             onPress={() => cart.remove(track.itemId)}
                           >
                             <XMarkIcon className="w-3 h-3" />
@@ -983,71 +770,7 @@ function MixCartPanel() {
             </p>
           </ModalBody>
           <ModalFooter className="flex-wrap justify-between gap-2">
-            {proposal && (
-              <div
-                className="max-h-48 w-full overflow-y-auto rounded border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100"
-                role="alertdialog"
-                aria-label="Check this move"
-              >
-                {proposal.effect ? (
-                  <>
-                    <p className="font-semibold">
-                      {proposal.bridge
-                        ? `Add “${proposal.name}” between ${nameOf(proposal.bridge.join.fromId)} and ${nameOf(proposal.bridge.join.toId)}.`
-                        : proposal.position
-                          ? `Better spot found: move ${proposal.name} to number ${proposal.position}.`
-                          : `Moving ${proposal.name} makes the mix worse.`}{' '}
-                      Now: {tallyWords(proposal.effect.before)}. After:{' '}
-                      {tallyWords(proposal.effect.after)}.
-                    </p>
-                    <ul className="mt-1">
-                      {proposal.effect.joins.map((join) => (
-                        <li key={`${join.fromId}>${join.toId}`}>
-                          {nameOf(join.fromId)} → {nameOf(join.toId)}: {join.summary}
-                        </li>
-                      ))}
-                      {proposal.effect.lost.map((itemId) => (
-                        <li key={itemId}>{nameOf(itemId)} would be left off the tape.</li>
-                      ))}
-                    </ul>
-                  </>
-                ) : (
-                  <p>
-                    {proposal.failed
-                      ? `Could not check what moving ${proposal.name} does to the joins.`
-                      : `Checking what moving ${proposal.name} does to the joins…`}
-                  </p>
-                )}
-                <div className="mt-2 flex gap-2">
-                  {proposal.bridge && (
-                    <Button size="sm" variant="flat" onPress={() => void findBridge(proposal.bridge!.join)}>
-                      Try another song
-                    </Button>
-                  )}
-                  {(proposal.effect || proposal.failed) && (
-                    <Button
-                      size="sm"
-                      color="warning"
-                      variant="flat"
-                      onPress={() => applyOrder(proposal.next, '', proposal.bridge?.id)}
-                    >
-                      {proposal.bridge ? 'Add it' : proposal.position ? 'Move it' : 'Move it anyway'}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="light"
-                    onPress={() => {
-                      moveAsked.current += 1;
-                      setProposal(null);
-                    }}
-                  >
-                    {proposal.bridge ? 'Cancel' : 'Cancel move'}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {moveNote && !proposal && (
+            {moveNote && (
               <p className="w-full text-sm text-gray-300" role="status" data-testid="move-note">
                 {moveNote}
               </p>

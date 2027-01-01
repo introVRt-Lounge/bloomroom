@@ -43,9 +43,10 @@ own still, the same as radio mixes — a cart usually spans albums.
 | Tapes (`/listen/<library>/tapes`) | Recent bakes |
 | Review & record | Cue sheet, cover contact sheet, reuse banner, reorder, **Record and get link** |
 
-A join that is risky or only workable offers fixes on the review screen: **Find a
-better spot** moves a track, a swap puts in a different song that mixes with its
-neighbours, and **Add a bridge song** puts a library song between the two.
+A clashing join is fixed without being asked: `POST /listen/cart/fit` (the plan's
+body plus `fixed` ids) answers `{ order, shifts, moves }` from `src/audio/autoFit.ts`.
+The screen applies it and shows each change with an undo. Adding a track first asks
+`/tracks/:id/file`; only an unreadable file keeps one out. Bridge songs are Mix buddy's.
 
 ### Review as proof
 

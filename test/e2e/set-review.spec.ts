@@ -94,6 +94,7 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await page.goto(`/listen/${LIBRARY_ID}`);
     await page.getByRole("button", { name: /Review & record/ }).click();
     await expect(page.getByTestId("timeline-block")).toHaveCount(2);
+    await page.getByRole("button", { name: "Good join: details" }).click();
     await expect(page.getByTestId("join-card")).toContainText("beats locked");
     await expect(page.getByTestId("left-off")).toContainText("no good point to mix out of");
     await expect(page.getByTestId("set-arc")).toContainText("Tempo holds at 126 BPM.");
@@ -129,11 +130,6 @@ test("shows the mix, the join and what is left off, and records the order shown"
             },
         }),
     );
-    const votes: unknown[] = [];
-    await page.route("**/listen/cart/join-vote", (route) => {
-        votes.push(route.request().postDataJSON());
-        return route.fulfill({ json: { saved: true } });
-    });
     await page.getByRole("button", { name: "Hear this join" }).click();
     // The picture is the player: no native slider beside it.
     await expect(page.getByTestId("join-audio")).not.toHaveAttribute("controls");
@@ -141,9 +137,6 @@ test("shows the mix, the join and what is left off, and records the order shown"
     await expect(page.getByTestId("join-playhead")).toBeAttached();
     await expect(page.getByTestId("join-picture").getByRole("button", { name: "Play" })).toBeVisible();
     await expect(page.getByRole("slider", { name: /Position in the join/ })).toBeVisible();
-    await page.getByRole("button", { name: "This join is good" }).click();
-    await expect.poll(() => votes.length).toBe(1);
-    expect(votes[0]).toMatchObject({ fromId: "t2", toId: "t1", vote: 1 });
 
     await page.getByRole("button", { name: "Record and get link" }).click();
     await page.getByRole("dialog", { name: "Record and get link", exact: true }).getByRole("button", { name: "Record and get link" }).click();

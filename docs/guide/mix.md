@@ -29,7 +29,18 @@ Press **Review & record**. Choose how tracks join:
 | **Crossfade** | plain fades |
 | **Straight cuts** | one after another |
 
-If some tracks have not been listened to yet, press **Listen now and update the plan**. The timeline then shows each join. Open one to see why it was planned that way, **Hear this join**, or fix a weak one by moving or swapping a track.
+If some tracks have not been listened to yet, press **Listen now and update the plan**. Between each pair of tracks is the join: a mark and a play button.
+
+| Mark | Meaning |
+| --- | --- |
+| green tick | a good join |
+| sliders | made to work: a shorter blend, an echo out or a clean cut |
+| music note | one track's key was moved a semitone to stop a clash |
+| warning triangle | still rough; it will play, listen first |
+
+Press a mark for the reasons, or to undo a key shift. The station fixes a clashing join by itself. If an order you chose cannot work, it moves a track and marks it with up-and-down arrows; press that to put it back. Pinned tracks, and the song a mix was made from, stay put. Drag a track's handle to move it, or use the arrow keys.
+
+Keys and tempo never keep a track out, because a straight cut always plays. Only a track whose file cannot be read is refused, with the reason.
 
 ![The review screen](/screens/review.png)
 

@@ -296,7 +296,7 @@ describe("mix cart UI", () => {
         assert.match(panel, /draggable/);
         assert.match(panel, /onDragStart/);
         assert.match(panel, /onDrop/);
-        assert.match(panel, /Move \$\{track\.name \|\| 'track'\} up/);
+        assert.match(panel, /ArrowUp/);
         assert.match(panel, /Remove \$\{track\.name \|\| 'track'\} from your mix/);
     });
 
