@@ -28,3 +28,5 @@ bakes-dev/
 docs/node_modules/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+scripts/activity-presets/node_modules/
+scripts/activity-presets/package-lock.json

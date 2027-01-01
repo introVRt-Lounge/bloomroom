@@ -16,9 +16,9 @@ What Bloomroom is built from, how each piece is obtained, and which version. Lic
 | npm packages | see `package.json` | `package-lock.json` |
 
 The Discord Activity also carries [Butterchurn](https://github.com/jberg/butterchurn)
-(3.0 beta, MIT) and presets from
-[butterchurn-presets](https://github.com/jberg/butterchurn-presets) for visuals
-drawn in the listener's browser.
+(3.0 beta, MIT) and presets converted from
+[Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
+for visuals drawn in the listener's browser.
 
 ## Inside the analyser image (`ghcr.io/introvrt-lounge/bloomroom-dj-analyze`)
 

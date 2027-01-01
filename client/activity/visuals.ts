@@ -1,10 +1,9 @@
 /**
  * MilkDrop visuals drawn on the viewer's own device (#423), with Butterchurn.
  *
- * The presets are the ones Butterchurn's author converted that are also in the
- * pack the baker paints with, screened for washout, darkness, stillness,
- * flashing and cost (visual-presets.json). Nothing is fetched until visuals are
- * on. Equations run as WebAssembly, so no eval is needed.
+ * The presets come from the pack the baker paints with, converted and screened
+ * offline (scripts/activity-presets). One is fetched at a time, and only while
+ * visuals are on. Equations run as WebAssembly, so no eval is needed.
  */
 import presets from "./visual-presets.json";
 
@@ -20,7 +19,7 @@ const BLEND_SECONDS = 2;
 const STORED = "visuals";
 
 /** Everyone in the room gets the same preset for the same track of the same tape. */
-export function presetFor(key: string, count = presets.length): number {
+export function presetFor(key: string, count = presets.count): number {
     let hash = 2166136261;
     for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
     return (hash >>> 0) % count;
@@ -52,7 +51,7 @@ export function visuals({ media, canvas, button, playing }: Options) {
     // through an AudioContext can stop when the app goes to the background.
     const phone = window.matchMedia("(pointer: coarse)").matches;
     let wanted = stored() ? stored() === "on" : !calm.matches && !phone;
-    let supported = canDraw() && presets.length > 0;
+    let supported = canDraw() && presets.count > 0;
     let context: AudioContext | null = null;
     let visualizer: Visualizer | null = null;
     let starting = false;

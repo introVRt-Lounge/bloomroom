@@ -35,12 +35,12 @@ replacement by the Alpine packages is tracked in
 
 ### Visual presets in the Discord Activity
 
-`/app/dist/activity/presets/` holds MilkDrop presets as converted by Jordan Berg in
-[butterchurn-presets](https://github.com/jberg/butterchurn-presets) (MIT for the
-package). The presets themselves were written by many MilkDrop authors, named in
-each preset's title, and were in almost all cases released without a licence; the
-projectM project's
-[preset pack notice](https://github.com/projectM-visualizer/presets-cream-of-the-crop/blob/master/LICENSE.md)
+`/app/dist/activity/presets/` holds MilkDrop presets from the projectM project's
+[Cream of the Crop pack](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
+(commit `0180df21f5e0bd39b9060cc5de420ed2f1f9e509`), converted for Butterchurn.
+Their many MilkDrop authors, named in each preset's title, released them almost
+always without a licence; the pack's
+[notice](https://github.com/projectM-visualizer/presets-cream-of-the-crop/blob/master/LICENSE.md)
 treats them as public domain and removes any an author asks it to. Authors: open
 an issue to have one removed here.
 

@@ -1,0 +1,12 @@
+{
+  "name": "activity-presets",
+  "private": true,
+  "description": "Builds client/activity/presets.jsonl.gz from the Cream of the Crop preset pack",
+  "dependencies": {
+    "butterchurn": "3.0.0-beta.5",
+    "milkdrop-preset-utils": "0.2.1",
+    "milkdrop-shader-converter": "0.0.8",
+    "prepare-shader": "npm:milkdrop-preset-utils@0.1.0",
+    "cmake-js": "^7.3.0"
+  }
+}
