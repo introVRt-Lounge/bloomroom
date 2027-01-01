@@ -3,6 +3,7 @@ export interface LidarrQueueLike {
     size?: unknown;
     sizeleft?: unknown;
     status?: unknown;
+    trackedDownloadState?: unknown;
 }
 
 export function albumHasAllTracks(statistics: unknown): boolean {
@@ -44,6 +45,9 @@ function formatTimeleft(raw: string): string | null {
 
 export function queueEtaLabel(row: LidarrQueueLike | null | undefined): string {
     if (!row) return "queued";
+    if (/^import(Pending|Blocked|Failed)$/i.test(String(row.trackedDownloadState || ""))) {
+        return "downloaded, waiting to import";
+    }
     if (typeof row.timeleft === "string") {
         const formatted = formatTimeleft(row.timeleft);
         if (formatted) return formatted;

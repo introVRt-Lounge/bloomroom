@@ -239,6 +239,7 @@ export async function fetchState(
     held: (wanted: { title: string; artist: string; seconds: number }) => Promise<Array<{ seconds: number }>>,
 ): Promise<{ state: FetchState; message: string }> {
     const track = row.track!;
+    if (row.status === "dropped") return { state: "not_found", message: "No longer wanted." };
     if ((await held(track)).some((c) => lengthMatches(c.seconds, track.seconds))) {
         return { state: "arrived", message: "In the library at the expected length." };
     }

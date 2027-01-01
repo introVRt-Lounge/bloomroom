@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 
-export type MovieRequestStatus = "queued" | "available" | "notified";
+export type MovieRequestStatus = "queued" | "available" | "notified" | "dropped";
 
 export interface MovieRequestRecord {
     id: string;
@@ -133,6 +133,15 @@ export class MovieRequestStore {
         const row = store.requests.find((r) => r.id === id);
         if (!row) return;
         row.messageIds = [...(row.messageIds ?? []), messageId];
+        this.write(store);
+    }
+
+    /** No longer wanted downstream: off the list, and the same thing can be asked for again. */
+    markDropped(id: string): void {
+        const store = this.read();
+        const row = store.requests.find((r) => r.id === id);
+        if (!row) return;
+        row.status = "dropped";
         this.write(store);
     }
 

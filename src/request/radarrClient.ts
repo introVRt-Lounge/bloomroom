@@ -1,4 +1,5 @@
-import fetch from "node-fetch";
+import { arrFetch as fetch } from "./arrFetch";
+import { queueEtaLabel } from "./lidarrQueue";
 
 export interface RadarrLookupHit {
     tmdbId: number;
@@ -15,6 +16,9 @@ export interface RadarrMovieStatus {
     tmdbId: number;
     title: string;
     hasFile: boolean;
+    monitored?: boolean;
+    /** False until the film has reached the release stage Radarr waits for. */
+    released?: boolean;
 }
 
 export interface RadarrConfig {
@@ -111,7 +115,16 @@ export class RadarrClient {
             tmdbId: Number(row.tmdbId) || tmdbId,
             title: typeof row.title === "string" ? row.title : "Unknown",
             hasFile: Boolean(row.hasFile),
+            monitored: row.monitored !== false,
+            released: row.isAvailable !== false,
         };
+    }
+
+    async queueSnapshot(): Promise<Array<{ movieId: number; eta: string }>> {
+        const res = await fetch(`${this.api("/queue")}?page=1&pageSize=100`, { headers: this.headers() });
+        if (!res.ok) throw new Error(`Radarr queue failed (${res.status})`);
+        const data = (await res.json()) as { records?: Array<Record<string, unknown>> };
+        return (data.records || []).map((row) => ({ movieId: Number(row.movieId) || 0, eta: queueEtaLabel(row) }));
     }
 
     /**

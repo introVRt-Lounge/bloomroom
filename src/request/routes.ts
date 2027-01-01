@@ -3,6 +3,7 @@ import { identityFromRequest } from "./accessIdentity";
 import { postMovieRequestQueued } from "./discordNotify";
 import { RadarrClient } from "./radarrClient";
 import { MovieRequestStore } from "./requestStore";
+import { movieWant, UNKNOWN_ETA } from "./wantStatus";
 
 export function mountMovieRequestRoutes(
     app: express.Express,
@@ -22,12 +23,22 @@ export function mountMovieRequestRoutes(
             res.json({ requests: [] });
             return;
         }
-        res.json({
-            requests: opts.store.listOpenPublic().map((row) => ({
-                ...row,
-                eta: row.status === "available" ? "ready" : "queued",
-            })),
-        });
+        const rows = await Promise.all(
+            opts.store.listPending().map(async ({ id, title, year, status, tmdbId }) => {
+                const row = { id, title, year, status };
+                if (status === "available") return { ...row, eta: "ready" };
+                if (!opts.radarr) return { ...row, eta: UNKNOWN_ETA };
+                try {
+                    const want = await movieWant({ tmdbId }, opts.radarr);
+                    if (want.state === "gone") return null;
+                    return { ...row, eta: want.state === "ready" ? "ready" : want.eta };
+                } catch {
+                    console.error("movie request status check failed");
+                    return { ...row, eta: UNKNOWN_ETA };
+                }
+            }),
+        );
+        res.json({ requests: rows.filter((row) => row !== null) });
     });
 
     app.get("/api/movie-requests/lookup", async (req, res) => {

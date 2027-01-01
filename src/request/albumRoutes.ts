@@ -3,6 +3,7 @@ import { identityFromRequest } from "./accessIdentity";
 import { AlbumRequestStore } from "./albumRequestStore";
 import { LidarrClient } from "./lidarrClient";
 import fetch from "node-fetch";
+import { albumWant, UNKNOWN_ETA } from "./wantStatus";
 
 function publicLookupHit(hit: {
     foreignAlbumId: string;
@@ -78,30 +79,23 @@ export function mountAlbumRequestRoutes(
             res.json({ requests: [] });
             return;
         }
-        const rows = opts.store.listOpenPublic();
-        let queue: Array<{ albumId: number | null; foreignAlbumId: string | null; eta: string }> = [];
-        if (opts.lidarr) {
-            try {
-                queue = await opts.lidarr.queueSnapshot();
-            } catch (err) {
-                console.error("album request queue snapshot failed");
-            }
-        }
         const pending = opts.store.listPending();
-        res.json({
-            requests: rows.map((row) => {
-                const full = pending.find((p) => p.id === row.id);
-                const match = queue.find(
-                    (q) =>
-                        (full?.lidarrId && q.albumId === full.lidarrId) ||
-                        (full?.foreignAlbumId && q.foreignAlbumId === full.foreignAlbumId),
-                );
-                return {
-                    ...row,
-                    eta: row.status === "available" ? "ready" : match?.eta || "queued",
-                };
+        const rows = await Promise.all(
+            pending.map(async ({ id, title, artist, year, status, lidarrId, foreignAlbumId }) => {
+                const row = { id, title, artist, year, status };
+                if (status === "available") return { ...row, eta: "ready" };
+                if (!opts.lidarr) return { ...row, eta: UNKNOWN_ETA };
+                try {
+                    const want = await albumWant({ lidarrId, foreignAlbumId }, opts.lidarr);
+                    if (want.state === "gone") return null;
+                    return { ...row, eta: want.state === "ready" ? "ready" : want.eta };
+                } catch {
+                    console.error("album request status check failed");
+                    return { ...row, eta: UNKNOWN_ETA };
+                }
             }),
-        });
+        );
+        res.json({ requests: rows.filter((row) => row !== null) });
     });
 
     app.get("/api/album-requests/lookup", async (req, res) => {
