@@ -31,6 +31,12 @@ find /data/audio /data/grids /data/extras /data/sections /data/embeddings /data/
     -type f \( -empty -o -name '*.part' -o -name '*.part.npy' -o -name '*.part.npz' \) -delete 2>/dev/null || true
 pkill -KILL -f '[q]ueue.sh|[m]admom_run.py|[s]cale_run.py|[v]ocals.py|scale[.](preprocess|infer)' || true
 ./start-fetch.sh
+# The audio server for a borrowed GPU (remote_vocals.py), in a unit of its own:
+# stopping this one must not take it down, and it comes back if it dies.
+if [ -s /data/remote-vocals.token ] && ! systemctl is-active -q vocals-server; then
+    sudo systemd-run --unit=vocals-server --uid="$USER" --collect -p Restart=always -p WorkingDirectory="$PWD" \
+        /data/venv-cpu/bin/python remote_vocals.py serve --data /data --manifest manifest.jsonl
+fi
 gpus=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU' || true)
 left=$(python3 run.py pending --manifest manifest.jsonl --data /data)
 [ -e /data/fetch.hold ] && left=0 # no new audio: the grid card is free for SongFormer

@@ -16,9 +16,11 @@ import argparse
 import io
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 PORT = 8263
+CLAIM_SEC = 900  # a track handed out and not returned is offered again
 YIELD_TO = ("vrchat.exe", "vrserver.exe", "vrmonitor.exe")
 
 
@@ -40,7 +43,12 @@ def serve(args):
     known = set(rows)
     skipped = set()  # failed over there: vocals.py here decides what is bad
 
+    claimed = {}
+    lock = threading.Lock()
+
     def pending(item):
+        if time.time() - claimed.get(item, 0) < CLAIM_SEC:
+            return False
         if item in skipped or (out / f"{item}.npy").exists() or (out / f"{item}.err").exists():
             return False
         return (data / "audio" / item).exists() and not (data / "grids" / f"{item}.err").exists()
@@ -62,7 +70,11 @@ def serve(args):
         def do_GET(self):
             what, item = self.route()
             if what == "next":
-                self.reply(200, next((i for i in reversed(rows) if pending(i)), "").encode())
+                with lock:
+                    found = next((i for i in reversed(rows) if pending(i)), "")
+                    if found:
+                        claimed[found] = time.time()
+                self.reply(200, found.encode())
             elif what == "audio" and item:
                 self.reply(200, (data / "audio" / item).read_bytes())
             else:
@@ -95,23 +107,46 @@ def call(url, body=None):
         return response.read()
 
 
+def prepare(url, ready, decode):
+    """Fetch and decode ahead of the card, so it is not left waiting for either."""
+    audio = Path(tempfile.gettempdir()) / "remote-vocals.audio"
+    try:
+        while True:
+            item = call(f"{url}/next").decode()
+            if not item:
+                break
+            audio.write_bytes(call(f"{url}/audio/{item}"))
+            try:
+                ready.put((item, decode(audio), None))
+            except Exception as exc:
+                ready.put((item, None, exc))
+        ready.put(None)
+    except BaseException as exc:  # the server is gone: end the run with it
+        ready.put(exc)
+
+
 def work(args):
     import torch
 
-    from vocals import load_model, separate
+    from vocals import decode, levels_of, load_model
 
     model, order = load_model()
-    audio = Path(tempfile.gettempdir()) / "remote-vocals.audio"
+    ready = queue.Queue(maxsize=2)
+    threading.Thread(target=prepare, args=(args.url, ready, decode), daemon=True).start()
     failures = 0
     while True:
-        item = call(f"{args.url}/next").decode()
-        if not item:
+        job = ready.get()
+        if job is None:
             return
-        audio.write_bytes(call(f"{args.url}/audio/{item}"))
+        if isinstance(job, BaseException):
+            raise job
+        item, samples, error = job
         started = time.time()
         try:
+            if error:
+                raise error
             buffer = io.BytesIO()
-            np.save(buffer, separate(audio, model, order))
+            np.save(buffer, levels_of(samples, model, order))
         except torch.cuda.OutOfMemoryError:
             raise  # this card is busy: the watcher tries again later
         except Exception as exc:
