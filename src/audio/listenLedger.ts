@@ -35,6 +35,10 @@ export type LedgerEntry = {
     id: string;
     /** Operator-given name: "sleep", "afterparty", "last Friday". */
     name?: string | null;
+    /** Set while the tape is on the Discord Activity's shelf; null once taken off (#438). */
+    inDiscordAt?: string | null;
+    /** The user id behind each item id, on a tape recorded in the Activity. Server only. */
+    addedBy?: Record<string, string>;
     bakeKey: string;
     kind: "cart" | "album-radio" | "genre-radio" | "album" | "track";
     label: string;
@@ -84,7 +88,7 @@ export function pruneEntries(entries: LedgerEntry[], max = LEDGER_MAX_ENTRIES): 
     const kept: LedgerEntry[] = [];
     let unnamed = 0;
     for (const entry of byNewest) {
-        if (isNamedSet(entry)) {
+        if (isNamedSet(entry) || entry.inDiscordAt) {
             kept.push(entry);
             continue;
         }
@@ -306,6 +310,16 @@ export async function repairLedgerArtists(artistFor: (itemId: string) => string 
 
 export async function recordTape(job: AudioJobRecord): Promise<LedgerEntry> {
     const entry = ledgerEntryFromJob(job);
+    // Recorded again with the same tracks and settings: it is still the shared tape.
+    if (entry.status === "live") {
+        for (const other of entries.values()) {
+            if (other.id === entry.id || other.bakeKey !== entry.bakeKey || !other.inDiscordAt) continue;
+            entry.inDiscordAt = other.inDiscordAt;
+            entry.addedBy = other.addedBy;
+            entry.name ??= other.name;
+            other.inDiscordAt = null;
+        }
+    }
     entries.set(entry.id, entry);
     await persist().catch((err) => console.warn("Listen ledger write failed:", err));
     return entry;
@@ -316,6 +330,7 @@ export async function markRevoked(proxyId: string): Promise<void> {
     for (const entry of entries.values()) {
         if (entry.proxyId !== proxyId) continue;
         entry.status = "revoked";
+        if (entry.inDiscordAt) entry.inDiscordAt = null;
         touched = true;
     }
     if (touched) await persist().catch((err) => console.warn("Listen ledger write failed:", err));
@@ -340,6 +355,7 @@ export function listTapes(
     return withDerivedStatus(recentEntries(rows, limit), now).map((entry) => ({
         ...entry,
         contributors: publicContributors(entry.contributors),
+        addedBy: undefined,
     }));
 }
 
@@ -349,10 +365,41 @@ export async function forgetTapeContributor(discordUserId: string): Promise<void
     for (const entry of entries.values()) {
         if (!entry.contributors?.some((c) => c.discordUserId === discordUserId)) continue;
         entry.contributors = withoutContributor(entry.contributors, discordUserId);
+        for (const [itemId, by] of Object.entries(entry.addedBy ?? {})) {
+            if (by === discordUserId) delete entry.addedBy![itemId];
+        }
         touched = true;
     }
     // Not caught: an unfinished deletion has to be tried again.
     if (touched) await persist();
+}
+
+/** Put a tape on the Discord Activity's shelf, or take it off. */
+export async function shareInDiscord(
+    id: string,
+    on: boolean,
+    addedBy?: Record<string, string>,
+): Promise<LedgerEntry | null> {
+    const entry = entries.get(id);
+    if (!entry) return null;
+    entry.inDiscordAt = on ? (entry.inDiscordAt ?? new Date().toISOString()) : null;
+    if (addedBy) entry.addedBy = addedBy;
+    await persist().catch((err) => console.warn("Listen ledger write failed:", err));
+    return entry;
+}
+
+/**
+ * Before the shelf, the Activity played the newest tape with a set name. Put
+ * that one on the shelf, once: any tape ever shared or unshared means it is done.
+ */
+export function adoptNamedTape(name: string, now: Date = new Date()): void {
+    const rows = [...entries.values()];
+    if (rows.some((entry) => entry.inDiscordAt !== undefined)) return;
+    const wanted = name.trim().toLowerCase();
+    const tape = withDerivedStatus(recentEntries(rows, rows.length), now).find(
+        (entry) => entry.status === "live" && entry.name?.trim().toLowerCase() === wanted,
+    );
+    if (tape) void shareInDiscord(tape.id, true);
 }
 
 /** Name a pressing, or clear the name to let it age out of history again. */

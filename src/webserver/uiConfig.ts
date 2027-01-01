@@ -29,6 +29,8 @@ export interface UiConfig {
     playTogetherLabel: string;
     publicOrigin: string;
     features: SiteFeatures;
+    /** Tapes can be shared to the Discord Activity's shelf. */
+    discordActivityEnabled: boolean;
     theme: UiTheme;
     discord: {
         guildId: string;
@@ -125,6 +127,7 @@ export function buildUiConfig(
         playTogetherLabel: site.playTogetherLabel,
         publicOrigin: site.publicOrigin,
         features: { ...site.features },
+        discordActivityEnabled: Boolean((env.DISCORD_ACTIVITY_PORT || "").trim()),
         theme: site.theme,
         discord,
         movieRequestsEnabled: movieOn,

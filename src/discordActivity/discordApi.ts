@@ -6,6 +6,7 @@
  * multiplayer-experience); membership uses Get Current User Guild Member.
  */
 import fetch from "node-fetch";
+import { discordPicture } from "../audio/tapeContributors";
 
 export type DiscordApiConfig = {
     appId: string;
@@ -20,6 +21,8 @@ export type Member = {
     /** What the server calls them. */
     name: string;
     canHost: boolean;
+    /** Their profile picture, on Discord's image host. */
+    picture?: string;
 };
 
 export type DiscordApi = {
@@ -89,11 +92,16 @@ export function discordApi(cfg: DiscordApiConfig): DiscordApi {
             const member = (await get(`/users/@me/guilds/${cfg.guildId}/member`, `Bearer ${accessToken}`)) as {
                 nick?: string | null;
                 roles?: string[];
-                user?: { global_name?: string | null; username?: string };
+                user?: { id?: string; avatar?: string | null; global_name?: string | null; username?: string };
             } | null;
             if (!member) return null;
             const allowed = await hostRoleIds();
+            const { id, avatar } = member.user ?? {};
+            const picture = id && avatar
+                ? discordPicture(`https://cdn.discordapp.com/avatars/${id}/${avatar}.png?size=64`)
+                : undefined;
             return {
+                ...(picture ? { picture } : {}),
                 name: (member.nick || member.user?.global_name || member.user?.username || "Someone").slice(0, 32),
                 canHost: (member.roles ?? []).some((id) => allowed.has(id)),
             };

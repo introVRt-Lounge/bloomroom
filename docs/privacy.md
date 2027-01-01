@@ -31,11 +31,11 @@ The website itself uses your Discord ID and your roles, and your display name an
 
 ### The shared mix in the Activity
 
-While you make a mix together, the service holds your Discord ID, your server nickname or display name, whether your role lets you record, the tracks you added and your votes on joins, and counts your searches and previews to limit them. Other people in the room see your name beside your tracks. This stays in memory and is dropped when the room has been empty for 10 minutes, or when the service restarts. A recorded mix becomes a tape; the saved tape history holds its tracks, without the names of who added them.
+While you make a mix together, the service holds your Discord ID, your server nickname or display name, whether your role lets you record, the tracks you added and your votes on joins, and counts your searches and previews to limit them. Other people in the room see your name beside your tracks. This stays in memory and is dropped when the room has been empty for 10 minutes, or when the service restarts. A recorded mix becomes a tape. The saved tape history holds its tracks, the name, picture address and Discord user ID of the host who recorded it and of each person who added a track, and which of them added which.
 
 ### Tapes
 
-A tape records the tracks in it, when it was made, the name someone gave it, and its link. It also records who recorded it: your **display name**, **profile picture address** and **Discord user ID**. Your name and picture are shown to everyone with access to the website; a picture's address includes your user ID. Recording a tape again adds you beside the earlier people. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
+A tape records the tracks in it, when it was made, the name someone gave it, and its link. It also records who recorded it: your **display name**, **profile picture address** and **Discord user ID**. Your name and picture are shown to everyone with access to the website, and, for tapes shared to the Discord Activity, to everyone who can open it; a picture's address includes your user ID. Recording a tape again adds you beside the earlier people. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
 
 ### Requests for movies, albums or songs
 

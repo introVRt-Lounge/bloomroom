@@ -15,6 +15,7 @@
  * it lapses, or the process restarts, the client is told so and signs in again.
  */
 import { FILE_MISSING } from "../audio/trackFile";
+import { addContributor, type TapeContributor } from "../audio/tapeContributors";
 import { randomBytes } from "crypto";
 import express from "express";
 import http from "http";
@@ -25,6 +26,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
     applyHostCommand,
     initialPlayState,
+    projectPositionSec,
     type HostCommand,
     type WatchPlayState,
 } from "../watchTogether/playState";
@@ -82,6 +84,13 @@ export type ActivityTape = {
     /** `by` is who added it, on a tape recorded from the shared mix. */
     tracks: Array<{ name: string | null; artist: string | null; startMs: number; by?: string }>;
     totalMs: number | null;
+    /** What the cassette's label is written from. */
+    name?: string | null;
+    label?: string;
+    crossfaded?: boolean;
+    contributors?: TapeContributor[];
+    recordedAt?: string;
+    expiresAt?: string | null;
 };
 
 export type ActivityServerOptions = {
@@ -89,8 +98,8 @@ export type ActivityServerOptions = {
     api: DiscordApi;
     /** Recognises requests signed by Discord's proxy. */
     verifyProxy?: ProxyVerifier;
-    /** The one tape on offer right now; null when none is available. */
-    tape: () => ActivityTape | null;
+    /** The tapes anyone here may play, newest first. */
+    shelf: () => ActivityTape[];
     /** Turns on the shared mix (#422). */
     library?: MixLibrary;
     recordPollMs?: number;
@@ -115,9 +124,8 @@ type Room = {
     /** In the order people arrived. */
     people: Map<string, Person>;
     mix: Mix;
-    /** Which of the two the room is listening to. */
-    source: "named" | "mix";
-    recorded: ActivityTape | null;
+    /** The tape taken off the shelf. */
+    picked: string | null;
     recording: { poll: () => Recording; percent: number; label: string; timer: NodeJS.Timeout } | null;
     plan: MixPlanView & { rev: number };
     planning: boolean;
@@ -132,13 +140,20 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     const sessions = new Map<string, Session>();
     const rooms = new Map<string, Room>();
     const admit = createSignInLimits(now);
-    let cachedTape: { at: number; tape: ActivityTape | null } | null = null;
+    let cached: { at: number; tapes: ActivityTape[] } | null = null;
+    /** Moves when the shelf gains or loses a tape, so pages know to read it again. */
+    let shelfRev = 0;
 
-    // Looking the tape up reads the disk; listeners must not be able to drive that.
-    const currentTape = (): ActivityTape | null => {
+    // Looking tapes up reads the disk; listeners must not be able to drive that.
+    const shelf = (): ActivityTape[] => {
         const at = now();
-        if (!cachedTape || at - cachedTape.at >= TAPE_CACHE_MS) cachedTape = { at, tape: opts.tape() };
-        return cachedTape.tape;
+        if (!cached || at - cached.at >= TAPE_CACHE_MS) {
+            const tapes = opts.shelf();
+            const ids = (list: ActivityTape[]) => list.map((t) => t.id).join();
+            if (cached && ids(cached.tapes) !== ids(tapes)) shelfRev += 1;
+            cached = { at, tapes };
+        }
+        return cached.tapes;
     };
 
     const sessionFor = (token: string): Session | null => {
@@ -171,8 +186,18 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         return true;
     };
 
-    const roomTape = (room: Room): ActivityTape | null =>
-        room.source === "mix" && room.recorded ? room.recorded : currentTape();
+    const roomTape = (room: Room): ActivityTape | null => shelf().find((t) => t.id === room.picked) ?? null;
+
+    /** Sound is coming out: a tape is picked, running, and not yet at its end. */
+    const isPlaying = (room: Room): boolean => {
+        const tape = roomTape(room);
+        if (!tape || room.state.paused) return false;
+        return tape.totalMs === null || projectPositionSec(room.state, now()) * 1000 < tape.totalMs;
+    };
+
+    /** While a tape plays, only the host takes it off; with no host, anyone. */
+    const mayChange = (room: Room, userId: string) =>
+        !isPlaying(room) || !room.mix.hostId || room.mix.hostId === userId;
 
     const app = express();
     app.disable("x-powered-by");
@@ -231,6 +256,15 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         }
     });
 
+    app.get("/api/tapes/:session", (req, res) => {
+        if (!sessionFor(req.params.session)) {
+            res.status(401).end();
+            return;
+        }
+        res.set("Cache-Control", "no-store");
+        res.json({ tapes: shelf().map(publicTape) });
+    });
+
     // A media element cannot send headers, so the session travels in the path.
     // The tape id keeps a player from reading a replacement file half way through.
     const countAsBusy: express.RequestHandler = opts.track ?? ((_req, _res, next) => next());
@@ -240,9 +274,8 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             res.status(401).end();
             return;
         }
-        const recorded = rooms.get(session.instanceId)?.recorded;
-        const tape = recorded?.id === req.params.tapeId ? recorded : currentTape();
-        if (!tape || tape.id !== req.params.tapeId) {
+        const tape = shelf().find((t) => t.id === req.params.tapeId);
+        if (!tape) {
             res.status(404).end();
             return;
         }
@@ -385,7 +418,18 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
     };
 
     const publicTape = (tape: ActivityTape | null) =>
-        tape && { id: tape.id, title: tape.title, tracks: tape.tracks, totalMs: tape.totalMs };
+        tape && {
+            id: tape.id,
+            title: tape.title,
+            name: tape.name,
+            label: tape.label,
+            crossfaded: tape.crossfaded,
+            contributors: tape.contributors,
+            tracks: tape.tracks,
+            totalMs: tape.totalMs,
+            recordedAt: tape.recordedAt,
+            expiresAt: tape.expiresAt,
+        };
 
     /** A room starts over, paused at the top, when the tape changes. */
     const onTape = (room: Room, tape: ActivityTape | null): boolean => {
@@ -430,8 +474,6 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 };
             }),
             recording: room.recording && { percent: room.recording.percent, label: room.recording.label },
-            recorded: Boolean(room.recorded),
-            source: room.source,
             missing: [...gone.keys()].filter(isGone),
         };
     };
@@ -446,9 +488,11 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             state: room.state,
             serverNowMs: now(),
             listeners: room.sockets.size,
+            shelfRev,
         };
         for (const [ws, userId] of room.sockets) {
-            send(ws, library ? { ...message, mix: publicMix(room, userId) } : message);
+            const own = { ...message, canChange: mayChange(room, userId) };
+            send(ws, library ? { ...own, mix: publicMix(room, userId) } : own);
         }
     };
 
@@ -484,20 +528,21 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         }
     };
 
-    const finishRecording = (room: Room, tape: RecordedTape, names: Map<string, string>) => {
-        room.recorded = {
-            id: tape.id,
-            filePath: tape.filePath,
-            title: "Your mix",
-            totalMs: tape.totalMs,
-            tracks: tape.tracks.map(({ itemId, name, artist, startMs }) => ({
-                name,
-                artist,
-                startMs,
-                by: names.get(itemId),
-            })),
-        };
-        room.source = "mix";
+    /** Take a tape off the shelf and play it from the top. */
+    const pick = (room: Room, tape: ActivityTape) => {
+        room.picked = room.tapeId = tape.id;
+        room.state = { ...initialPlayState(now()), paused: false, rev: room.state.rev + 1 };
+    };
+
+    /** The new tape goes on the shelf, and into the player if nothing is playing. */
+    const finishRecording = async (room: Room, tape: RecordedTape, names: Map<string, string>) => {
+        await opts.library!.share(tape.id, Object.fromEntries(names));
+        cached = null;
+        shelfRev += 1;
+        const made = shelf().find((t) => t.id === tape.id);
+        if (made && !isPlaying(room)) pick(room, made);
+        else for (const socket of room.sockets.keys()) notice(socket, "The new tape is on the shelf.");
+        broadcast(room);
     };
 
     const notice = (ws: WebSocket, text: string) => send(ws, { type: "notice", text });
@@ -526,18 +571,23 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         const busy = [...rooms.values()].some((other) => other.recording);
         const wait = lastRecordAt + RECORD_GAP_MS - now();
         if (busy) return notice(ws, "Another mix is being recorded; try again when it is done.");
-        const names = new Map(room.mix.tracks.map((t) => [t.itemId, t.byName]));
+        const names = new Map(room.mix.tracks.map((t) => [t.itemId, t.byId]));
+        // The host who records comes first, then everyone whose track is on it.
+        let credit: TapeContributor[] | undefined;
+        for (const id of new Set([userId, ...names.values()])) {
+            const person = room.people.get(id);
+            if (!person) continue;
+            const { name, picture } = person;
+            credit = addContributor(credit, { name, picture, discordUserId: id }, false);
+        }
         // Too soon for a new encode still allows a tape that already exists.
-        const started = library.record(room.mix.tracks.map((t) => t.itemId), wait <= 0);
+        const started = library.record(room.mix.tracks.map((t) => t.itemId), wait <= 0, credit);
         if ("error" in started) return notice(ws, "This mix cannot be recorded here yet.");
         if ("resting" in started) {
             return notice(ws, `Recording is resting; try again in ${Math.ceil(wait / 60_000)} min.`);
         }
         const first = started.poll();
-        if (first.state === "ready") {
-            finishRecording(room, first.tape, names);
-            return broadcast(room);
-        }
+        if (first.state === "ready") return finishRecording(room, first.tape, names);
         if (wait <= 0) lastRecordAt = now();
         const timer = setInterval(() => {
             const at = started.poll();
@@ -546,8 +596,10 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             } else {
                 clearInterval(timer);
                 room.recording = null;
-                if (at.state === "ready") finishRecording(room, at.tape, names);
-                else for (const socket of room.sockets.keys()) notice(socket, "The recording did not finish. Try again.");
+                if (at.state === "ready") {
+                    void finishRecording(room, at.tape, names).catch((error) =>
+                        console.error("Activity tape not shelved:", error instanceof Error ? error.name : "error"));
+                } else for (const socket of room.sockets.keys()) notice(socket, "The recording did not finish. Try again.");
             }
             broadcast(room);
         }, opts.recordPollMs ?? RECORD_POLL_MS);
@@ -565,10 +617,6 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             void record(room, ws, who.userId).catch((error) =>
                 console.error("Activity recording failed:", error instanceof Error ? error.name : "error"));
             return;
-        }
-        if (type === "listen") {
-            room.source = message.source === "mix" && room.recorded ? "mix" : "named";
-            return broadcast(room);
         }
         if (type === "vote") {
             const refused = voteJoin(room.mix, who, String(message.fromId), String(message.toId), message.vote);
@@ -613,14 +661,13 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         let room = rooms.get(instanceId);
         if (!room) {
             room = {
-                tapeId: currentTape()?.id ?? "",
+                tapeId: "",
                 state: initialPlayState(now()),
                 sockets: new Map(),
                 emptySince: null,
                 people: new Map(),
                 mix: emptyMix(),
-                source: "named",
-                recorded: null,
+                picked: null,
                 recording: null,
                 plan: { rev: 0, totalMs: 0, joins: [] },
                 planning: false,
@@ -636,7 +683,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             old.terminate();
         }
         joined.sockets.set(ws, userId);
-        joined.people.set(userId, { userId, name: session.name, canHost: session.canHost });
+        joined.people.set(userId, { userId, name: session.name, canHost: session.canHost, picture: session.picture });
         joined.emptySince = null;
         alive.add(ws);
         tokens.set(ws, token);
@@ -663,8 +710,16 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
                 return;
             }
             const type = message?.type;
-            if (["add", "remove", "move", "vote", "record", "listen"].includes(type as string)) {
+            if (["add", "remove", "move", "vote", "record"].includes(type as string)) {
                 onMix(joined, ws, session, message);
+                return;
+            }
+            if (type === "tape") {
+                const tape = shelf().find((t) => t.id === message.tapeId);
+                if (!tape) return notice(ws, "That tape is no longer on the shelf.");
+                if (!mayChange(joined, userId)) return notice(ws, "Only the host can change the tape while it plays.");
+                pick(joined, tape);
+                broadcast(joined);
                 return;
             }
             if (type !== "play" && type !== "pause" && type !== "seek") return;
@@ -688,7 +743,11 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
         ws.on("close", () => leave(instanceId, joined, ws));
     }
 
+    let announced = 0;
     const heartbeat = setInterval(() => {
+        shelf();
+        const changed = announced !== shelfRev;
+        announced = shelfRev;
         for (const [instanceId, room] of rooms) {
             if (room.emptySince !== null) {
                 if (!room.recording && now() - room.emptySince > EMPTY_ROOM_MS) rooms.delete(instanceId);
@@ -709,7 +768,7 @@ export function createActivityServer(opts: ActivityServerOptions): ActivityServe
             // A new tape is announced without waiting for someone to press something.
             // Or a host's grace has run out.
             const host = library && settleHost(room.mix, present(room), now());
-            if (room.sockets.size && (onTape(room, roomTape(room)) || host)) broadcast(room);
+            if (room.sockets.size && (onTape(room, roomTape(room)) || host || changed)) broadcast(room);
         }
     }, opts.heartbeatMs ?? HEARTBEAT_MS);
     heartbeat.unref();

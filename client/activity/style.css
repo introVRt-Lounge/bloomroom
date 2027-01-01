@@ -10,14 +10,22 @@ button { font: inherit; border: 0; border-radius: .5rem; padding: .5rem 1rem; ba
 .transport input { flex: 1; accent-color: #2f9e83; }
 #clock { font-variant-numeric: tabular-nums; }
 ol { padding: 0; list-style: none; margin: 0; }
-li button { width: 100%; text-align: left; background: none; color: inherit; padding: .4rem .5rem; }
-li button[aria-current="true"] { background: #14382f; font-weight: 600; }
+#tracks button { width: 100%; text-align: left; background: none; color: inherit; padding: .4rem .5rem; }
+#tracks button[aria-current="true"] { background: #14382f; font-weight: 600; }
 [hidden] { display: none !important; }
-.tabs { display: flex; gap: .25rem; margin: .5rem 0; }
-.tabs button, .ghost { background: #14382f; color: inherit; }
-.tabs button[aria-pressed="true"] { background: #2f9e83; color: #04110e; font-weight: 600; }
+.ghost { background: #14382f; color: inherit; }
+#back-tape, #back-mix { margin: 0 0 .5rem; font-size: .85rem; padding: .35rem .7rem; }
+.make { display: block; width: 100%; padding: .7rem; font-weight: 600; }
+.now { display: flex; align-items: center; justify-content: space-between; gap: .5rem; background: #14382f; border-radius: .5rem; padding: .5rem .75rem; margin: 0 0 .5rem; }
+.now small { display: block; opacity: .7; }
+.shelf { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1.6rem 1rem; }
+.shelf p { opacity: 1; }
+.shelf .acts { display: flex; justify-content: center; min-height: 2.4rem; align-items: center; margin-top: .4rem; text-align: center; }
+.shelf .cassette-more, .shelf .contributors { background: none; color: inherit; padding: 0; border-radius: 0; }
+.cassette-full { position: absolute; left: 5%; right: 5%; top: 28%; z-index: 1; background: #071c19; color: #e8f3ef; border-radius: .5rem; padding: .5rem; overflow-wrap: anywhere; }
+.shelf .cassette-full p { margin: 0; }
+.shelf > li { position: relative; }
 h2 { font-size: 1rem; margin: .9rem 0 .5rem; }
-#source { display: block; margin: 0 auto .75rem; }
 #mix-search { box-sizing: border-box; width: 100%; font: inherit; padding: .5rem; border-radius: .5rem; border: 1px solid #2f9e83; background: #0d2723; color: inherit; }
 #mix-notice { margin: .25rem 0; color: #f0c36a; min-height: 1.2em; }
 #mix-results { max-height: 40vh; overflow-y: auto; }

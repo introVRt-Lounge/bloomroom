@@ -265,3 +265,28 @@ test("shows what the stickers look like", async ({ page }) => {
         await page.screenshot({ path: `test-results/shots/stickers-${device}-full.png`, fullPage: true });
     }
 });
+
+test("a tape is shared to the Discord Activity and taken back", async ({ page }) => {
+    const rows = TAPES.map((t) => ({ ...t })) as Array<Record<string, unknown>>;
+    rows[3].inDiscordAt = new Date().toISOString();
+    const shelf = await open(page, rows as typeof TAPES);
+    await page.route("**/config", (route) =>
+        route.fulfill({ json: { features: { listen: true }, discordActivityEnabled: true } }),
+    );
+    await page.route("**/listen/ledger/*/share", async (route) => {
+        const id = route.request().url().split("/").at(-2);
+        const { on } = route.request().postDataJSON();
+        rows.find((t) => t.id === id)!.inDiscordAt = on ? new Date().toISOString() : null;
+        await route.fulfill({ json: {} });
+    });
+    await page.reload();
+    const items = shelf.locator("li:has(> .cassette)");
+    await expect(items.nth(3)).toContainText("Shared, but expired: not showing in Discord");
+    // Only a live tape can be shared.
+    await expect(items.nth(2).getByRole("button", { name: "Share in Discord" })).toHaveCount(0);
+    await items.nth(0).getByRole("button", { name: "Share in Discord" }).click();
+    await expect(items.nth(0)).toContainText("Shared in Discord");
+    await page.screenshot({ path: "test-results/share-in-discord.png", fullPage: true });
+    await items.nth(0).getByRole("button", { name: "Stop sharing" }).click();
+    await expect(items.nth(0).getByRole("button", { name: "Share in Discord" })).toBeVisible();
+});

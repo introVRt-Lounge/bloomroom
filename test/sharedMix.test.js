@@ -19,6 +19,14 @@ const track = (itemId, song = itemId) => ({ itemId, song, name: itemId, artist: 
 function fakeLibrary(dir) {
     const library = {
         recordings: [],
+        shelf: [],
+        /** What was shared, with who added each track. */
+        shared: [],
+        share: async (id, addedBy) => {
+            library.shared.push(id);
+            const by = (itemId) => ({ name: itemId, artist: "A", startMs: 0, by: addedBy[itemId] });
+            library.shelf.unshift({ id, title: id, filePath: __filename, totalMs: 60_000, tracks: [by("one")] });
+        },
         state: { state: "working", percent: 10, label: "Getting the tracks ready" },
         search: (q) => [track(`${q}1`)],
         track: (id) => (id.startsWith("nope") ? null : track(id, id.replace(/-v2$/, ""))),
@@ -36,8 +44,9 @@ function fakeLibrary(dir) {
                     controller.close();
                 },
             }),
-        record(ids, mayEncode) {
+        record(ids, mayEncode, contributors) {
             if (!mayEncode) return { resting: true };
+            library.credited = contributors;
             library.recordings.push(ids);
             return { poll: () => library.state };
         },
@@ -54,11 +63,12 @@ async function start(t) {
     const server = createActivityServer({
         clientId: "1",
         api,
-        tape: () => null,
+        shelf: () => library.shelf,
         library,
         staticDir: dir,
         now: () => clock,
-        heartbeatMs: 20,
+        // A shorter ping drops the socket before a busy machine can answer it.
+        heartbeatMs: 200,
         recordPollMs: 10,
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -148,20 +158,16 @@ test("only someone with the role hosts, and only the host records", async (t) =>
     host.send({ type: "record" });
     await until(() => ash.mix.recording);
     assert.deepEqual(library.recordings, [["one", "two"]]);
+    assert.deepEqual(
+        library.credited.map((c) => [c.name, c.discordUserId, c.role]),
+        [["host-kit", "id-host-kit", "recorded"], ["ash", "id-ash", "recorded"]],
+    );
     ash.send({ type: "add", itemId: "three" });
     await until(() => ash.notices.length === 2);
 
-    library.state = {
-        state: "ready",
-        tape: {
-            id: "r1",
-            filePath: __filename,
-            totalMs: 2000,
-            tracks: [{ itemId: "one", name: "one", artist: "A", startMs: 0 }],
-        },
-    };
-    await until(() => ash.mix.source === "mix" && ash.tape?.id === "r1");
-    assert.equal(ash.tape.tracks[0].by, "ash");
+    library.state = { state: "ready", tape: { id: "r1" } };
+    await until(() => ash.tape?.id === "r1");
+    assert.equal(ash.tape.tracks[0].by, "id-ash");
     assert.ok(!ash.raw.includes("filePath"));
 
     library.state = { state: "working", percent: 0, label: "" };
@@ -240,4 +246,22 @@ test("a track whose file has gone says so, cannot be added again, and blocks rec
     assert.match(host.notices[2], /three is not available.*Remove it to record/);
     assert.equal(library.recordings.length, 0);
     await until(() => host.mix.missing.includes("three"));
+});
+
+test("while a tape plays only the host changes it", async (t) => {
+    const { join, library } = await start(t);
+    const tape = (id) => ({ id, title: id, filePath: __filename, tracks: [], totalMs: 60_000 });
+    library.shelf.push(tape("one"), tape("two"));
+    const host = await join("host");
+    const ash = await join("ash");
+    ash.send({ type: "tape", tapeId: "one" });
+    await until(() => host.tape?.id === "one");
+    ash.send({ type: "tape", tapeId: "two" });
+    await until(() => ash.notices.length === 1);
+    assert.match(ash.notices[0], /Only the host/);
+    host.send({ type: "tape", tapeId: "two" });
+    await until(() => ash.tape.id === "two");
+    ash.send({ type: "pause" });
+    ash.send({ type: "tape", tapeId: "one" });
+    await until(() => ash.tape.id === "one");
 });

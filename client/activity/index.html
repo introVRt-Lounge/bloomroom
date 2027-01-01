@@ -9,12 +9,9 @@
     <main>
       <h1>Bloomroom</h1>
       <p id="status" role="status">Connecting to Discord…</p>
-      <nav id="tabs" class="tabs" hidden>
-        <button id="tab-tape" type="button" aria-pressed="true">Tape</button>
-        <button id="tab-mix" type="button" aria-pressed="false">Your mix</button>
-      </nav>
-      <section id="tape-view">
-      <button id="source" class="ghost" type="button" hidden></button>
+      <section id="shelf-view"></section>
+      <section id="tape-view" hidden>
+      <button id="back-tape" class="ghost" type="button">← Tapes</button>
       <div class="stage">
         <video id="tape" playsinline preload="auto" hidden></video>
         <canvas id="visuals" width="640" height="360" aria-hidden="true" hidden></canvas>
@@ -31,10 +28,11 @@
       </section>
       </section>
       <section id="mix-view" hidden>
+        <button id="back-mix" class="ghost" type="button">← Tapes</button>
         <input id="mix-search" type="search" placeholder="Search the library to add a track" aria-label="Search the library" autocomplete="off" />
         <p id="mix-notice" role="alert"></p>
         <div id="mix-results"></div>
-        <h2 id="mix-heading">Your mix</h2>
+        <h2 id="mix-heading">New tape</h2>
         <div id="mix-order"></div>
         <div id="mix-foot"></div>
       </section>

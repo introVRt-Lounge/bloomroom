@@ -1,0 +1,158 @@
+/*
+ * Tapes as cassettes (#417). The art is in millimetres (cassetteGeometry.ts);
+ * the writing is placed over it in the same proportions. 1cqw is about 1mm.
+ */
+.cassette {
+  --shell: #1f7a5c;
+  --ink: #0b2a24;
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 100.4 / 63.8;
+  color: var(--ink);
+}
+.cassette-shell-1 { --shell: #275f9c; }
+.cassette-shell-2 { --shell: #4b5f8f; }
+.cassette-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cassette-body { fill: var(--shell); }
+.cassette-edge { stroke: rgb(255 255 255 / 0.25); stroke-width: 0.35; }
+.cassette-raised { fill: color-mix(in srgb, var(--shell) 70%, #000); stroke: rgb(255 255 255 / 0.18); stroke-width: 0.3; }
+.cassette-hub { transform-box: fill-box; transform-origin: center; }
+
+/* Percentages are millimetres over 100.4 across and 63.8 down. */
+.cassette-title,
+.cassette-sub,
+.cassette-meta,
+.cassette-life { position: absolute; margin: 0; white-space: nowrap; }
+.cassette-title {
+  left: 7%;
+  right: 7%;
+  top: 10.5%;
+  height: 16%;
+  display: flex;
+  align-items: flex-end;
+  gap: 2cqw;
+  min-width: 0;
+}
+.cassette-mark { width: 7cqw; flex: none; align-self: center; }
+.cassette-name-box { min-width: 0; flex: 1; }
+.cassette-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  padding: 0 0.15em;
+  font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.cassette-more { flex: none; font-size: max(10px, 3cqw); text-decoration: underline; cursor: pointer; }
+.cassette-name-blank { color: #4d665e; font-weight: 500; }
+.cassette-sub {
+  left: 9%;
+  right: 9%;
+  top: 27.2%;
+  display: flex;
+  justify-content: space-between;
+  gap: 2cqw;
+  font-size: max(9px, 3cqw);
+  line-height: 1.3;
+  color: #4d665e;
+}
+.cassette-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.contributors { display: inline-flex; flex: none; cursor: pointer; border-radius: 999px; }
+.contributor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1.5px solid #f4f1e4;
+  background: #275f9c;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.contributor + .contributor { margin-left: -0.4rem; }
+.contributor img { width: 100%; height: 100%; object-fit: cover; }
+/* Stuck on by hand: tilted, with a white edge and a little lift. */
+.sticker {
+  position: absolute;
+  translate: -50% -50%;
+  z-index: 1;
+  padding: 0.8cqw;
+  border-radius: 24%;
+  background: #fff;
+  box-shadow: 0 0.6cqw 1.4cqw rgb(0 0 0 / 0.45);
+  cursor: pointer;
+}
+.sticker:hover, .sticker:focus-visible { z-index: 2; scale: 1.08; }
+.sticker .contributor { display: flex; width: 11.5cqw; height: 11.5cqw; border: 0; border-radius: 20%; font-size: 5cqw; }
+.cassette-meta {
+  left: 7%;
+  right: 7%;
+  top: 60%;
+  height: 11%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  column-gap: 2.5cqw;
+  overflow: hidden;
+  font-size: max(10px, 3.5cqw);
+  font-weight: 600;
+}
+.cassette-chip { border: 1px solid #1f7a5c; border-radius: 999px; padding: 0 1.5cqw; font-size: 0.9em; }
+.cassette-life {
+  left: 21%;
+  right: 21%;
+  top: 78%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: max(10px, 3.4cqw);
+  font-weight: 700;
+  color: #effff8;
+}
+.cassette[data-state='live'] .cassette-life::before {
+  content: '';
+  display: inline-block;
+  width: 2cqw;
+  height: 2cqw;
+  margin-right: 1.5cqw;
+  border-radius: 999px;
+  background: #5eeab0;
+}
+.cassette-stamp {
+  position: absolute;
+  left: 50%;
+  top: 46.4%;
+  translate: -50% -50%;
+  rotate: -8deg;
+  white-space: nowrap;
+  border: 2px solid currentColor;
+  border-radius: 0.3rem;
+  padding: 0 2.5cqw;
+  background: #f4f1e4;
+  color: #5d5648;
+  font-size: max(11px, 4.4cqw);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.cassette[data-state='expired'] { filter: saturate(0.25); }
+.cassette[data-state='revoked'] { --shell: #3a4441; }
+.cassette[data-state='revoked'] .cassette-edge { stroke: #fca5a5; stroke-dasharray: 1.5 1; }
+.cassette[data-state='revoked'] .cassette-stamp,
+.cassette[data-state='failed'] .cassette-stamp { color: #a31621; }
+.cassette[data-state='failed'] { --shell: #6d3a3a; }
+
+@media (prefers-reduced-motion: no-preference) {
+  li:hover > .cassette[data-state='live'] .cassette-hub,
+  li:focus-within > .cassette[data-state='live'] .cassette-hub {
+    animation: cassette-spin 3s linear infinite;
+  }
+}
+@keyframes cassette-spin { to { rotate: 1turn; } }

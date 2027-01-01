@@ -4,17 +4,14 @@
  * without any of them, and so nothing here reaches a browser by accident: no
  * media server address or file path is part of what a person is sent.
  */
-import { existsSync } from "fs";
 import { getAudioJob } from "../audio/audioJobs";
-import { allowedBakeRoots } from "../audio/bakeDir";
-import { bakedAudioFilePath, isSafeBakedPath } from "../audio/bakedStream";
 import { auditionedJoin, plannedSet, type CartTracks } from "../audio/cartPlan";
 import { djAnalyzerConfigured } from "../audio/djAnalyze";
 import { redact } from "../audio/joinFailure";
 import { fileMissing } from "../audio/trackFile";
 import { cartBakeKey } from "../audio/listenCart";
-import { findTapeByKey } from "../audio/listenLedger";
-import type { MixTimeline } from "../audio/mixTimeline";
+import { findTapeByKey, shareInDiscord } from "../audio/listenLedger";
+import type { TapeContributor } from "../audio/tapeContributors";
 import { NOT_NOW, startBake } from "../audio/startBake";
 import { indexedLibraryIds, searchTracksPage, songTracks, type SongTrack } from "../audio/trackIndex";
 import { trackFacts } from "../audio/trackFacts";
@@ -36,12 +33,8 @@ export type PlannedJoin = {
 
 export type MixPlanView = { totalMs: number; joins: PlannedJoin[] };
 
-export type RecordedTape = {
-    id: string;
-    filePath: string;
-    totalMs: number | null;
-    tracks: Array<{ itemId: string; name: string | null; artist: string | null; startMs: number }>;
-};
+/** `id` is the tape's ledger entry, which is what the shelf lists. */
+export type RecordedTape = { id: string };
 
 export type Recording =
     | { state: "working"; percent: number; label: string }
@@ -55,12 +48,14 @@ export interface MixLibrary {
     plan(trackIds: string[]): Promise<MixPlanView>;
     /** True when the media server no longer has the track's file. */
     missing(itemId: string): Promise<boolean>;
+    /** Put a tape recorded here on the shelf; `addedBy` is the user id behind each track. */
+    share(tapeId: string, addedBy: Record<string, string>): Promise<void>;
     /** The WAV of join `index` of these tracks' plan. */
     join(trackIds: string[], index: number): Promise<string | null>;
     /** An MP3 of the track from a little way in; the caller cuts it to length. */
     preview(itemId: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array> | null>;
     /** Start recording, or find it already done; returns how to ask after it. */
-    record(trackIds: string[], mayEncode: boolean): { error: string } | { resting: true } | { poll: () => Recording };
+    record(trackIds: string[], mayEncode: boolean, contributors?: TapeContributor[]): { error: string } | { resting: true } | { poll: () => Recording };
 }
 
 /** The room's order is the tape's order; a DJ mix where the analyser allows one. */
@@ -87,17 +82,12 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
         runtimeMs: runtimeMs(row.runtimeTicks),
     });
 
-    const recorded = (bakeKey: string, proxyId: string, timeline?: MixTimeline): RecordedTape | null => {
-        const proxy = ProxyManager.getProxy(proxyId);
-        const filePath = proxy ? bakedAudioFilePath(proxy) : null;
-        if (!filePath || !isSafeBakedPath(filePath, allowedBakeRoots()) || !existsSync(filePath)) return null;
-        const rows = (timeline ?? findTapeByKey(bakeKey)?.timeline)?.tracks ?? [];
-        return {
-            id: proxyId,
-            filePath,
-            totalMs: (timeline ?? findTapeByKey(bakeKey)?.timeline)?.totalMs ?? null,
-            tracks: rows.map(({ itemId, name, artist, startMs }) => ({ itemId, name, artist, startMs })),
-        };
+    // The ledger is written just after the job says ready.
+    const recorded = (bakeKey: string): Recording => {
+        const entry = findTapeByKey(bakeKey);
+        return entry
+            ? { state: "ready", tape: { id: entry.id } }
+            : { state: "working", percent: 100, label: "Finishing" };
     };
 
     return {
@@ -113,6 +103,9 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
             return row ? asTrack(row, trackFacts()) : null;
         },
         missing: (itemId) => fileMissing(client.buildStaticAudioUrl(itemId)),
+        async share(tapeId, addedBy) {
+            await shareInDiscord(tapeId, true, addedBy);
+        },
         async plan(trackIds) {
             const set = await plannedSet(mixOptions(trackIds), tracksByIds);
             if (!set) return { totalMs: 0, joins: [] };
@@ -156,24 +149,21 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
             );
             return upstream.ok ? (upstream.body as ReadableStream<Uint8Array> | null) : null;
         },
-        record(trackIds, mayEncode) {
+        record(trackIds, mayEncode, contributors) {
             const options = mixOptions(trackIds);
             const started = startBake(cartBakeKey(trackIds), ProxyManager.PROXY_TIMEOUT, "Activity mix", {
                 crossfadeSeconds: defaultCrossfadeSeconds(),
                 beatmatch: options.beatmatch,
                 continuous: options.continuous,
                 keepOrder: true,
-            }, mayEncode);
+            }, mayEncode, contributors);
             if (started.kind === "refused") {
                 return started.error === NOT_NOW ? { resting: true } : { error: started.error };
             }
             const jobId = started.kind === "started" ? started.job.jobId : null;
             return {
                 poll() {
-                    if (started.kind === "reused") {
-                        const tape = recorded(started.bakeKey, started.proxyId);
-                        return tape ? { state: "ready", tape } : { state: "failed" };
-                    }
+                    if (started.kind === "reused") return recorded(started.bakeKey);
                     const job = getAudioJob(jobId!);
                     if (!job || job.status === "failed") return { state: "failed" };
                     if (job.status !== "ready") {
@@ -184,8 +174,7 @@ export function mixLibrary(client: JellyfinClient): MixLibrary {
                             label: job.progress?.phase === "join" ? "Joining the tracks" : "Getting the tracks ready",
                         };
                     }
-                    const tape = job.result ? recorded(started.bakeKey, job.result.proxyId, job.timeline) : null;
-                    return tape ? { state: "ready", tape } : { state: "failed" };
+                    return recorded(started.bakeKey);
                 },
             };
         },
