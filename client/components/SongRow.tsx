@@ -1,5 +1,14 @@
 import React from 'react';
-import { Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger } from '@heroui/react';
+import {
+  Button,
+  Chip,
+  Dropdown,
+  DropdownItem,
+  DropdownMenu,
+  DropdownSection,
+  DropdownTrigger,
+  Tooltip,
+} from '@heroui/react';
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -77,6 +86,9 @@ function SongRow(props: Props) {
   const genres = row.genres ?? [];
   const shown = genre ? [genre, ...genres.filter((g) => g !== genre)] : genres;
 
+  // Every genre the library holds for the track, from its file tags.
+  const allGenres = genres.length ? genres.join(' · ') : 'No genre tags';
+
   return (
     <>
       {level === 2 && <span className="ml-4 self-stretch border-l border-gray-700 pl-2" aria-hidden />}
@@ -89,61 +101,65 @@ function SongRow(props: Props) {
       >
         {props.isPlaying ? <ForwardIcon className={icon} /> : <PlayIcon className={icon} />}
       </Button>
-      <span className="min-w-0 grow basis-3/5 sm:basis-0">
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate">
-            {row.name || 'Untitled'}
-            {row.favorite && <span className="ml-2 text-amber-300" title="Favourite in Jellyfin">★</span>}
-            {level === 1 && row.songFavourite && count > 1 && (
-              <span className="ml-2 text-xs text-amber-300">favourite version</span>
+      <Tooltip content={allGenres} placement="top-start" delay={300} classNames={{ content: 'max-w-sm' }}>
+        <span className="min-w-0 grow basis-3/5 sm:basis-0" data-testid="song-row-title">
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 truncate">
+              {row.name || 'Untitled'}
+              {row.favorite && <span className="ml-2 text-amber-300" title="Favourite in Jellyfin">★</span>}
+              {level === 1 && row.songFavourite && count > 1 && (
+                <span className="ml-2 text-xs text-amber-300">favourite version</span>
+              )}
+              {level === 2 && props.isMatch && <span className="ml-2 text-xs text-sky-300">matches</span>}
+            </span>
+            {level === 1 && count > 1 && (
+              // Negative margins: a target a controller can hit that adds no height to the row.
+              <button
+                type="button"
+                className={`${quest ? '-my-3 h-11 min-w-14' : '-my-2 h-9 min-w-11'} group flex shrink-0 items-center justify-center`}
+                aria-expanded={expanded}
+                aria-label={`${count} versions of ${row.name || 'this song'}`}
+                title={`${count} versions`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onToggle();
+                }}
+              >
+                <span className="flex items-center gap-0.5 rounded-full bg-gray-800 px-1.5 text-xs leading-5 text-gray-300 group-hover:bg-gray-700">
+                  {expanded ? <ChevronDownIcon className="h-3 w-3" /> : <ChevronRightIcon className="h-3 w-3" />}
+                  {count}
+                </span>
+              </button>
             )}
-            {level === 2 && props.isMatch && <span className="ml-2 text-xs text-sky-300">matches</span>}
           </span>
-          {level === 1 && count > 1 && (
-            // Negative margins: a target a controller can hit that adds no height to the row.
-            <button
-              type="button"
-              className={`${quest ? '-my-3 h-11 min-w-14' : '-my-2 h-9 min-w-11'} group flex shrink-0 items-center justify-center`}
-              aria-expanded={expanded}
-              aria-label={`${count} versions of ${row.name || 'this song'}`}
-              title={`${count} versions`}
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onToggle();
-              }}
-            >
-              <span className="flex items-center gap-0.5 rounded-full bg-gray-800 px-1.5 text-xs leading-5 text-gray-300 group-hover:bg-gray-700">
-                {expanded ? <ChevronDownIcon className="h-3 w-3" /> : <ChevronRightIcon className="h-3 w-3" />}
-                {count}
-              </span>
-            </button>
-          )}
-        </span>
-        {/* No room for columns on a phone. */}
-        <span className="block truncate text-xs text-gray-400 sm:hidden">
-          {[metres(row.bpm, row.camelot), row.keyRelation].filter(Boolean).join(' · ')}
-        </span>
-        <span className="block truncate text-xs text-gray-500">
-          {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
-        {level === 1 && row.matchedVersions?.length ? (
-          <span className="block truncate text-xs text-sky-300" data-testid="matched-version">
-            Matches in: {row.matchedVersions[0].name || 'Untitled'}
-            {metres(row.matchedVersions[0].bpm, row.matchedVersions[0].camelot) &&
-              ` (${metres(row.matchedVersions[0].bpm, row.matchedVersions[0].camelot)})`}
-            {row.matchedVersions.length > 1 && ` and ${row.matchedVersions.length - 1} more`}
+          {/* No room for columns on a phone. */}
+          <span className="block truncate text-xs text-gray-400 sm:hidden">
+            {[metres(row.bpm, row.camelot), row.keyRelation].filter(Boolean).join(' · ')}
           </span>
-        ) : null}
-      </span>
-      <span className="hidden shrink-0 gap-1 lg:flex">
-        {shown.slice(0, 2).map((g) => (
-          <Chip key={g} size="sm" variant="flat" className="cursor-pointer" onClick={() => props.onGenre(g)}>
-            {g}
-          </Chip>
-        ))}
-      </span>
+          <span className="block truncate text-xs text-gray-500">
+            {[row.artist, row.album, row.year, row.playCount ? `played ${row.playCount}x` : null]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+          {level === 1 && row.matchedVersions?.length ? (
+            <span className="block truncate text-xs text-sky-300" data-testid="matched-version">
+              Matches in: {row.matchedVersions[0].name || 'Untitled'}
+              {metres(row.matchedVersions[0].bpm, row.matchedVersions[0].camelot) &&
+                ` (${metres(row.matchedVersions[0].bpm, row.matchedVersions[0].camelot)})`}
+              {row.matchedVersions.length > 1 && ` and ${row.matchedVersions.length - 1} more`}
+            </span>
+          ) : null}
+        </span>
+      </Tooltip>
+      <Tooltip content={allGenres} delay={300} classNames={{ content: 'max-w-sm' }}>
+        <span className="hidden shrink-0 gap-1 lg:flex">
+          {shown.slice(0, 2).map((g) => (
+            <Chip key={g} size="sm" variant="flat" className="cursor-pointer" onClick={() => props.onGenre(g)}>
+              {g}
+            </Chip>
+          ))}
+        </span>
+      </Tooltip>
       <span className="hidden w-14 shrink-0 text-right tabular-nums text-gray-400 sm:block" title="Beats per minute">
         {row.bpm ? Math.round(row.bpm) : '-'}
         <span className="block text-xs text-gray-600">BPM</span>
@@ -209,7 +225,7 @@ function SongRow(props: Props) {
           onAction={(key) => {
             if (key === 'mix') props.onMakeMix();
             else if (key === 'split') props.onSplit();
-            else props.onStartJoin();
+            else if (key === 'join') props.onStartJoin();
           }}
         >
           <DropdownItem key="mix" description="About 30 minutes, starting with this song">
@@ -217,6 +233,12 @@ function SongRow(props: Props) {
           </DropdownItem>
           <DropdownItem key="join">Same song as…</DropdownItem>
           <DropdownItem key="split">Not a version of this song</DropdownItem>
+          {/* The same words as the hover tooltip, for touch and Quest. */}
+          <DropdownSection title="Genres" className="max-w-64">
+            <DropdownItem key="genres" isReadOnly className="cursor-default whitespace-normal">
+              {allGenres}
+            </DropdownItem>
+          </DropdownSection>
         </DropdownMenu>
       </Dropdown>
     </>
