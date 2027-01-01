@@ -22,6 +22,28 @@ from run import save_arrays
 from sections import fetching
 
 RATE = 44100
+FPS = 100
+# A mix hours long took tens of gigabytes whole, and the kernel killed the
+# worker. Longer files are read in pieces, each with a margin of context.
+PIECE_SEC, MARGIN_SEC = 600, 10
+
+
+def pieces(samples, network, tracker):
+    """(activations, beats with bar positions) for one file, a piece at a time."""
+    from madmom.audio.signal import Signal
+
+    activations, beats = [], []
+    step, margin = PIECE_SEC * RATE, MARGIN_SEC * RATE
+    for start in range(0, max(len(samples), 1), step):
+        low = max(0, start - margin)
+        part = network(Signal(samples[low : start + step + margin], sample_rate=RATE, num_channels=1))
+        found = np.asarray(tracker(part)).reshape(-1, 2)
+        found[:, 0] += low / RATE
+        inside = (found[:, 0] >= start / RATE) & (found[:, 0] < (start + step) / RATE)
+        beats.append(found[inside])
+        first = (start - low) * FPS // RATE
+        activations.append(part[first : first + PIECE_SEC * FPS].astype(np.float16))
+    return np.concatenate(activations), np.concatenate(beats)
 
 
 def main():
@@ -31,7 +53,6 @@ def main():
     parser.add_argument("--shard", default="0/1")
     args = parser.parse_args()
 
-    from madmom.audio.signal import Signal
     from madmom.features.downbeats import DBNDownBeatTrackingProcessor, RNNDownBeatProcessor
 
     data = Path(args.data)
@@ -40,7 +61,7 @@ def main():
     index, count = map(int, args.shard.split("/"))
     with open(args.manifest, encoding="utf-8") as handle:
         items = [json.loads(line)["itemId"] for line in handle][index::count]
-    network, tracker = RNNDownBeatProcessor(), DBNDownBeatTrackingProcessor(beats_per_bar=[4], fps=100)
+    network, tracker = RNNDownBeatProcessor(), DBNDownBeatTrackingProcessor(beats_per_bar=[4], fps=FPS)
 
     while True:
         waiting, worked = False, False
@@ -58,10 +79,9 @@ def main():
                     capture_output=True,
                 ).stdout
                 samples = np.frombuffer(raw, dtype=np.float32).copy()
-                activations = network(Signal(samples, sample_rate=RATE, num_channels=1))
-                beats = np.asarray(tracker(activations)).reshape(-1, 2)
+                activations, beats = pieces(samples, network, tracker)
                 save_arrays(result, {
-                    "activations": activations.astype(np.float16),
+                    "activations": activations,
                     "beats": beats[:, 0].astype(np.float32),
                     "positions": beats[:, 1].astype(np.int8),
                 })
