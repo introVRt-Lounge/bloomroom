@@ -37,6 +37,8 @@ export interface SiteProfile {
     publicOrigin: string;
     /** Discord guild used for Access / role claims on this host (informational in /config). */
     discordGuildId: string;
+    /** Discord role ids in that guild whose holders may delete tapes. Empty: nobody. */
+    tapeAdminRoleIds: string[];
     features: SiteFeatures;
 }
 
@@ -61,6 +63,8 @@ export const SITE_PROFILES: SiteProfile[] = [
         theme: "bloomroom",
         publicOrigin: "https://vrchat.introvrtlounge.com",
         discordGuildId: LOUNGE_GUILD,
+        // The guild's Admin role.
+        tapeAdminRoleIds: ["1157060872150200461"],
         features: {
             vrchatMint: true,
             listen: true,
@@ -80,6 +84,7 @@ export const SITE_PROFILES: SiteProfile[] = [
         theme: "bloomroom",
         publicOrigin: "https://friendplay.heavygee.dev",
         discordGuildId: FRIEND_GUILD,
+        tapeAdminRoleIds: [],
         features: {
             vrchatMint: false,
             listen: false,

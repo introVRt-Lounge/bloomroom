@@ -12,6 +12,7 @@ import { ProxyOptions, SubtitleMethod } from "../jellyfin/proxy/proxy";
 import { imageCacheControl, imageEtag, isAllowedImageType, sanitizeImageQuery } from "../jellyfin/imageUrl";
 import { buildUiConfigForRequest } from "./uiConfig";
 import { resolveSiteProfileFromHeaders, type SiteProfile } from "./siteProfile";
+import { isTapeAdmin, registerTapeDelete } from "./tapeAdmin";
 import { isHiddenItem, mountSiteGates, requireSiteFeature, visibleLibraries } from "./siteGate";
 import { renderBrandHtml } from "./brandHtml";
 import { BRAND } from "../brand";
@@ -1108,7 +1109,7 @@ app.get("/listen/cart/reuse", requireJellyfin, (req, res) => {
 });
 
 /** Automatic history. Entries outlive their capability so a dead link can explain itself. */
-app.get("/listen/ledger/recent", (req, res) => {
+app.get("/listen/ledger/recent", async (req, res) => {
     const limit = Number(req.query.limit);
     res.json({
         tapes: listTapes(
@@ -1116,8 +1117,12 @@ app.get("/listen/ledger/recent", (req, res) => {
             new Date(),
             { namedOnly: req.query.named === "true" },
         ),
+        // Only decides whether the button is drawn; the route checks again.
+        canDelete: await isTapeAdmin(req),
     });
 });
+
+registerTapeDelete(app);
 
 /** The running order as a CUE sheet, so any cue-aware player can walk the joins. */
 app.get("/listen/ledger/:id/cue", (req, res) => {

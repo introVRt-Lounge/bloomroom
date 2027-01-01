@@ -24,4 +24,6 @@ Wait until the dialog shows the link: the file has to be made first. Then copy i
 
 Everything you have made is kept under **Tapes**. Copy a link again, extend it, **Turn off link** to end it early, or name a tape to keep it.
 
+Discord server admins also see **Delete this tape**. It removes the tape, its link and its recording for everyone, after asking, and can't be undone.
+
 ![Recent tapes](/screens/tapes.png)

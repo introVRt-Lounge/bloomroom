@@ -230,6 +230,21 @@ export function resetAccessIdentityForTests(): void {
     identityCache.clear();
 }
 
+/**
+ * The identity document Cloudflare holds for this token. Unlike the token's own
+ * payload, whose signature is not checked here, Cloudflare only answers for a
+ * token it issued, so this is what a permission may rest on.
+ */
+export async function accessIdentityDocument(req: AccessRequestLike): Promise<Record<string, unknown> | null> {
+    const token = accessTokenFromRequest(req);
+    if (!token) return null;
+    try {
+        return await (identityFetcher || defaultFetchIdentity)(token);
+    } catch {
+        return null;
+    }
+}
+
 async function identityFromAccessEndpoint(token: string): Promise<AccessIdentity | null> {
     const now = Date.now();
     for (const [cachedKey, row] of identityCache) {

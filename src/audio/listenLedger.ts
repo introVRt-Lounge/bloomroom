@@ -359,6 +359,24 @@ export function listTapes(
     }));
 }
 
+/**
+ * Take a tape out of the history altogether. `linkShared` says another tape
+ * still plays the same recording, so that must be left alone.
+ */
+export async function removeTape(id: string): Promise<{ entry: LedgerEntry; linkShared: boolean } | null> {
+    const entry = entries.get(id);
+    if (!entry) return null;
+    entries.delete(id);
+    try {
+        await persist();
+    } catch (err) {
+        entries.set(id, entry);
+        throw err;
+    }
+    const linkShared = [...entries.values()].some((other) => other.proxyId === entry.proxyId);
+    return { entry, linkShared };
+}
+
 /** Take one person's name and picture off every tape, for a deletion request. */
 export async function forgetTapeContributor(discordUserId: string): Promise<void> {
     let touched = false;
