@@ -30,6 +30,6 @@ If you run the [Discord Activity](../discord-activity.md), **Show in Discord** u
 
 Discord server admins also see **Delete this tape** under **More**. It removes the tape, its link and its recording for everyone, after asking, and can't be undone.
 
-Rest the pointer on a live tape to hear a bit of it from somewhere in the mix; the reels show how far in you are. On a phone, tap the tape, and tap again to stop. A browser may ask for one click before it allows sound.
+Rest the pointer on a live tape to hear a bit of it from somewhere in the mix; the reels show how far in you are. While it plays, turn the scroll wheel over it to wind on or back 30 seconds a notch. On a phone, tap the tape, and tap again to stop. A browser may ask for one click before it allows sound.
 
 ![Tapes shown as cassettes](/screens/tapes.png)

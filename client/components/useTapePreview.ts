@@ -11,6 +11,8 @@ import { HUB, TAPE_SPEED, packRadius } from './cassetteGeometry';
 /** How long a pointer has to rest on a tape before anything is fetched. */
 const HOVER_DELAY_MS = 600;
 const WIND_MS = 450;
+/** One notch of a wheel. */
+export const SCRUB_SECONDS = 30;
 
 export type PreviewState =
   | { phase: 'idle' | 'loading' | 'blocked' | 'failed' }
@@ -56,6 +58,8 @@ export function useTapePreview(url: string | undefined, root: RefObject<HTMLElem
       cancelAnimationFrame(frame.current);
       const still = stillness();
       const from = shown.current;
+      // Rewinding turns the reels the other way.
+      const way = position() < from ? -1 : 1;
       const began = performance.now();
       let last = began;
       const step = (now: number) => {
@@ -64,7 +68,7 @@ export function useTapePreview(url: string | undefined, root: RefObject<HTMLElem
         const turning = still ? 0 : Math.max(0, now - last) / 1000;
         last = now;
         // Fast-forward and rewind spin much faster than playing.
-        draw(from + (position() - from) * eased, t < 1 ? turning * 8 : turning);
+        draw(from + (position() - from) * eased, t < 1 ? turning * 12 * way : turning);
         if (t < 1 || follow) frame.current = requestAnimationFrame(step);
       };
       if (still) step(began);
@@ -159,6 +163,18 @@ export function useTapePreview(url: string | undefined, root: RefObject<HTMLElem
     else start();
   }, [start, stop]);
 
+  /** Winds forward or back while it plays, stopping short of either end. */
+  const scrub = useCallback(
+    (seconds: number) => {
+      const audio = player;
+      if (!listening.current || !audio || !Number.isFinite(audio.duration)) return;
+      audio.currentTime = Math.min(Math.max(0, audio.duration - 2), Math.max(0, audio.currentTime + seconds));
+      setState({ phase: 'playing', at: audio.currentTime, of: audio.duration });
+      wind(() => (audio.duration ? audio.currentTime / audio.duration : 0), true);
+    },
+    [wind],
+  );
+
   // A tape that stops being playable, or leaves the page, goes quiet.
   useEffect(() => {
     if (!url) stop();
@@ -178,5 +194,5 @@ export function useTapePreview(url: string | undefined, root: RefObject<HTMLElem
     [],
   );
 
-  return { state, hover, toggle, stop };
+  return { state, hover, toggle, stop, scrub };
 }

@@ -4,7 +4,7 @@
  * It only draws; every action lives outside it, on ordinary buttons.
  */
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@heroui/react';
 import fitty, { type FittyInstance } from 'fitty';
 import type { TapeContributor } from '../../src/audio/tapeContributors';
@@ -25,7 +25,8 @@ import {
   WINDOW,
   packRadius,
 } from './cassetteGeometry';
-import { useTapePreview, type PreviewState } from './useTapePreview';
+import { SCRUB_SECONDS, useTapePreview, type PreviewState } from './useTapePreview';
+import { useWheelNotches } from './useWheelNotches';
 import '@fontsource/caveat/500.css';
 import '@fontsource/caveat/700.css';
 
@@ -232,6 +233,10 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
   const url = state === 'live' ? previewUrl : undefined;
   const root = useRef<HTMLDivElement>(null);
   const preview = useTapePreview(url, root, full);
+  const { scrub } = preview;
+  // Wheel down goes further into the tape, as it goes further down a page.
+  const notch = useCallback((way: 1 | -1) => scrub(way * SCRUB_SECONDS), [scrub]);
+  useWheelNotches(root, preview.state.phase === 'playing', notch);
   /** Whether this visit of the pointer has already asked to hear the tape. */
   const visited = useRef(false);
   const playing = preview.state.phase === 'playing' || preview.state.phase === 'loading';
@@ -246,6 +251,8 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
       // Only a moving pointer asks: a menu closing above a tape also "enters" it.
       onPointerMove={(event) => {
         if (event.pointerType === 'touch' || visited.current) return;
+        // The body itself: not its rounded-off corners, a sticker or "more".
+        if (!(event.target as Element).classList.contains('cassette-play')) return;
         visited.current = true;
         preview.hover();
       }}

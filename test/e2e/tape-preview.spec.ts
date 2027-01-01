@@ -178,3 +178,86 @@ test("a pointer left lying on a tape by a closing menu starts nothing", async ({
     await page.mouse.move(box.x + 22, box.y + 62);
     await expect(one).toHaveAttribute("data-preview", "playing");
 });
+
+test("the wheel winds a playing tape 30 seconds a notch, and only then keeps the page still", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 420 });
+    const { one } = await open(page);
+    await press(page);
+    const at = async () => {
+        const [m, s] = (await one.locator(".cassette-life").innerText()).split(" of ")[0].split(":");
+        return Number(m) * 60 + Number(s);
+    };
+    const notch = async (delta: number) => {
+        await page.waitForTimeout(100);
+        await page.mouse.wheel(0, delta);
+    };
+    const scrolled = () => page.evaluate(() => window.scrollY);
+
+    await one.hover();
+    await expect(one).toHaveAttribute("data-preview", "playing");
+    const before = await scrolled();
+    // Back to the start and beyond: clamped, and fully rewound.
+    for (let i = 0; i < 25; i += 1) await notch(-120);
+    await expect.poll(at).toBeLessThan(5);
+    await expect.poll(() => reel(one, "right")).toBeLessThan(12);
+
+    const start = await at();
+    await notch(120);
+    await expect.poll(at).toBeGreaterThanOrEqual(start + 30);
+    expect(await at()).toBeLessThan(start + 35);
+
+    // A trackpad swipe, many small events at once, is not minutes.
+    const swiped = await at();
+    await one.evaluate((el) => {
+        for (let i = 0; i < 60; i += 1) el.dispatchEvent(new WheelEvent("wheel", { deltaY: 30, cancelable: true, bubbles: true }));
+    });
+    await page.waitForTimeout(300);
+    expect((await at()) - swiped).toBeLessThan(35);
+
+    const spool = await reel(one, "right");
+    for (let i = 0; i < 25; i += 1) await notch(120);
+    await expect.poll(() => reel(one, "right")).toBeGreaterThan(spool);
+    expect(await at()).toBeLessThanOrEqual(MINUTES * 60);
+    expect(await scrolled()).toBe(before);
+
+    // Anywhere else the wheel is the page's again.
+    await page.mouse.move(5, 200);
+    await expect(one).toHaveAttribute("data-preview", "idle");
+    await notch(300);
+    await expect.poll(scrolled).toBeGreaterThan(before);
+});
+
+test("rewinding turns the reels backwards", async ({ page }) => {
+    const { one } = await open(page);
+    await press(page);
+    await one.hover();
+    await expect.poll(() => reel(one, "right")).toBeGreaterThan(12);
+    await page.waitForTimeout(600);
+    // The angle falls while tape runs on, and climbs while it runs back.
+    const angles = await one.evaluate(async (el) => {
+        const hub = el.querySelector('[data-hub="left"]')!;
+        const read = () => Number(/rotate\((-?[\d.]+)\)/.exec(hub.getAttribute("transform")!)![1]);
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const turn = async () => {
+            await frame();
+            const a = read();
+            await frame();
+            await frame();
+            return ((read() - a + 540) % 360) - 180;
+        };
+        const playing = await turn();
+        el.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, cancelable: true, bubbles: true }));
+        return { playing, back: await turn() };
+    });
+    expect(angles.playing).toBeLessThan(0);
+    expect(angles.back).toBeGreaterThan(0);
+});
+
+test("a sticker or the rounded corner does not start it", async ({ page }) => {
+    const { asked, one } = await open(page);
+    await press(page);
+    const box = (await one.boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + 1);
+    await page.waitForTimeout(1000);
+    expect(asked).toEqual([]);
+});
