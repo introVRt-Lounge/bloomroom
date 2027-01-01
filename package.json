@@ -10,7 +10,9 @@
     "start": "node dist/index.js",
     "start:docker": "nodemon dist/index.js",
     "test:e2e": "npx tsc && npx vite build -c config/vite.config.mts && npx playwright test -c config/playwright.config.ts",
-    "typecheck:client": "tsc -p client --noEmit"
+    "typecheck:client": "tsc -p client --noEmit",
+    "screens": "scripts/ci/screens.sh",
+    "screens:update": "scripts/ci/screens.sh --update"
   },
   "keywords": [],
   "author": "",

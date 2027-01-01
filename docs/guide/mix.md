@@ -25,15 +25,21 @@ If some tracks have not been listened to yet, press **Listen now and update the 
 
 ![The review screen](/screens/review.png)
 
+### See the match, not just hear it
+
+**Hear this join** plays the handover and draws it: the outgoing track's waveform in blue above the line, the incoming one in orange below it, both on one timeline. The ticks are each track's beats and the tall ones its bars, so you can see whether they line up while you listen. The white lines show each level, the yellow one where the bass changes hands, and the playhead follows along; drag on the picture to replay any moment.
+
+![Two waveforms with their beats lined up across a join](/screens/hear-join.png)
+
 ## 3. Record the tape
 
 Press **Record and get link**, choose how long the link should last, and press **Record and get link** again.
 
 ![Choosing the link lifetime](/screens/make-link.png)
 
-The dialog shows each stage as it happens.
+The dialog shows each stage as it happens. Tick **Add visualizations** and you can watch the video being made: the latest frame is on screen, and a strip of earlier frames stays below it to look back through.
 
-![A mix being made](/screens/baking.png)
+<video src="/clips/recording.mp4" poster="/screens/baking.png" controls autoplay muted loop playsinline preload="metadata" style="width: 100%" aria-label="A mix being recorded with its visuals on screen"></video>
 
 When it is ready, copy the link into the video player. A tape's order cannot change: editing it makes a new tape with a new link.
 

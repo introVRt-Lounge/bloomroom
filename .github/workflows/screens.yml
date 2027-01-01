@@ -1,0 +1,34 @@
+# The how-to pictures are snapshots of the app (test/screens/README.md).
+name: Screenshots
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  docs-pictures:
+    runs-on: ubuntu-latest
+    # Same image as `npm run screens`: fonts and rendering have to match.
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx tsc && npx vite build -c config/vite.config.mts
+      - name: Compare the how-to pictures with the app
+        run: npx playwright test -c test/screens/playwright.config.ts
+        env:
+          HOME: /root
+      - name: Upload the differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-diff
+          path: |
+            test-results/screens/
+            playwright-report/screens/
+          retention-days: 14
