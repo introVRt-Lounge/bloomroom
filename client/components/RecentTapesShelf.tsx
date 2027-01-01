@@ -1,5 +1,5 @@
 /**
- * Recent tapes: the Listen recording history, and the named tapes kept out of it.
+ * Your tapes: the Listen recording history, and the named tapes kept out of it.
  *
  * A finished bake used to die with the tab, and an expired link looked exactly
  * like a failed one. Entries outlive their capability so a dead link can
@@ -388,9 +388,9 @@ function RecentTapesShelf() {
   );
 
   return (
-    <section id="recent-tapes" aria-label="Recent tapes">
+    <section id="recent-tapes" aria-label="Your tapes">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{namedOnly ? 'Named tapes' : 'Recent tapes'}</h2>
+        <h2 className="text-lg font-semibold">{namedOnly ? 'Named tapes' : 'Your tapes'}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <ButtonGroup size="sm" role="group" aria-label="View tapes as">
             {(['cassettes', 'list'] as const).map((option) => (
