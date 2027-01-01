@@ -97,7 +97,7 @@ export default withMermaid(
                         { text: "YouTube", link: "/youtube-listen" },
                         { text: "Discord Activity", link: "/discord-activity" },
                         { text: "Releases", link: "/releases" },
-                        { text: "Listen brainstorm", link: "/listen-brainstorm" },
+                        { text: "Listen ideas", link: "/listen-brainstorm" },
                     ],
                 },
             ],
