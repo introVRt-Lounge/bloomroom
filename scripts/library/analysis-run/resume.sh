@@ -54,6 +54,8 @@ if [ "$left" -eq 0 ] && [ "$gpus" -ge 2 ]; then
     backfill=0
     [ -z "$(python3 backfill.py sections manifest.jsonl --data /data | head -c 1)" ] || songformer=1
 fi
+# The backfill's beat model fills its card: SongFormer does not share it.
+[ -z "$backfill" ] || songformer=1
 ./start-sections.sh $songformer 6
 ./start-madmom.sh
 [ -z "$backfill" ] || ./start-backfill.sh $backfill
