@@ -32,6 +32,12 @@ def levels(stereo):
 def load_model():
     from demucs.pretrained import get_model
 
+    # A share of the card, when another model is using the rest of it.
+    share = os.environ.get("VOCALS_GPU_SHARE")
+    if share:
+        import torch
+
+        torch.cuda.set_per_process_memory_fraction(float(share))
     model = get_model("htdemucs").cuda().eval()
     return model, [model.sources.index(name) for name in ("vocals", "drums", "bass", "other")]
 
@@ -84,6 +90,7 @@ def main():
 
     from sections import fetching
 
+    torch.set_num_threads(2)  # unbounded, one worker took a dozen cores from the other jobs
     data = Path(args.data)
     out = data / "vocals" / "htdemucs"
     out.mkdir(parents=True, exist_ok=True)
