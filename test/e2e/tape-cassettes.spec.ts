@@ -17,7 +17,13 @@ function tape(id: string, over: Record<string, unknown>) {
 }
 
 const TAPES = [
-    tape("live", { name: "afterparty" }),
+    tape("live", {
+        name: "afterparty",
+        contributors: [
+            { name: "Sam", role: "recorded", at: "", picture: "https://cdn.discordapp.com/avatars/1/sam.png?size=64" },
+            { name: "Alex", role: "recorded-again", at: "" },
+        ],
+    }),
     tape("blank", {}),
     tape("dead", {
         name: "a very long name for last Friday at the pool, the second half", status: "revoked",
@@ -53,6 +59,13 @@ function measure(page: Page) {
 
 async function open(page: Page, tapes = TAPES, showDead = true) {
     await installStubs(page);
+    // Stands in for Discord's image host.
+    await page.route("https://cdn.discordapp.com/**", (route) =>
+        route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#8a4fd0"/><circle cx="32" cy="26" r="14" fill="#ffd9a0"/><path d="M8 64c4-20 44-20 48 0z" fill="#ffd9a0"/></svg>',
+        }),
+    );
     if (showDead) await page.addInitScript(() => window.localStorage.setItem("listen.showDeadTapes.v1", "yes"));
     await page.route("**/listen/ledger/recent**", (route) => route.fulfill({ json: { tapes } }));
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
@@ -77,6 +90,19 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     for (const name of ["Copy link", "Extend", "Turn off link", "Edit a copy", "Record again", "Rename"]) {
         await expect(items.nth(0).getByRole("button", { name, exact: true })).toBeVisible();
     }
+    await expect(items.nth(0).getByRole("button", { name: "Recorded by Sam", exact: true }).locator("img")).toHaveCount(1);
+    const alex = items.nth(0).getByRole("button", { name: "Recorded recorded again by Alex" });
+    await expect(alex).toHaveText("A");
+    await alex.press("Enter");
+    await expect(page.getByRole("dialog")).toContainText("recorded again by Alex");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(items.nth(1).getByRole("button", { name: /^Recorded by/ })).toHaveCount(0);
+    await items.nth(0).getByRole("button", { name: "Record again" }).click();
+    const sent = page.waitForRequest((r) => r.url().includes("/listen/cart/stream") && r.method() === "POST");
+    await page.getByRole("dialog").getByRole("button", { name: /link/i }).last().click();
+    expect((await sent).postDataJSON().from).toBe("live");
+    await page.reload();
     await expect(items.nth(1)).toContainText("Unnamed tape");
     await expect(items.nth(1).getByRole("button", { name: "Name this tape" })).toBeVisible();
     await expect(items.nth(2)).toContainText("Link off");
@@ -166,4 +192,76 @@ test("prints the measured proportions", async ({ page }) => {
         el.scrollIntoView({ block: "start" });
     }, rows.join("\n"));
     await page.screenshot({ path: "test-results/shots/measured.png" });
+});
+
+test("stickers stay put, leave the writing alone, and a crowd is counted", async ({ page }) => {
+    const names = ["Sam", "Alex", "Jo", "Kit", "Ray", "Mo", "Bea", "Lou", "Ash"];
+    const crowd = (count: number) =>
+        names.slice(0, count).map((name, i) => ({
+            name,
+            role: "recorded",
+            at: "",
+            picture: `https://cdn.discordapp.com/avatars/${100 + i}/x.png?size=64`,
+        }));
+    const tapes = Array.from({ length: 12 }, (_, i) =>
+        tape(`s${i}`, { name: "a very long name for last Friday at the pool, the second half", contributors: crowd([1, 3, 6, 9][i % 4]) }),
+    );
+    for (const size of [{ width: 1280, height: 900 }, { width: 320, height: 640 }]) {
+        await page.setViewportSize(size);
+        const shelf = await open(page, tapes);
+        await expect(shelf.locator(".cassette")).toHaveCount(tapes.length);
+        await expect(shelf.locator(".cassette").nth(3).locator(".sticker")).toHaveCount(6);
+        await expect(shelf.locator(".cassette").nth(3).locator(".sticker").last()).toHaveText("+4");
+        await expect.poll(() => page.evaluate(() => document.fonts.check("700 24px Caveat", "afterparty"))).toBe(true);
+        const covered = await shelf.locator(".cassette").evaluateAll((all) =>
+            all.flatMap((cassette, n) => {
+                // The writing itself, not the boxes it sits in.
+                const writing = [".cassette-name", ".cassette-sub > span", ".cassette-meta > span", ".cassette-life", ".cassette-more"]
+                    .flatMap((selector) => [...cassette.querySelectorAll(selector)])
+                    .map((el) => [el.className || el.parentElement!.className, el.getBoundingClientRect()] as const);
+                return [...cassette.querySelectorAll(".sticker")].flatMap((sticker) => {
+                    const s = sticker.getBoundingClientRect();
+                    // A tilted square's box is wider than what is drawn.
+                    const inset = s.width * 0.14;
+                    return writing
+                        .filter(([, w]) => s.left + inset < w.right && s.right - inset > w.left && s.top + inset < w.bottom && s.bottom - inset > w.top)
+                        .map(([what]) => `${n}: ${what}`);
+                });
+            }),
+        );
+        expect(covered).toEqual([]);
+        const where = () => shelf.locator(".sticker").evaluateAll((all) => all.map((el) => el.getAttribute("style")));
+        const before = await where();
+        await page.reload();
+        await expect(shelf.locator(".sticker")).toHaveCount(before.length);
+        expect(await where()).toEqual(before);
+    }
+});
+
+test("shows what the stickers look like", async ({ page }) => {
+    const names = ["Sam", "Alex", "Jo", "Kit", "Ray", "Mo", "Bea", "Lou", "Ash"];
+    const colours = ["8a4fd0", "d0614f", "3f9b6c", "c99a2e", "4f7fd0", "c04f8f", "5a5a66", "2a9d9d", "9d6b2a"];
+    const crowd = (count: number) =>
+        names.slice(0, count).map((name, i) => ({
+            name, role: i ? "recorded-again" : "recorded", at: "",
+            // Every third person has no picture, to show the initial.
+            ...(i % 3 === 2 ? {} : { picture: `https://cdn.discordapp.com/avatars/${100 + i}/${colours[i]}.png` }),
+        }));
+    const tapes = [1, 2, 3, 4, 6, 9].map((count, i) =>
+        tape(`look${i}`, { name: ["afterparty", "sleep", "pool day", "last Friday", "warm-up", "everyone"][i], contributors: crowd(count) }),
+    );
+    for (const [device, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
+        await page.setViewportSize(size);
+        await open(page, tapes);
+        await page.route("https://cdn.discordapp.com/**", (route) =>
+            route.fulfill({
+                contentType: "image/svg+xml",
+                body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#${/(\w{6})\.png/.exec(route.request().url())![1]}"/><circle cx="32" cy="26" r="14" fill="#ffd9a0"/><path d="M8 64c4-20 44-20 48 0z" fill="#ffd9a0"/></svg>`,
+            }),
+        );
+        await page.reload();
+        await expect.poll(() => page.evaluate(() => document.fonts.check("700 24px Caveat", "afterparty"))).toBe(true);
+        await page.screenshot({ path: `test-results/shots/stickers-${device}.png` });
+        await page.screenshot({ path: `test-results/shots/stickers-${device}-full.png`, fullPage: true });
+    }
 });

@@ -115,7 +115,7 @@ describe("bake key composition", () => {
         // Tolerant of new modifiers; strict that the route composes through the helper.
         assert.match(read("src/audio/startBake.ts"), /composeBakeKey\(cartKey, profile\)/);
         // The reuse check must respect every modifier the bake route applies.
-        const profile = /startBake\(cartKey, ttlMs, label, \{([^}]*)\}\)/.exec(server)[1];
+        const profile = /startBake\(cartKey, ttlMs, label, \{([^}]*)\}/.exec(server)[1];
         for (const field of profile.split(",").map((f) => f.trim()).filter(Boolean)) {
             assert.ok(
                 new RegExp(

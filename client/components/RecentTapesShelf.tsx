@@ -24,6 +24,8 @@ import {
 } from '@heroui/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, failureReason } from '../../src/httpRetry';
+import type { TapeContributor } from '../../src/audio/tapeContributors';
+import Contributors from './Contributors';
 import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import CassetteTape from './CassetteTape';
@@ -71,6 +73,7 @@ type Tape = {
   expiresAt: string | null;
   status: 'live' | 'expired' | 'revoked' | 'failed';
   error?: string;
+  contributors?: TapeContributor[];
 };
 
 function when(iso: string): string {
@@ -376,6 +379,7 @@ function RecentTapesShelf() {
               <CassetteTape
                 id={tape.id}
                 name={tape.name}
+                contributors={tape.contributors}
                 label={tape.label}
                 trackCount={tape.recorded?.length ?? 0}
                 date={labelDate(tape.recordedAt)}
@@ -419,7 +423,8 @@ function RecentTapesShelf() {
               {shown.map((tape) => (
                 <li key={tape.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0">
+                    <Contributors contributors={tape.contributors} />
+                    <span className="min-w-0 flex-1">
                       <span className="block truncate">
                         {tape.name ? (
                           <>
@@ -499,7 +504,7 @@ function RecentTapesShelf() {
         trackCount={recall?.requested.length || 0}
         streamPath="/listen/cart/stream"
         heading={recall?.name ? `Record "${recall.name}" again` : 'Record this tape again'}
-        bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId) }}
+        bakeBody={{ trackIds: (recall?.requested || []).map((track) => track.itemId), from: recall?.id }}
         initialTracks={(recall?.requested || []).map((track) => ({
           itemId: track.itemId,
           name: track.name,

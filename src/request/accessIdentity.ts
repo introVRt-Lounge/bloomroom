@@ -7,11 +7,15 @@
 
 import { createHash } from "crypto";
 import fetch from "node-fetch";
+import { discordPicture, type Person } from "../audio/tapeContributors";
 
 export interface AccessIdentity {
     discordUserId: string;
     email?: string;
     preferredUsername?: string;
+    /** Discord display name, and profile picture address, when the IdP passes them on. */
+    displayName?: string;
+    picture?: string;
 }
 
 export interface AccessRequestLike {
@@ -91,7 +95,21 @@ function identityFromPayload(payload: Record<string, unknown>): AccessIdentity |
                   ? String(oidc.username)
                   : undefined;
 
-    return { discordUserId, email, preferredUsername };
+    const text = (...values: unknown[]) =>
+        values.find((value): value is string => typeof value === "string" && value.trim() !== "");
+    // Discord's `global_name`, else the standard `name` claim our sign-in step sends.
+    const displayName = text(
+        oidc?.global_name, custom?.global_name, payload.global_name, oidc?.name, custom?.name, payload.name,
+    );
+    const picture = text(oidc?.picture, custom?.picture, payload.picture);
+
+    return {
+        discordUserId,
+        email,
+        preferredUsername,
+        ...(displayName ? { displayName } : {}),
+        ...(picture ? { picture } : {}),
+    };
 }
 
 export function decodeAccessJwtPayload(token: string): Record<string, unknown> | null {
@@ -126,6 +144,8 @@ export function identityFromAccessIdentity(doc: unknown): AccessIdentity | null 
         email: payload.email,
         oidc_fields: payload.oidc_fields,
         custom: payload.custom,
+        name: payload.name,
+        picture: payload.picture,
         id: discordUserId,
     });
     return fromBags;
@@ -244,4 +264,26 @@ export async function identityFromRequest(req: AccessRequestLike): Promise<Acces
     if (!payload || tokenExpired(payload)) return null;
 
     return identityFromAccessEndpoint(token);
+}
+
+/**
+ * Who to credit for something this person made. Null when unknown. The name is
+ * never an email address, and the picture is only ever one Discord serves.
+ */
+export async function contributorFromRequest(req: AccessRequestLike): Promise<Person | null> {
+    const token = accessTokenFromRequest(req);
+    if (!token) return null;
+    let identity = await identityFromRequest(req);
+    // Access trims custom claims from a large token; the identity document has them.
+    if (identity && !(identity.displayName && identity.picture)) {
+        const full = await identityFromAccessEndpoint(token);
+        if (full) identity = { ...full, ...identity };
+    }
+    if (!identity) return null;
+    const name = [identity.displayName, identity.preferredUsername]
+        .map((value) => (value || "").trim().replace(/\s+/g, " "))
+        .find((value) => value && !/\S@\S+\.\S/.test(value));
+    if (!name) return null;
+    const picture = discordPicture(identity.picture);
+    return { name: name.slice(0, 40), discordUserId: identity.discordUserId, ...(picture ? { picture } : {}) };
 }

@@ -12,6 +12,7 @@
  * pressed alongside the request - otherwise the history lies about itself.
  */
 
+import { publicContributors, withoutContributor, type TapeContributor } from "./tapeContributors";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { stripCrossfadeBakeKey } from "./crossfade";
@@ -51,6 +52,8 @@ export type LedgerEntry = {
     error?: string;
     /** Cue points and join positions; absent on rows written before #248. */
     timeline?: MixTimeline;
+    /** Absent on tapes recorded before #425. */
+    contributors?: TapeContributor[];
 };
 
 /** Enough history to answer "what did I play on Friday" without unbounded growth. */
@@ -188,6 +191,7 @@ export function ledgerEntryFromJob(job: AudioJobRecord): LedgerEntry {
         status: job.status === "failed" ? "failed" : "live",
         error: job.status === "failed" ? job.error : undefined,
         timeline: job.timeline,
+        contributors: job.contributors,
     };
 }
 
@@ -333,7 +337,22 @@ export function listTapes(
     opts: { namedOnly?: boolean } = {},
 ): LedgerEntry[] {
     const rows = [...entries.values()].filter((entry) => !opts.namedOnly || isNamedSet(entry));
-    return withDerivedStatus(recentEntries(rows, limit), now);
+    return withDerivedStatus(recentEntries(rows, limit), now).map((entry) => ({
+        ...entry,
+        contributors: publicContributors(entry.contributors),
+    }));
+}
+
+/** Take one person's name and picture off every tape, for a deletion request. */
+export async function forgetTapeContributor(discordUserId: string): Promise<void> {
+    let touched = false;
+    for (const entry of entries.values()) {
+        if (!entry.contributors?.some((c) => c.discordUserId === discordUserId)) continue;
+        entry.contributors = withoutContributor(entry.contributors, discordUserId);
+        touched = true;
+    }
+    // Not caught: an unfinished deletion has to be tried again.
+    if (touched) await persist();
 }
 
 /** Name a pressing, or clear the name to let it age out of history again. */

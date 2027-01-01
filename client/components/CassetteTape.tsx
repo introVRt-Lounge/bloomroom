@@ -7,6 +7,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@heroui/react';
 import fitty, { type FittyInstance } from 'fitty';
+import type { TapeContributor } from '../../src/audio/tapeContributors';
+import { ContributorStickers } from './Contributors';
 import {
   CAPSTAN,
   CENTRE,
@@ -30,6 +32,8 @@ type Props = {
   /** Decides the shell colour, so a tape looks the same every visit. */
   id: string;
   name: string | null;
+  /** Who made it, where that is known. */
+  contributors?: TapeContributor[];
   label: string;
   trackCount: number;
   date: string;
@@ -194,7 +198,7 @@ function Shell({ wound }: { wound: number }) {
   );
 }
 
-function CassetteTape({ id, name, label, trackCount, date, life, state, visuals, crossfaded }: Props) {
+function CassetteTape({ id, name, contributors, label, trackCount, date, life, state, visuals, crossfaded }: Props) {
   // The tape pack grows with the length of the set.
   const wound = 8 + Math.min(trackCount, 20) * 0.3;
   const stamp = STAMPS[state];
@@ -209,6 +213,7 @@ function CassetteTape({ id, name, label, trackCount, date, life, state, visuals,
       <p className="cassette-sub">
         <span>{name ? label : 'Unnamed tape'}</span>
       </p>
+      <ContributorStickers tapeId={id} contributors={contributors} />
       {stamp && <span className="cassette-stamp">{stamp}</span>}
       <p className="cassette-meta">
         <span>

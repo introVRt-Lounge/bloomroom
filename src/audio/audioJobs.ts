@@ -1,3 +1,4 @@
+import { withoutContributor, type TapeContributor } from "./tapeContributors";
 import { randomBytes } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
@@ -64,6 +65,8 @@ export interface AudioJobRecord {
     warning?: string;
     /** What actually went on tape; absent on jobs baked before #248. */
     timeline?: MixTimeline;
+    /** Who asked for this recording, and anyone on the tape it repeats. */
+    contributors?: TapeContributor[];
 }
 
 type AudioRunner = (job: AudioJobRecord) => Promise<AudioJobResult>;
@@ -154,12 +157,28 @@ export async function setAudioJobWarning(jobId: string, warning: string): Promis
     await updateJob(jobId, { warning });
 }
 
-export function createAudioJob(opts: { albumId: string; ttlMs: number }): AudioJobRecord {
+/** The recording jobs hold the same names as the tapes made from them. */
+export async function forgetJobContributor(discordUserId: string): Promise<void> {
+    let touched = false;
+    for (const job of jobs.values()) {
+        if (!job.contributors?.some((c) => c.discordUserId === discordUserId)) continue;
+        job.contributors = withoutContributor(job.contributors, discordUserId);
+        touched = true;
+    }
+    if (touched) await persist();
+}
+
+export function createAudioJob(opts: {
+    albumId: string;
+    ttlMs: number;
+    contributors?: TapeContributor[];
+}): AudioJobRecord {
     const now = new Date().toISOString();
     const job: AudioJobRecord = {
         jobId: newJobId(),
         albumId: opts.albumId,
         ttlMs: opts.ttlMs,
+        contributors: opts.contributors,
         status: "queued",
         createdAt: now,
         updatedAt: now,
