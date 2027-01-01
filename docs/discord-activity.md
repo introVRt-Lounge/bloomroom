@@ -41,10 +41,10 @@ MilkDrop visuals play over a tape, drawn on each listener's own device by
   device set to reduce motion, start with them off. They move and can flash.
 - Everyone in the room sees the same preset for the same track. It is not the
   preset a baked video of that tape would show: the baker picks at random.
-- The presets are those in Butterchurn's converted set that are also in Cream of
-  the Crop, the pack LumiBake paints with, screened to leave out ones that wash
-  out, stay dark or still, flash more than about once a second, or render slowly.
-  The list is `client/activity/visual-presets.json`.
+- 2,228 presets from Cream of the Crop, the pack LumiBake paints with. The other
+  7,563 in the pack did not convert, or were screened out for washing out, staying
+  dark or still, flashing more than about once a second, or rendering slowly.
+  `scripts/activity-presets` rebuilds the set.
 - They draw at 640x360, 30 frames a second. Nothing is downloaded while they are off.
 - No `eval` is needed: preset equations compile to WebAssembly.
 

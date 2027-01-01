@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import license from "rollup-plugin-license";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 /** The listed presets, one file each, so a viewer fetches only what plays (#423). */
 function visualPresets() {
@@ -10,15 +10,12 @@ function visualPresets() {
     return {
         name: "visual-presets",
         generateBundle(this: { emitFile: (file: { type: "asset"; fileName: string; source: string }) => void }) {
-            const names: string[] = JSON.parse(readFileSync(here("./client/activity/visual-presets.json"), "utf8"));
-            names.forEach((name, i) =>
-                this.emitFile({
-                    type: "asset",
-                    fileName: `presets/${i}.json`,
-                    // A name may hold "#", which a URL reads as a fragment: join paths instead.
-                    source: readFileSync(join(here("./node_modules/butterchurn-presets/presets/converted/"), name), "utf8"),
-                }),
-            );
+            const lines = gunzipSync(readFileSync(fileURLToPath(new URL("./client/activity/presets.jsonl.gz", import.meta.url))));
+            lines
+                .toString()
+                .trim()
+                .split("\n")
+                .forEach((source, i) => this.emitFile({ type: "asset", fileName: `presets/${i}.json`, source }));
         },
     };
 }
