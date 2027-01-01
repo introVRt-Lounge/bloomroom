@@ -18,3 +18,7 @@
     --vp-button-brand-hover-bg: #8cf2c8;
     --vp-button-brand-hover-text: #071c19;
 }
+/* The mark's SVG is 100px wide; fill the theme's hero image caps (192/256/320px). */
+.VPHero .image-src {
+    width: 100%;
+}
