@@ -136,10 +136,10 @@ import {
     withCrossfadeBakeKey,
 } from "../audio/crossfade";
 import { wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
-import { betterSpot } from "../audio/betterSpot";
 import { wantContinuousMix } from "../audio/djStructure";
 import { waveformsPath } from "../audio/joinAudition";
 import { songMixFor } from "../audio/songMixFor";
+import { autoFit } from "../audio/autoFit";
 import { auditionedJoin as planJoin, plannedSet as planCart } from "../audio/cartPlan";
 import { startBake } from "../audio/startBake";
 import { joinPicture } from "../audio/joinPicture";
@@ -1015,17 +1015,19 @@ app.post("/listen/cart/plan", requireJellyfin, async (req, res) => {
 });
 
 /** Where else one track of a weak join could go (#367). `spot` is null when nowhere is better. */
-app.post("/listen/cart/better-spot", requireJellyfin, async (req, res) => {
+/** The planned order made to work: key shifts and moves the listener can undo. */
+app.post("/listen/cart/fit", requireJellyfin, async (req, res) => {
     try {
         const set = await plannedSet(req.body);
         if (!set) {
             res.status(400).json({ error: "Add tracks to your mix first" });
             return;
         }
-        res.json({ spot: betterSpot(set.inputs, set.options, Number(req.body?.join)) });
+        const fixed = Array.isArray(req.body?.fixed) ? req.body.fixed.map(String) : [];
+        res.json(autoFit(set.inputs, set.options, new Set(fixed)));
     } catch (error) {
-        logJellyfinError("Error looking for a better spot:", error);
-        res.status(500).json({ error: "Could not look for a better spot" });
+        logJellyfinError("Error fitting a mix cart:", error);
+        res.status(500).json({ error: "Could not adjust your mix" });
     }
 });
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installStubs, LIBRARY_ID, SAMPLE_TRACKS } from "./stubs";
 
-/** A move that makes joins worse is shown before it happens, and can be taken back (#360). */
+/** A move the joins cannot take is put right without being asked, and can be undone. */
 const NAMES = ["Emerald", "Hack the Planet", "Sunrise"];
 const BEST = ["a", "b", "c"];
 
@@ -40,88 +40,52 @@ async function open(page: Page) {
 
 const order = (page: Page) => page.locator("ol li span.truncate.text-gray-100").allTextContents();
 
-test("warns before a move makes joins worse, and takes it back", async ({ page }) => {
+/** Moving the last track to the front with the keyboard: two steps up. */
+async function moveSunriseUp(page: Page) {
+    await page.getByRole("button", { name: "Pick up Sunrise" }).click();
+    await page.getByRole("button", { name: "Drop here" }).first().click();
+}
+
+/** The station moves it back when asked to fit. */
+async function fits(page: Page) {
+    await page.route("**/listen/cart/fit", (route) => {
+        const { trackIds } = route.request().postDataJSON() as { trackIds: string[] };
+        route.fulfill({
+            json: { order: BEST, shifts: [], moves: [{ itemId: "c", from: trackIds.indexOf("c"), to: 2 }] },
+        });
+    });
+}
+
+test("moves a track that cannot work where it was put, shows it, and lets it be undone", async ({ page }) => {
     await open(page);
-    await expect(page.getByTestId("order-help")).toContainText("The mix chose this order");
-
-    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
-    const ask = page.getByRole("alertdialog", { name: "Check this move" });
-    await expect(ask).toContainText("makes the mix worse");
-    await expect(ask).toContainText("Sunrise → Emerald: Risky");
-    expect(await order(page)).toEqual(NAMES);
-    await page.screenshot({ path: "test-results/move-ask.png" });
-
-    await ask.getByRole("button", { name: "Cancel move" }).click();
-    expect(await order(page)).toEqual(NAMES);
-
-    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
-    await ask.getByRole("button", { name: "Move it anyway" }).click();
-    await expect.poll(() => order(page)).toEqual(["Sunrise", "Emerald", "Hack the Planet"]);
-    await expect(page.getByTestId("order-help")).toContainText("This is your order");
-    await page.screenshot({ path: "test-results/move-done.png" });
-
-    await page.getByRole("button", { name: "Undo move" }).click();
+    await fits(page);
+    await moveSunriseUp(page);
+    const moved = page.getByRole("button", { name: "Sunrise was moved from number 1: undo" });
+    await expect(moved).toBeVisible();
     await expect.poll(() => order(page)).toEqual(NAMES);
+    await moved.click();
+    await expect.poll(() => order(page)).toEqual(["Sunrise", "Emerald", "Hack the Planet"]);
+    // An undone move stays undone.
+    await page.waitForTimeout(1000);
+    expect((await order(page))[0]).toBe("Sunrise");
 });
 
-test("restores the best order without swapping or removing a track", async ({ page }) => {
+test("restores the best order without removing a track", async ({ page }) => {
     await open(page);
-    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
-    await page.getByRole("button", { name: "Move it anyway" }).click();
+    await moveSunriseUp(page);
     await page.getByRole("button", { name: "Restore the best order" }).click();
     await expect.poll(() => order(page)).toEqual(NAMES);
 });
 
-test("offers a better spot for a weak join and moves only on confirm", async ({ page }) => {
+test("never adds a track whose file is gone, and says why", async ({ page }) => {
     await open(page);
-    await page.route("**/listen/cart/better-spot", (route) => {
-        const smooth = (fromId: string, toId: string) => ({ fromId, toId, verdict: "smooth", summary: "Smooth: same key, beats locked." });
-        route.fulfill({
-            json: {
-                spot: {
-                    itemId: "c",
-                    order: BEST,
-                    preview: { tracks: BEST.map((itemId) => ({ itemId })), joins: [smooth("a", "b"), smooth("b", "c")] },
-                },
-            },
-        });
-    });
-    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
-    await page.getByRole("button", { name: "Move it anyway" }).click();
-    await page.setViewportSize({ width: 1280, height: 960 });
-    const find = page.getByRole("button", { name: "Find a better spot" });
-    await find.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.screenshot({ path: "test-results/better-spot-before.png" });
-    await find.click();
-    const ask = page.getByRole("alertdialog", { name: "Check this move" });
-    await expect(ask).toContainText("Better spot found: move Sunrise to number 3. Now: 1 smooth, 1 risky. After: 2 smooth, 0 risky.");
-    expect((await order(page))[0]).toBe("Sunrise");
-    await page.screenshot({ path: "test-results/better-spot-after.png" });
-    await ask.getByRole("button", { name: "Move it", exact: true }).click();
-    await expect.poll(() => order(page)).toEqual(NAMES);
-});
-
-test("adds a bridge song only on confirm, and takes it out again", async ({ page }) => {
-    await open(page);
-    await page.route("**/listen/cart/mixbuddy", (route) =>
-        route.fulfill({
-            json: { bridge: { itemId: "d", name: "Night Ferry", artist: "Harbour", runtimeTicks: 3_000_000_000 }, rows: [] },
-        }),
+    await page.route("**/tracks/gone/file", (route) =>
+        route.fulfill({ status: 404, json: { error: "It is not available: its file is missing." } }),
     );
-    await page.getByRole("button", { name: "Move Sunrise to the top" }).click();
-    await page.getByRole("button", { name: "Move it anyway" }).click();
-    await page.setViewportSize({ width: 1280, height: 960 });
-    const find = page.getByRole("button", { name: "Add a bridge song" });
-    await find.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.screenshot({ path: "test-results/bridge-before.png" });
-    await find.click();
-    const ask = page.getByRole("alertdialog", { name: "Check this move" });
-    await expect(ask).toContainText("Add “Harbour - Night Ferry” between Sunrise and Emerald.");
-    expect(await order(page)).toHaveLength(3);
-    await expect(ask).toContainText("After: 3 smooth, 0 risky.");
-    await page.screenshot({ path: "test-results/bridge-after.png" });
-    await ask.getByRole("button", { name: "Add it" }).click();
-    await expect.poll(async () => (await order(page)).length).toBe(4);
-    await page.getByRole("button", { name: "Remove the bridge song" }).click();
-    await expect.poll(async () => (await order(page)).length).toBe(3);
+    await page.route("**/listen/cart/tracks*", (route) =>
+        route.fulfill({ json: { tracks: [{ itemId: "gone", name: "Lost Tape", artist: "x" }] } }),
+    );
+    await page.goto(`/listen/${LIBRARY_ID}?cart=gone`);
+    await expect(page.getByRole("alert")).toContainText("Not added: “Lost Tape”. It is not available: its file is missing.");
+    await expect(page.getByTestId("mix-cart-summary")).toContainText("3 tracks");
 });

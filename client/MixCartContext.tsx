@@ -8,6 +8,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJsonWithRetry } from '../src/httpRetry';
 import { CART_MAX_RUNTIME_MS, TICKS_PER_MS } from '../src/audio/listenCue';
+import { unplayable } from './unplayable';
 
 export type MixCartTrack = {
   itemId: string;
@@ -276,13 +277,37 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
     [mutate, setEditing, setSongMix],
   );
 
-  const addMany = useCallback(
+  /** Why the last track asked for was not added. */
+  const [refused, setRefused] = useState('');
+  /** The tracks that can be read; the rest are named and never go in. */
+  const readable = useCallback(async (incoming: MixCartTrack[]) => {
+    const why = await Promise.all(incoming.map((track) => unplayable(track.itemId)));
+    const out = incoming.flatMap((track, i) => (why[i] ? [`“${track.name || 'Untitled'}”. ${why[i]}`] : []));
+    setRefused(out.length ? `Not added: ${out.join(' ')}` : '');
+    return incoming.filter((_, i) => !why[i]);
+  }, []);
+
+  const addNow = useCallback(
     (incoming: MixCartTrack[]) => {
+      if (!incoming.length) return;
       mutate(incoming.length === 1 ? 'Added a track' : `Added ${incoming.length} tracks`, (current) =>
         appendCartTracks(current, incoming),
       );
     },
     [mutate],
+  );
+
+  /** Shown at once, and taken straight back out if its file cannot be read. */
+  const addMany = useCallback(
+    (incoming: MixCartTrack[]) => {
+      addNow(incoming);
+      void readable(incoming).then((ok) => {
+        const out = new Set(incoming.filter((track) => !ok.includes(track)).map((track) => track.itemId));
+        // Not a step to undo: it was never really in.
+        if (out.size) setTracks((current) => current.filter((track) => !out.has(track.itemId)));
+      });
+    },
+    [readable, addNow],
   );
 
   const editTape = useCallback(
@@ -430,11 +455,14 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       },
       versionOf: (song) => (song ? tracks.find((track) => track.song === song) : undefined),
       swapVersion: (next: MixCartTrack) =>
-        mutate('Swapped a version', (current) =>
-          current.map((track) =>
-            next.song && track.song === next.song ? { ...next, pinned: track.pinned } : track,
-          ),
-        ),
+        void readable([next]).then(([ok]) => {
+          if (!ok) return;
+          mutate('Swapped a version', (current) =>
+            current.map((track) =>
+              ok.song && track.song === ok.song ? { ...ok, pinned: track.pinned } : track,
+            ),
+          );
+        }),
       remove: (itemId: string) =>
         mutate('Removed a track', (current) =>
           current.filter((track) => track.itemId !== itemId),
@@ -472,9 +500,24 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       canUndo: undoState != null,
       lastAction: undoState?.action ?? null,
     };
-  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded, editTape, editing, setEditing, replaceWithMix, songMix, reviewRequest, setSongMix]);
+  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded, editTape, editing, setEditing, replaceWithMix, songMix, reviewRequest, setSongMix, readable]);
 
-  return <MixCartContext.Provider value={value}>{children}</MixCartContext.Provider>;
+  return (
+    <MixCartContext.Provider value={value}>
+      {children}
+      {refused && (
+        <div
+          role="alert"
+          className="fixed inset-x-0 top-20 z-[60] mx-auto flex w-fit max-w-[90vw] items-center gap-3 rounded-lg border border-red-700 bg-gray-900 px-4 py-2 text-sm shadow-lg"
+        >
+          <span>{refused}</span>
+          <button type="button" aria-label="Dismiss" title="Dismiss" className="h-9 w-9 shrink-0" onClick={() => setRefused('')}>
+            ✕
+          </button>
+        </div>
+      )}
+    </MixCartContext.Provider>
+  );
 }
 
 export function useMixCart(): MixCart {

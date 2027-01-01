@@ -500,9 +500,8 @@ mixes transpose rarely, mostly by one semitone
 ([about one in three is wrong](#how-often-the-key-is-right)), so listen before
 you trust it.
 
-On the mix cart review screen a single clashing join also offers **Key shift this
-join only**, with an undo; **Key shift the whole mix** is the option above. The
-single-join choice travels as `joins: [{from, to, keyShift: true}]` and lasts for
+The mix cart review screen shifts a single clashing join by itself when that
+fixes it, and offers an undo. The single-join choice travels as `joins: [{from, to, keyShift: true}]` and lasts for
 the whole incoming track, so the join after it is heard in the new key too.
 
 ## Bake time

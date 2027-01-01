@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installStubs, LIBRARY_ID, SAMPLE_TRACKS } from "./stubs";
 
-/** Key shift can be asked for on one join, and goes to the recording (#369). */
-test("shifts one join only and records it that way", async ({ page }) => {
+/** A key clash one semitone removes is shifted without being asked, and goes to the recording. */
+test("shifts the clashing join by itself and records it that way", async ({ page }) => {
     await installStubs(page);
     const names = ["Emerald", "Hack the Planet", "Sunrise"];
     await page.route("**/listen/cart/plan", (route) => {
@@ -29,6 +29,11 @@ test("shifts one join only and records it that way", async ({ page }) => {
             },
         });
     });
+    await page.route("**/listen/cart/fit", (route) =>
+        route.fulfill({
+            json: { order: ["a", "b", "c"], shifts: [{ from: "b", to: "c", keyShift: true }], moves: [] },
+        }),
+    );
     const recorded: Array<{ joins: unknown; keyShift: boolean }> = [];
     await page.route("**/listen/cart/stream", (route) => {
         recorded.push(route.request().postDataJSON());
@@ -40,16 +45,11 @@ test("shifts one join only and records it that way", async ({ page }) => {
     await page.goto(`/listen/${LIBRARY_ID}`);
     await page.getByRole("button", { name: "Review & record" }).click();
 
-    const one = page.getByRole("button", { name: "Key shift this join only" });
-    await one.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.waitForTimeout(800); // let the dialog finish fading in
-    await page.screenshot({ path: "test-results/keyshift-before.png" });
-    await one.click();
-    const undo = page.getByRole("button", { name: "Undo key shift for this join" });
-    await expect(undo).toBeVisible();
-    await expect(page.getByTestId("join-card").nth(1)).toContainText("shifted -1 semitone");
-    await undo.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    await page.screenshot({ path: "test-results/keyshift-after.png" });
+    const badge = page.getByRole("button", { name: "Key shifted: details" });
+    await expect(badge).toBeVisible();
+    await badge.click();
+    await expect(page.getByTestId("join-details")).toContainText("Key moved one semitone.");
+    await expect(page.getByRole("button", { name: "Undo the key shift" })).toBeVisible();
 
     await page.getByRole("button", { name: "Record and get link" }).click();
     await page.getByRole("dialog", { name: "Record and get link", exact: true }).getByRole("button", { name: "Record and get link" }).click();

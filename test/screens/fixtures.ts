@@ -79,6 +79,10 @@ export async function station(page: Page) {
         if (wanted.startsWith("POST /listen/cart/join-preview")) {
             return route.fulfill({ contentType: "audio/wav", body: SILENCE });
         }
+        // Adding a track asks whether its file can be read: on this station every one can.
+        if (/^GET \/tracks\/[^/]+\/file$/.test(wanted)) {
+            return route.fulfill({ contentType: "application/json", body: "{}" });
+        }
         // This phase, else the latest earlier one that was asked the same thing.
         const name = order
             .slice(0, order.indexOf(current) + 1)
