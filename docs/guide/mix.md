@@ -8,6 +8,8 @@ On **Listen → Mix**, search and press **Add** on each track. They collect in *
 
 Tempo and key appear once a track has been listened to.
 
+Point at a song to see all of its genres. On a phone or headset, open the menu at the end of its row. The genres come from the tags in your music files, as Jellyfin reads them.
+
 ### Make a mix from one song
 
 Open the menu at the end of a song's row and choose **Make a mix from this song**. About 30 minutes of related tracks go into your mix, starting with that song, and **Review & record** opens so you can hear the joins and change anything. Nothing is recorded until you press the record button. If you already had tracks there, **Undo** brings them back.
