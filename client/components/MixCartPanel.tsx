@@ -55,6 +55,7 @@ import TrackCover from './setReview/TrackCover';
 import { moveEffect, orderStory, tallyWords, type MoveEffect } from '../../src/audio/moveEffect';
 import type { PreviewJoin, SetPreview } from '../../src/audio/setPreview';
 import { mixOptions, useSetPreview, type MixStyle } from './setReview/useSetPreview';
+import { useSiteConfig } from '../SiteConfigContext';
 
 type ReuseState = {
   reused: boolean;
@@ -115,7 +116,11 @@ function MixCartPanel() {
   const [notesCopied, setNotesCopied] = useState(false);
   const [reuse, setReuse] = useState<ReuseState | null>(null);
   const [extendNote, setExtendNote] = useState('');
-  const [style, setStyle] = useState<MixStyle>(storedStyle);
+  const { djAnalyzerEnabled } = useSiteConfig();
+  const [chosenStyle, setStyle] = useState<MixStyle>(storedStyle);
+  // Without an analyser there are no beat grids, so the matched styles cannot record.
+  const needsAnalyzer = (id: MixStyle) => id === 'continuous' || id === 'beatmatch';
+  const style: MixStyle = !djAnalyzerEnabled && needsAnalyzer(chosenStyle) ? 'crossfade' : chosenStyle;
   const [reorder, setReorder] = useState(true);
   const [listening, setListening] = useState('');
   const [keyShift, setKeyShift] = useState(false);
@@ -629,6 +634,7 @@ function MixCartPanel() {
                   <Button
                     key={option.id}
                     role="radio"
+                    isDisabled={!djAnalyzerEnabled && needsAnalyzer(option.id)}
                     aria-checked={style === option.id}
                     color={style === option.id ? 'primary' : 'default'}
                     variant={style === option.id ? 'solid' : 'flat'}
@@ -639,6 +645,11 @@ function MixCartPanel() {
                 ))}
               </div>
               <p className="mt-1 text-sm text-gray-400">{STYLES.find((s) => s.id === style)?.blurb}</p>
+              {!djAnalyzerEnabled && (
+                <p className="text-sm text-gray-400">
+                  DJ mix and Matched fades are off: this server has no DJ analyser set up.
+                </p>
+              )}
               {style === 'continuous' && cart.count > 2 && (
                 <Checkbox color="secondary" className="mt-1" size="sm" isSelected={reorder} onValueChange={setReorder}>
                   Let the mix choose the track order from key and tempo

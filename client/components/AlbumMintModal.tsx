@@ -10,6 +10,7 @@ import {
   SelectItem,
   Checkbox,
 } from '@heroui/react';
+import { useSiteConfig } from '../SiteConfigContext';
 import { fetchUiConfig, type StreamDurationOption } from '../uiConfig';
 import { apiFetch, failureReason } from '../../src/httpRetry';
 import FrameStrip from './FrameStrip';
@@ -106,6 +107,7 @@ function AlbumMintModal({
   fixedOptions,
   onBaked,
 }: AlbumMintModalProps) {
+  const { visualsEnabled, djAnalyzerEnabled } = useSiteConfig();
   const [generatedUrl, setGeneratedUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -405,12 +407,18 @@ function AlbumMintModal({
           )}
           <Checkbox color="secondary"
             isSelected={visualize}
+            isDisabled={!visualsEnabled}
             onValueChange={setVisualize}
             size="sm"
             classNames={{ label: 'text-sm text-gray-200' }}
           >
             Add visualizations
           </Checkbox>
+          {!visualsEnabled && (
+            <p className="text-xs text-gray-400">
+              Visuals are off: this server has no visual renderer set up.
+            </p>
+          )}
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && (
             <Checkbox color="secondary"
               isSelected={crossfade}
@@ -424,6 +432,7 @@ function AlbumMintModal({
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
             <Checkbox color="secondary"
               isSelected={beatmatch}
+              isDisabled={!djAnalyzerEnabled}
               onValueChange={setBeatmatch}
               size="sm"
               className="ml-6"
@@ -435,6 +444,7 @@ function AlbumMintModal({
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (
             <Checkbox color="secondary"
               isSelected={continuous}
+              isDisabled={!djAnalyzerEnabled}
               onValueChange={setContinuous}
               size="sm"
               className="ml-6"
@@ -457,6 +467,7 @@ function AlbumMintModal({
           {!fixedOptions && (mixTracks.length || trackCount) > 1 && crossfade && (beatmatch || continuous) && (
             <Checkbox color="secondary"
               isSelected={keyShift}
+              isDisabled={!djAnalyzerEnabled}
               onValueChange={setKeyShift}
               size="sm"
               className="ml-6"
@@ -464,6 +475,11 @@ function AlbumMintModal({
             >
               Key shift: move a track one semitone when that fixes a key clash (keys are detected, so check by ear)
             </Checkbox>
+          )}
+          {!djAnalyzerEnabled && !fixedOptions && crossfade && (
+            <p className="ml-6 text-xs text-gray-400">
+              Tempo matching is off: this server has no DJ analyser set up.
+            </p>
           )}
           <Select
             label="Link lifetime"

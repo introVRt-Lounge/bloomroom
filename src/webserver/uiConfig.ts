@@ -9,6 +9,8 @@ import {
     type StreamDurationOption,
 } from "../jellyfin/proxy/streamTtl";
 import { buildOciHlsPublishConfig } from "../oci/config";
+import { djAnalyzerConfigured } from "../audio/djAnalyze";
+import { visualBakerConfigured } from "../audio/visualBake";
 import { youtubeAcquireEnabled, youtubePasteEnabled } from "../youtube/youtubePaste";
 import {
     resolveSiteProfile,
@@ -41,6 +43,10 @@ export interface UiConfig {
     /** Empty-search album request CTA. */
     albumRequestsEnabled: boolean;
     youtubePasteEnabled: boolean;
+    /** A visual renderer is configured, so recordings can have visuals. */
+    visualsEnabled: boolean;
+    /** A DJ analyser is configured, so recordings can match tempo. */
+    djAnalyzerEnabled: boolean;
     youtubeAcquireEnabled: boolean;
     /** Capability stream URL duration presets for the mint UI. */
     streamUrlDurations: StreamDurationOption[];
@@ -133,6 +139,8 @@ export function buildUiConfig(
         movieRequestsEnabled: movieOn,
         albumRequestsEnabled: albumOn,
         youtubePasteEnabled: ytPaste,
+        visualsEnabled: visualBakerConfigured(),
+        djAnalyzerEnabled: djAnalyzerConfigured(),
         youtubeAcquireEnabled: ytAcquire,
         streamUrlDurations,
         streamUrlDefaultHours,

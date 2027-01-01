@@ -800,7 +800,7 @@ export async function runAlbumBakeJob(
         );
         await setAudioJobWarning(
           job.jobId,
-          `Visuals were skipped - no visual baker answered. The mix is complete with cover art instead. (${detail})`,
+          `Visuals were skipped: the visual renderer did not answer. This recording has cover art instead. Record it again once the renderer is back. (${detail})`,
         );
       } finally {
         finishAudioJobPreview(job.jobId, painted);
@@ -852,7 +852,7 @@ export async function runAlbumBakeJob(
 
     const proxy = ProxyManager.createProxy(
       job.albumId,
-      { bakedFilePath: outputPath },
+      { bakedFilePath: outputPath, visualsSkipped: visual.visualize },
       job.ttlMs,
     );
     return {

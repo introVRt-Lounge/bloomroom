@@ -24,8 +24,7 @@ export interface OciHlsPublishConfig {
     /** Object key prefix for publishes (no leading/trailing slash). */
     keyPrefix: string;
     /**
-     * Cap bake length for spike/dev. 0 = full title (expensive).
-     * Default 120s so a mint does not encode an entire movie by accident.
+     * Cap the encoded length, in seconds, for test encodes. 0 = full title (default).
      */
     maxSeconds: number;
     /** HLS segment duration target (seconds). */
@@ -84,7 +83,7 @@ export function buildOciHlsPublishConfig(
             : "");
     const publicBase = clean(env.OCI_PUBLIC_BASE).replace(/\/+$/, "");
     const keyPrefix = clean(env.OCI_HLS_KEY_PREFIX) || "vrchat-fanout";
-    const maxSeconds = parseNonNegInt(env.OCI_HLS_MAX_SECONDS, 120);
+    const maxSeconds = parseNonNegInt(env.OCI_HLS_MAX_SECONDS, 0);
     const hlsTime = Math.max(2, parseNonNegInt(env.OCI_HLS_TIME, 6) || 6);
     const headStartSegments = Math.max(
         2,

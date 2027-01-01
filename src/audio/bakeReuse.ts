@@ -56,7 +56,7 @@ export type BakeProxyLike = {
     itemId: string;
     createdAt: Date;
     ttlMs?: number | null;
-    options?: { bakedFilePath?: string } | null;
+    options?: { bakedFilePath?: string; visualsSkipped?: boolean } | null;
 };
 
 function isExpired(proxy: BakeProxyLike, now: Date): boolean {
@@ -82,6 +82,8 @@ export function findReusableBake<T extends BakeProxyLike>(
     for (const proxy of proxies) {
         if (!proxy || proxy.itemId !== itemId) continue;
         if (!bakedPath(proxy)) continue;
+        // Recording again gets another try at the visuals.
+        if (proxy.options?.visualsSkipped) continue;
         if (isExpired(proxy, now)) continue;
         if (!best || proxy.createdAt.getTime() > best.createdAt.getTime()) {
             best = proxy;
