@@ -1,0 +1,15 @@
+services:
+  bloomroom:
+    environment:
+      DJ_ANALYZE_URL: http://dj-analyze:8768
+
+  dj-analyze:
+    image: ghcr.io/introvrt-lounge/bloomroom-dj-analyze:master
+    restart: unless-stopped
+    environment:
+      DJ_ANALYZE_TOKEN: ${DJ_ANALYZE_TOKEN:?}
+    volumes:
+      - dj-analyze-cache:/cache
+
+volumes:
+  dj-analyze-cache:

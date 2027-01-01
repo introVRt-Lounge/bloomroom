@@ -64,57 +64,9 @@ Paste **`https://<your-host>/share`** into Discord rather than `/`. Leave that p
 
 *These are just platforms that have been tested, feel free to PR with other platforms if you've tested on them*
 
-## Docker
+## Install
 
-A docker image is provided for easy deployment:
-
-### Running
-
-Docker Compose (recommended):
-
-```yaml
-version: '3'
-services:
-  bloomroom:
-    image: ghcr.io/introvrt-lounge/bloomroom:master
-    container_name: bloomroom
-    restart: unless-stopped
-    ports:
-      - 4000:4000
-    volumes:
-      - vrchat-jellyfin-data:/data
-    environment:
-      JELLYFIN_HOST: <http[s]://URL>
-      JELLYFIN_USERNAME: <USERNAME>
-      JELLYFIN_PASSWORD: <PASSWORD>
-      PROXY_STORE_PATH: /data/proxies.json
-      AUDIO_BITRATE: 128000
-      VIDEO_BITRATE: 3000000
-      MAX_AUDIO_CHANNELS: 2
-      MAX_HEIGHT: 720
-      MAX_WIDTH: 1280
-volumes:
-  vrchat-jellyfin-data:
-```
-
-Docker CLI:
-
-```bash
-docker run -d \
---name bloomroom \
---restart unless-stopped \
--p 4000:4000 \
--v vrchat-jellyfin-data:/data \
--e JELLYFIN_HOST=<http[s]://URL> \
--e JELLYFIN_USERNAME=<USERNAME> \
--e JELLYFIN_PASSWORD=<PASSWORD> \
--e PROXY_STORE_PATH=/data/proxies.json \
--e AUDIO_BITRATE=128000 \
--e VIDEO_BITRATE=3000000 \
--e MAX_HEIGHT=720 \
--e MAX_WIDTH=1280 \
-ghcr.io/introvrt-lounge/bloomroom:master
-```
+Start with the [minimal setup](https://introvrt-lounge.github.io/bloomroom/guide/setup.html): Jellyfin and Bloomroom on one Linux host. Then add what you want from the [maximal setup](https://introvrt-lounge.github.io/bloomroom/guide/maximal.html): DJ mixes, GPU visuals on a second machine, Watch Together, requests, Discord. AI agents: read [llms-full.txt](https://introvrt-lounge.github.io/bloomroom/llms-full.txt).
 
 **Upgrading from `vrchat-jellyfin`:** the image is now `ghcr.io/introvrt-lounge/bloomroom`. The old name still receives the same builds. If you also rename the service or container, run `docker compose up -d --remove-orphans` and keep your existing volume name, `vrchat-jellyfin-data`, so your data stays with you.
 

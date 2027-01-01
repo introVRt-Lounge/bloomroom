@@ -94,6 +94,14 @@ If you were not spawned by the overseer, tell it you exist.
 
 ---
 
+## Installing Bloomroom for someone
+
+Follow `docs/guide/setup.md` (minimal), then `docs/guide/maximal.md` for the
+optional services. Those pages are the only copy of the install steps: change
+them there, and run each command's check before calling it installed.
+
+---
+
 ## Verification
 
 Claims about behaviour need evidence, not inference. Specific to this repo,
