@@ -8,6 +8,12 @@ On **Listen → Mix**, search and press **Add** on each track. They collect in *
 
 Tempo and key appear once a track has been listened to.
 
+### Make a mix from one song
+
+Open the menu at the end of a song's row and choose **Make a mix from this song**. About 30 minutes of related tracks go into your mix, starting with that song, and **Review & record** opens so you can hear the joins and change anything. Nothing is recorded until you press the record button. If you already had tracks there, **Undo** brings them back.
+
+Related means artists that [ListenBrainz](https://listenbrainz.org) listeners play alongside that one, and genres your library shares with the song. The order follows key, tempo and loudness. A song with no tags still gets a mix, chosen mostly by tempo and year, so expect it to wander.
+
 ![Build a mix](/screens/build-mix.png)
 
 ## 2. Review it

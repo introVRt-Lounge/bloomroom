@@ -25,10 +25,11 @@ import { formatSpanMs } from '../../src/audio/listenCue';
 import { previewStartSeconds, SKIP_SECONDS } from '../../src/audio/trackPreview';
 import type { SectionMark } from '../../src/audio/sectionMarks';
 import { isQuestBrowser } from '../questBrowser';
-import { useMixCart } from '../MixCartContext';
+import { useMixCart, type MixCartTrack } from '../MixCartContext';
 import GenrePicker, { fetchGenres, type GenreCount } from '../components/GenrePicker';
 import SongRow, { type CartState, type IndexedRow } from '../components/SongRow';
-import MixCartPanel from '../components/MixCartPanel';
+import MixCartPanel, { storedStyle } from '../components/MixCartPanel';
+import { mixOptions } from '../components/setReview/useSetPreview';
 import EditHintNote from '../components/EditHintNote';
 import VolumeControl from '../components/VolumeControl';
 import ListenTabs from '../components/ListenTabs';
@@ -146,7 +147,7 @@ function BuildMixPage() {
   const [revision, setRevision] = useState(0);
   const [songError, setSongError] = useState('');
   const [loadError, setLoadError] = useState('');
-  const { albumRequestsEnabled } = useSiteConfig();
+  const { albumRequestsEnabled, djAnalyzerEnabled } = useSiteConfig();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const unfollowRef = useRef<() => void>(() => undefined);
   const positionRef = useRef(0);
@@ -471,6 +472,31 @@ function BuildMixPage() {
     };
     if (state === 'other-version') cart.swapVersion(track);
     else cart.add(track);
+  };
+
+  const [mixing, setMixing] = useState('');
+  const [mixError, setMixError] = useState('');
+  /** Replaces the cart (undoably) and opens Review; nothing is recorded. */
+  const makeMix = async (row: IndexedRow) => {
+    if (mixing) return;
+    const seedName = row.name || 'Untitled';
+    setMixing(seedName);
+    setMixError('');
+    try {
+      const style = storedStyle();
+      const options = mixOptions(djAnalyzerEnabled ? style : style === 'cut' ? 'cut' : 'crossfade', false, false);
+      const response = await apiFetch('/listen/cart/from-song', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId: row.itemId, ...options }),
+      });
+      const mix = (await response.json()) as { tracks: MixCartTrack[]; reachedTarget: boolean };
+      cart.replaceWithMix(mix.tracks, { seedName, reachedTarget: mix.reachedTarget });
+    } catch (err) {
+      setMixError(`Could not make a mix from “${seedName}”. ${failureReason(err)}`);
+    } finally {
+      setMixing('');
+    }
   };
 
   const loadVersions = async (song: IndexedRow): Promise<IndexedRow[]> => {
@@ -960,6 +986,7 @@ function BuildMixPage() {
                     onToggle={() => expand(row, !(row.song in open))}
                     onAudition={() => (isPlaying ? skip(SKIP_SECONDS) : preview(row))}
                     onAdd={() => addRow(row, level)}
+                    onMakeMix={() => void makeMix(row)}
                     onGenre={(g) => patchParams({ genre: g })}
                     onLonger={() =>
                       setVersionsOf({
@@ -1011,6 +1038,19 @@ function BuildMixPage() {
         </div>
       </div>
 
+      {(mixing || mixError) && (
+        <div
+          role={mixError ? 'alert' : 'status'}
+          className="fixed inset-x-0 top-20 z-50 mx-auto w-fit max-w-[90vw] rounded-lg border border-gray-600 bg-gray-900 px-4 py-3 text-sm shadow-lg"
+        >
+          {mixing ? `Making a mix from “${mixing}”…` : mixError}
+          {mixError && (
+            <Button size="sm" variant="light" className="ml-3" onPress={() => setMixError('')}>
+              Dismiss
+            </Button>
+          )}
+        </div>
+      )}
       <MixCartPanel />
       <TrackVersionsModal
         libraryId={libraryId || ''}

@@ -83,7 +83,7 @@ const STYLES: Array<{ id: MixStyle; label: string; blurb: string }> = [
 
 const STYLE_KEY = 'listen.mixStyle.v1';
 
-function storedStyle(): MixStyle {
+export function storedStyle(): MixStyle {
   try {
     const found = window.localStorage.getItem(STYLE_KEY);
     return STYLES.find((s) => s.id === found)?.id ?? 'continuous';
@@ -142,6 +142,19 @@ function MixCartPanel() {
   const tried = useRef(new Set<string>());
   /** The last swap made from a join, so it can be named and taken back. */
   const [swapped, setSwapped] = useState<{ out: MixCartTrack; inId: string; reorder: boolean } | null>(null);
+
+  // A mix made from a song opens on that song: keep the order, and show Review.
+  const songMixId = cart.songMix?.id;
+  useEffect(() => {
+    if (songMixId) setReorder(false);
+  }, [songMixId]);
+  const { reviewRequest, reviewOpened } = cart;
+  useEffect(() => {
+    if (!reviewRequest) return;
+    setHistory([]);
+    setEditorOpen(true);
+    reviewOpened();
+  }, [reviewRequest, reviewOpened]);
 
   // Editing a tape keeps its running order unless the listener asks for another.
   const editingId = cart.editing?.tapeId;
@@ -210,6 +223,16 @@ function MixCartPanel() {
   }, [idKey, style, reorder, keyShift, shiftPairs, editorOpen]);
 
   if (cart.count === 0 && !cart.recorded && !taping) return null;
+
+  const mixNote = cart.songMix && (
+    <p role="status" className="text-sm font-normal text-sky-300">
+      {`Mix made from “${cart.songMix.seedName}”.`}
+      {!cart.songMix.reachedTarget && ' The library ran out of related songs before 30 minutes.'}
+      {cart.songMix.replaced > 0 &&
+        cart.lastAction === 'Made a mix from a song' &&
+        ` It took the place of the ${cart.songMix.replaced === 1 ? 'track' : `${cart.songMix.replaced} tracks`} you had: press Undo to get ${cart.songMix.replaced === 1 ? 'it' : 'them'} back.`}
+    </p>
+  );
 
   const rows = cueSheet(shown);
   const totalMs = plan ? plan.totalMs : cart.totalMs;
@@ -573,6 +596,7 @@ function MixCartPanel() {
         <EditHintNote hint="finish" point="down" className="mb-2 ml-auto">
           2. When the tracks are right, press Review &amp; record.
         </EditHintNote>
+        {mixNote}
         <div className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1 basis-40">
             <p className="lounge-eyebrow">Your mix</p>
@@ -626,6 +650,7 @@ function MixCartPanel() {
                 ? 'some track lengths are unknown, so the end time is a guess'
                 : `If you start now, it ends at ${endLabel}`}
             </span>
+            {mixNote}
           </ModalHeader>
           <ModalBody className="px-2 sm:px-6">
             <div>

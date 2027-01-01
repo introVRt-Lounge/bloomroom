@@ -37,6 +37,27 @@ export type EditingTape = {
 
 export type EditHint = 'search' | 'finish';
 
+/** The cart came from "Make a mix from this song": its order is kept, seed first. */
+export type SongMixNote = {
+  id: string;
+  seedName: string;
+  /** Tracks that were in the cart before, which Undo brings back. */
+  replaced: number;
+  /** False when the library ran out of related songs before half an hour. */
+  reachedTarget: boolean;
+};
+
+const SONG_MIX_KEY = 'listen.mixCart.songMix.v1';
+
+function readSongMix(): SongMixNote | null {
+  try {
+    const row = JSON.parse(window.localStorage.getItem(SONG_MIX_KEY) || 'null');
+    return row && typeof row.id === 'string' && typeof row.seedName === 'string' ? row : null;
+  } catch {
+    return null;
+  }
+}
+
 const EDITING_KEY = 'listen.mixCart.editing.v1';
 
 function readEditing(): EditingTape | null {
@@ -71,6 +92,12 @@ export type MixCart = {
   remove: (itemId: string) => void;
   move: (from: number, to: number) => void;
   togglePin: (itemId: string) => void;
+  /** Put a mix made from one song in the cart, as one undoable step, and ask for Review. */
+  replaceWithMix: (tracks: MixCartTrack[], note: Omit<SongMixNote, 'id' | 'replaced'>) => void;
+  songMix: SongMixNote | null;
+  /** The id of a song mix whose Review has not opened yet. */
+  reviewRequest: string | null;
+  reviewOpened: () => void;
   /** Take the library's current artist names; not an edit, so not undoable. */
   refreshArtists: (rows: Array<{ itemId: string; artist: string | null }>) => void;
   /** Swap in a whole new running order as one undoable step. */
@@ -156,7 +183,21 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
     tracks: MixCartTrack[];
     action: string;
     editing: EditingTape | null;
+    songMix: SongMixNote | null;
   } | null>(null);
+  const [songMix, setSongMixState] = useState<SongMixNote | null>(readSongMix);
+  const songMixRef = useRef(songMix);
+  const [reviewRequest, setReviewRequest] = useState<string | null>(null);
+  const setSongMix = useCallback((next: SongMixNote | null) => {
+    songMixRef.current = next;
+    setSongMixState(next);
+    try {
+      if (next) window.localStorage.setItem(SONG_MIX_KEY, JSON.stringify(next));
+      else window.localStorage.removeItem(SONG_MIX_KEY);
+    } catch {
+      // Only the note is lost.
+    }
+  }, []);
   const [editing, setEditingState] = useState<EditingTape | null>(readEditing);
   const editingRef = useRef(editing);
   const setEditing = useCallback((next: EditingTape | null) => {
@@ -191,9 +232,10 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
       setRecorded(current);
       setUndoState(null);
       setEditing(null);
+      setSongMix(null);
       return [];
     });
-  }, [setEditing]);
+  }, [setEditing, setSongMix]);
 
   useEffect(() => {
     try {
@@ -207,14 +249,31 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
   const mutate = useCallback(
     (action: string, next: (current: MixCartTrack[]) => MixCartTrack[]) => {
       const before = editingRef.current;
+      const beforeMix = songMixRef.current;
       setTracks((current) => {
         const updated = next(current);
-        if (updated !== current) setUndoState({ tracks: current, action, editing: before });
-        if (!updated.length) setEditing(null);
+        if (updated !== current) setUndoState({ tracks: current, action, editing: before, songMix: beforeMix });
+        if (!updated.length) {
+          setEditing(null);
+          setSongMix(null);
+        }
         return updated;
       });
     },
-    [setEditing],
+    [setEditing, setSongMix],
+  );
+
+  const replaceWithMix = useCallback(
+    (incoming: MixCartTrack[], note: Omit<SongMixNote, 'id' | 'replaced'>) => {
+      const id = `${Date.now()}`;
+      mutate('Made a mix from a song', (current) => {
+        setSongMix({ ...note, id, replaced: current.length });
+        return appendCartTracks([], incoming);
+      });
+      setEditing(null);
+      setReviewRequest(id);
+    },
+    [mutate, setEditing, setSongMix],
   );
 
   const addMany = useCallback(
@@ -232,6 +291,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
         appendCartTracks(mode === 'add' ? current : [], incoming),
       );
       setEditing(tape);
+      setSongMix(null);
       // A tape remembers names, not lengths: fetch the rest so the run time is right.
       const ids = incoming.map((track) => track.itemId).join(',');
       fetchJsonWithRetry<{ tracks?: MixCartTrack[] }>(`/listen/cart/tracks?ids=${encodeURIComponent(ids)}`)
@@ -251,7 +311,7 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
           // The tracks are loaded; only their lengths are unknown.
         });
     },
-    [mutate, setEditing],
+    [mutate, setEditing, setSongMix],
   );
 
   // Carts saved before #279 hold the album artist for compilation tracks.
@@ -387,6 +447,10 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
             track.itemId === itemId ? { ...track, pinned: !track.pinned } : track,
           ),
         ),
+      replaceWithMix,
+      songMix: tracks.length ? songMix : null,
+      reviewRequest,
+      reviewOpened: () => setReviewRequest(null),
       refreshArtists,
       replace: (next: MixCartTrack[], action: string) => mutate(action, () => next),
       clear: () => mutate('Cleared your mix', () => []),
@@ -401,12 +465,14 @@ export function MixCartProvider({ children }: { children: React.ReactNode }) {
         if (!undoState) return;
         setTracks(undoState.tracks);
         setEditing(undoState.editing);
+        setSongMix(undoState.songMix);
+        setReviewRequest(null);
         setUndoState(null);
       },
       canUndo: undoState != null,
       lastAction: undoState?.action ?? null,
     };
-  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded, editTape, editing, setEditing]);
+  }, [tracks, addMany, mutate, refreshArtists, undoState, finishRecording, recorded, editTape, editing, setEditing, replaceWithMix, songMix, reviewRequest, setSongMix]);
 
   return <MixCartContext.Provider value={value}>{children}</MixCartContext.Provider>;
 }

@@ -116,6 +116,14 @@ selection stays in written order.
 Ids → ordered track rows. Rehydrates a shared cart link, and lets a caller confirm what
 a cart actually contains before baking.
 
+### `POST /listen/cart/from-song`
+
+`{ "itemId": "..." }` plus the review options (`crossfade`, `beatmatch`, `continuous`) →
+`{ tracks, totalMs, reachedTarget, verdicts, similarArtistsUsed }`: about half an hour of
+tracks that opens on the given song, one version of each song. `totalMs` is playing time
+after the planner's trims. It records nothing and changes no cart. The choosing is in
+`src/audio/songMix.ts`.
+
 ### `GET /listen/cart/reuse?ids=a,b,c`
 
 Has this exact order already been recorded under this render profile? Returns

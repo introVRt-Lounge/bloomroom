@@ -183,7 +183,7 @@ describe("review as proof", () => {
         assert.match(panel, /Move \$\{track\.name \|\| 'track'\} to the top/);
         assert.match(panel, /Move \$\{track\.name \|\| 'track'\} to the end/);
         assert.match(context, /canUndo/);
-        assert.match(context, /setUndoState\(\{ tracks: current, action, editing: before \}\)/);
+        assert.match(context, /setUndoState\(\{ tracks: current, action, editing: before, songMix: beforeMix \}\)/);
     });
 
     it("states what was left out, why, and expiry in clock terms", () => {

@@ -426,6 +426,24 @@ export function browseRows(libraryId: string): BrowseRow[] {
     return rows.map((row) => ({ ...row, genres: genres.get(row.itemId) ?? [] }));
 }
 
+export type MixCandidateRow = Pick<
+    IndexedTrack,
+    "itemId" | "name" | "artist" | "albumId" | "year" | "runtimeTicks" | "genres" | "artistMbid"
+> & { song: string; favorite: boolean };
+
+/** Every track in a library with what a mix-from-a-song is chosen by. */
+export function mixCandidateRows(libraryId: string): MixCandidateRow[] {
+    const genres = new Map(browseRows(libraryId).map((row) => [row.itemId, row.genres]));
+    const rows = openTrackIndex()
+        .prepare(
+            `SELECT itemId, name, artist, albumId, year, runtimeTicks, artistMbid, favorite,
+                    coalesce(songKey, itemId) AS song
+             FROM tracks WHERE libraryId = ?`,
+        )
+        .all(libraryId) as unknown as Array<Omit<MixCandidateRow, "genres" | "favorite"> & { favorite: number }>;
+    return rows.map((row) => ({ ...row, favorite: Boolean(row.favorite), genres: genres.get(row.itemId) ?? [] }));
+}
+
 export function replaceLibraryTracks(libraryId: string, tracks: IndexedTrack[]): void {
     const handle = openTrackIndex();
     handle.exec("BEGIN");
