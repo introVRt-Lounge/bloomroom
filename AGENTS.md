@@ -74,6 +74,20 @@ silently, which is exactly what happened.
 
 ---
 
+## Docs follow the UI
+
+Two required checks run on every pull request.
+
+- **docs-pictures**: the how-to pictures in `docs/public/screens/` are snapshots
+  of the app. If you changed how a page looks, run `npm run screens:update`,
+  look at the pictures that changed, and commit them. A new endpoint on a
+  pictured page needs an answer recorded: `test/screens/README.md`.
+- **docs-touched**: a PR touching `client/` also touches `docs/`. When nothing
+  a user reads needs to change, write `No docs needed: <reason>` in the PR
+  description (or add the `no-docs` label).
+
+---
+
 ## Releases
 
 `feat:`, `fix:` and `perf:` subjects are published to users, so write them for
