@@ -69,7 +69,7 @@ type Tape = {
   timeline?: { dropped: Array<{ itemId: string; reason: string }> };
   visualize: boolean;
   crossfadeMs: number;
-  /** Set while the tape is shared to the Discord Activity. */
+  /** Set while the tape is shown in the Discord Activity. */
   inDiscordAt?: string | null;
   proxyId: string | null;
   recordedAt: string;
@@ -104,7 +104,7 @@ function lifeLabel(tape: Tape): string {
   if (!Number.isFinite(remainingMs)) return 'Link live';
   const hours = Math.round(remainingMs / 3_600_000);
   if (hours < 1) return 'Expires within the hour';
-  if (hours < 48) return `Expires in ${hours} hours`;
+  if (hours < 48) return `Expires in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
   return `Expires ${when(tape.expiresAt)}`;
 }
 
@@ -229,11 +229,11 @@ function RecentTapesShelf() {
       `/listen/ledger/${tape.id}/share`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) },
       { repeatable: true },
-    ).catch((err) => addToast({ title: `${on ? 'Not shared' : 'Still shared'}. ${failureReason(err)}`, color: 'danger' }));
+    ).catch((err) => addToast({ title: `${on ? 'Not showing' : 'Still showing'} in Discord. ${failureReason(err)}`, color: 'danger' }));
     load();
   };
 
-  // A row of its own under the other actions, kept blank where there is nothing to share.
+  // A row of its own under the other actions, kept blank where there is nothing to show there.
   const discordRow = (tape: Tape, aligned: boolean) => {
     if (!discordActivityEnabled) return null;
     const shared = Boolean(tape.inDiscordAt);
@@ -244,11 +244,11 @@ function RecentTapesShelf() {
       <span className={`${aligned ? 'col-span-3 justify-center' : ''} flex min-h-8 flex-wrap items-center gap-2`}>
         {shared && (
           <span className={tape.status === 'live' ? 'text-emerald-300' : 'text-amber-300'}>
-            {tape.status === 'live' ? 'Shared in Discord' : 'Shared, but expired: not showing in Discord'}
+            {tape.status === 'live' ? 'Showing in Discord' : 'Expired: not showing in Discord'}
           </span>
         )}
         <Button size="sm" variant={shared ? 'light' : 'flat'} onPress={() => share(tape, !shared)}>
-          {shared ? 'Stop sharing' : 'Share in Discord'}
+          {shared ? 'Hide from Discord' : 'Show in Discord'}
         </Button>
       </span>
     );

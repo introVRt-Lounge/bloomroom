@@ -35,7 +35,7 @@ While you make a mix together, the service holds your Discord ID, your server ni
 
 ### Tapes
 
-A tape records the tracks in it, when it was made, the name someone gave it, and its link. It also records who recorded it: your **display name**, **profile picture address** and **Discord user ID**. Your name and picture are shown to everyone with access to the website, and, for tapes shared to the Discord Activity, to everyone who can open it; a picture's address includes your user ID. Recording a tape again adds you beside the earlier people. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
+A tape records the tracks in it, when it was made, the name someone gave it, and its link. It also records who recorded it: your **display name**, **profile picture address** and **Discord user ID**. Your name and picture are shown to everyone with access to the website, and, for tapes shown in the Discord Activity, to everyone who can open it; a picture's address includes your user ID. Recording a tape again adds you beside the earlier people. The history keeps the latest 200 tapes, and everyone with access to the website can see and use them.
 
 ### Requests for movies, albums or songs
 
