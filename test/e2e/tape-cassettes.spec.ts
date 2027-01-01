@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { installStubs, LIBRARY_ID } from "./stubs";
 
 /** Past tapes show as cassettes, with the list still one press away (#417). */
@@ -32,6 +32,12 @@ const TAPES = [
     tape("old", { name: "sleep", status: "expired", visualize: false, recordedAt: "2025-03-04T21:00:00Z" }),
     tape("bad", { status: "failed", error: "the baker fell over", proxyId: null, expiresAt: null }),
 ];
+
+const more = (tape: Locator) => tape.getByRole("button", { name: /^More for/ }).click();
+async function choose(tape: Locator, action: string) {
+    await more(tape);
+    await tape.page().getByRole("menuitem", { name: action, exact: true }).click();
+}
 
 /** The first cassette as the browser drew it, converted back to millimetres. */
 function measure(page: Page) {
@@ -87,9 +93,13 @@ test("shows cassettes by default and remembers the list", async ({ page }) => {
 test("each cassette keeps the row's actions and notes, by keyboard too", async ({ page }) => {
     const shelf = await open(page);
     const items = shelf.locator("li:has(> .cassette)");
-    for (const name of ["Copy link", "Extend", "Turn off link", "Edit a copy", "Record again", "Rename"]) {
-        await expect(items.nth(0).getByRole("button", { name, exact: true })).toBeVisible();
-    }
+    // One button in view; the rest in order behind More, the destructive one last.
+    await expect(items.nth(0).getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+    await expect(items.nth(2).getByRole("button", { name: "Record again", exact: true })).toBeVisible();
+    await more(items.nth(0));
+    await expect(page.getByRole("menuitem")).toHaveText(["Extend", "Edit a copy", "Record again", "Rename", "Turn off link"]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(items.nth(0).getByRole("button", { name: "Recorded by Sam", exact: true }).locator("img")).toHaveCount(1);
     const alex = items.nth(0).getByRole("button", { name: "Recorded recorded again by Alex" });
     await expect(alex).toHaveText("A");
@@ -98,20 +108,21 @@ test("each cassette keeps the row's actions and notes, by keyboard too", async (
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(items.nth(1).getByRole("button", { name: /^Recorded by/ })).toHaveCount(0);
-    await items.nth(0).getByRole("button", { name: "Record again" }).click();
+    await choose(items.nth(0), "Record again");
     const sent = page.waitForRequest((r) => r.url().includes("/listen/cart/stream") && r.method() === "POST");
     await page.getByRole("dialog").getByRole("button", { name: /link/i }).last().click();
     expect((await sent).postDataJSON().from).toBe("live");
     await page.reload();
     await expect(items.nth(1)).toContainText("Unnamed tape");
-    await expect(items.nth(1).getByRole("button", { name: "Name this tape" })).toBeVisible();
-    await expect(items.nth(2)).toContainText("Link off");
+        await expect(items.nth(2)).toContainText("Link off");
     await expect(items.nth(3)).toContainText("Expired");
     await items.nth(4).locator("summary").press("Enter");
     await expect(items.nth(4)).toContainText("the baker fell over");
     await items.nth(2).locator("summary").press("Enter");
     await expect(items.nth(2)).toContainText("the file is missing");
-    await items.nth(1).getByRole("button", { name: "Name this tape" }).press("Enter");
+    // All by keyboard: open the menu, walk to the item, choose it.
+    await items.nth(1).getByRole("button", { name: /^More for/ }).press("Enter");
+    await page.getByRole("menuitem", { name: "Name this tape" }).press("Enter");
     await expect(items.nth(1).getByLabel("Tape name")).toBeFocused();
 });
 
@@ -283,18 +294,24 @@ test("a tape is shown in the Discord Activity and taken back", async ({ page }) 
     const items = shelf.locator("li:has(> .cassette)");
     await expect(items.nth(3)).toContainText("Expired: not showing in Discord");
     // Only a live tape can be shown there.
-    await expect(items.nth(2).getByRole("button", { name: "Show in Discord" })).toHaveCount(0);
-    await items.nth(0).getByRole("button", { name: "Show in Discord" }).click();
+    await more(items.nth(2));
+    await expect(page.getByRole("menuitem", { name: "Show in Discord" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await choose(items.nth(0), "Show in Discord");
     await expect(items.nth(0)).toContainText("Showing in Discord");
     await page.screenshot({ path: "test-results/show-in-discord.png", fullPage: true });
-    await items.nth(0).getByRole("button", { name: "Hide from Discord" }).click();
-    await expect(items.nth(0).getByRole("button", { name: "Show in Discord" })).toBeVisible();
+    await choose(items.nth(0), "Hide from Discord");
+    await expect(items.nth(0)).not.toContainText("Showing in Discord");
 });
 
 test("only an admin is offered Delete, and it asks first", async ({ page }) => {
     const shelf = await open(page);
     await expect(shelf.locator(".cassette")).toHaveCount(TAPES.length);
-    await expect(shelf.getByRole("button", { name: "Delete this tape" })).toHaveCount(0);
+    const top = shelf.locator("li:has(> .cassette)").first();
+    await more(top);
+    await expect(page.getByRole("menuitem", { name: "Delete this tape" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     let tapes = TAPES;
     const deleted: string[] = [];
@@ -306,13 +323,26 @@ test("only an admin is offered Delete, and it asks first", async ({ page }) => {
     });
     await page.reload();
     const first = shelf.locator("li:has(> .cassette)").first();
-    await first.getByRole("button", { name: "Delete this tape" }).click();
+    await choose(first, "Delete this tape");
     await expect(page.getByRole("dialog")).toContainText("can’t be undone");
     await page.screenshot({ path: "test-results/delete-tape.png" });
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(deleted).toEqual([]);
-    await first.getByRole("button", { name: "Delete this tape" }).click();
+    await choose(first, "Delete this tape");
     await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
     await expect(shelf.locator(".cassette")).toHaveCount(TAPES.length - 1);
     expect(deleted).toEqual(["DELETE"]);
+});
+
+test("the list keeps the full name, collapses the notes, and shows one button", async ({ page }) => {
+    const shelf = await open(page);
+    await shelf.getByRole("button", { name: "List", exact: true }).click();
+    const row = shelf.getByRole("listitem").filter({ hasText: "second half" });
+    await expect(row.getByText("Preacher Man")).toBeHidden();
+    await row.getByText("Recorded without: 1").click();
+    await expect(row.getByText("Preacher Man")).toBeVisible();
+    await expect(row.getByRole("button")).toHaveText(["Record again", "More ▾"]);
+    // Nothing of the name is cut off.
+    expect(await row.getByText("a very long name").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });

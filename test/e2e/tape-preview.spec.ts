@@ -73,7 +73,10 @@ test("tapes rest rewound, and one hovered plays from part way with the reels to 
     await one.hover();
     await expect(one.locator(".cassette-life")).toContainText(`of ${MINUTES}:00`);
     await expect.poll(() => reel(one, "right")).toBeGreaterThan(12);
-    const [left, right] = [await reel(one, "left"), await reel(one, "right")];
+    // Both in one look, or the reels move between the two readings.
+    const [left, right] = await one.evaluate((el) =>
+        ["left", "right"].map((side) => Number(el.querySelector(`[data-reel="${side}"]`)!.getAttribute("r"))),
+    );
     expect(left).toBeLessThan(full);
     // Nothing is lost between the reels: the tape's area is the same as at rest.
     expect(left ** 2 + right ** 2).toBeCloseTo(full ** 2 + 11 ** 2, 0);
@@ -137,4 +140,41 @@ test("with reduced motion the reels show the position without turning", async ({
     await expect.poll(() => reel(one, "right")).toBeGreaterThan(12);
     await page.waitForTimeout(500);
     await expect(one.locator('[data-hub="left"]')).toHaveAttribute("transform", /rotate\(-?0\.0\)/);
+});
+
+test("opening a tape's menu stops what is playing and starts nothing", async ({ page }) => {
+    const { asked, one } = await open(page);
+    const more = page.getByRole("button", { name: "More for rooftop warm-up" });
+    await press(page);
+    await more.click();
+    await page.waitForTimeout(1000);
+    expect(asked).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    await one.locator(".cassette-play").press("Enter");
+    await expect(one).toHaveAttribute("data-preview", "playing");
+    // Without moving focus or the pointer first, as a tap on a phone may not.
+    await more.dispatchEvent("keydown", { key: "Enter" });
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(one).toHaveAttribute("data-preview", "idle");
+});
+
+test("a pointer left lying on a tape by a closing menu starts nothing", async ({ page }) => {
+    const { asked, one } = await open(page);
+    await press(page);
+    const box = (await one.boundingBox())!;
+    // A cover that goes away under a still pointer, as a menu does.
+    await page.evaluate(({ x, y }) => {
+        const cover = document.createElement("div");
+        cover.id = "cover";
+        cover.style.cssText = `position:fixed;left:${x - 5}px;top:${y - 5}px;width:10px;height:10px;z-index:999`;
+        document.body.appendChild(cover);
+    }, { x: box.x + 20, y: box.y + 60 });
+    await page.mouse.move(box.x + 20, box.y + 60);
+    await page.evaluate(() => document.getElementById("cover")!.remove());
+    await page.waitForTimeout(1200);
+    expect(asked).toEqual([]);
+    await page.mouse.move(box.x + 22, box.y + 62);
+    await expect(one).toHaveAttribute("data-preview", "playing");
 });

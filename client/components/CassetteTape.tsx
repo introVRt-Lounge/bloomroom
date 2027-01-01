@@ -232,6 +232,8 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
   const url = state === 'live' ? previewUrl : undefined;
   const root = useRef<HTMLDivElement>(null);
   const preview = useTapePreview(url, root, full);
+  /** Whether this visit of the pointer has already asked to hear the tape. */
+  const visited = useRef(false);
   const playing = preview.state.phase === 'playing' || preview.state.phase === 'loading';
 
   return (
@@ -241,8 +243,17 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
       data-state={state}
       data-preview={url ? preview.state.phase : undefined}
       // A finger has no hover: touch goes through the button instead.
-      onPointerEnter={(event) => event.pointerType !== 'touch' && preview.hover()}
-      onPointerLeave={(event) => event.pointerType !== 'touch' && preview.stop()}
+      // Only a moving pointer asks: a menu closing above a tape also "enters" it.
+      onPointerMove={(event) => {
+        if (event.pointerType === 'touch' || visited.current) return;
+        visited.current = true;
+        preview.hover();
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'touch') return;
+        visited.current = false;
+        preview.stop();
+      }}
     >
       <Shell full={full} />
       {url && (

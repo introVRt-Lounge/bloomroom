@@ -51,7 +51,10 @@ async function open(page: Page, cart: unknown[] = []) {
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
 }
 
-const edit = (page: Page) => page.getByRole("button", { name: "Edit a copy" }).click();
+const edit = async (page: Page) => {
+    await page.getByRole("button", { name: /^More for/ }).click();
+    await page.getByRole("menuitem", { name: "Edit a copy" }).click();
+};
 const summary = (page: Page) => page.getByTestId("mix-cart-summary");
 
 test("lands on the Mix page with both steps, and they can be dismissed", async ({ page }) => {

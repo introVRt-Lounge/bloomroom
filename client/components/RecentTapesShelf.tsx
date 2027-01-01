@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   ButtonGroup,
+  Chip,
   Card,
   CardBody,
   Input,
@@ -30,6 +31,8 @@ import { useMixCart } from '../MixCartContext';
 import AlbumMintModal from './AlbumMintModal';
 import { useSiteConfig } from '../SiteConfigContext';
 import CassetteTape from './CassetteTape';
+import TapeActions, { type TapeAction } from './TapeActions';
+import { stopPreview } from './useTapePreview';
 
 type View = 'cassettes' | 'list';
 const VIEW_KEY = 'listen.tapesView.v1';
@@ -244,26 +247,14 @@ function RecentTapesShelf() {
     load();
   };
 
-  // A row of its own under the other actions, kept blank where there is nothing to show there.
-  const discordRow = (tape: Tape, aligned: boolean) => {
-    if (!discordActivityEnabled) return null;
-    const shared = Boolean(tape.inDiscordAt);
-    if (!shared && tape.status !== 'live') {
-      return aligned ? <span className="col-span-3 h-8" aria-hidden="true" /> : null;
-    }
-    return (
-      <span className={`${aligned ? 'col-span-3 justify-center' : ''} flex min-h-8 flex-wrap items-center gap-2`}>
-        {shared && (
-          <span className={tape.status === 'live' ? 'text-emerald-300' : 'text-amber-300'}>
-            {tape.status === 'live' ? 'Showing in Discord' : 'Expired: not showing in Discord'}
-          </span>
-        )}
-        <Button size="sm" variant={shared ? 'light' : 'flat'} onPress={() => share(tape, !shared)}>
-          {shared ? 'Hide from Discord' : 'Show in Discord'}
-        </Button>
-      </span>
+  /** Where a shared tape stands, as a mark rather than something to press. */
+  const discordMark = (tape: Tape) =>
+    discordActivityEnabled &&
+    tape.inDiscordAt && (
+      <Chip size="sm" variant="flat" color={tape.status === 'live' ? 'success' : 'warning'}>
+        {tape.status === 'live' ? 'Showing in Discord' : 'Expired: not showing in Discord'}
+      </Chip>
     );
-  };
 
   // The entry holds the order, so editing it is refilling the cart and going to the Mix page.
   const loadTape = (tape: Tape, mode: 'replace' | 'add') => {
@@ -289,61 +280,46 @@ function RecentTapesShelf() {
     else loadTape(tape, 'replace');
   };
 
-  // Under a cassette every button keeps its own cell, so a rack lines up
-  // whatever state its tapes are in.
-  const actions = (tape: Tape, aligned = false) => {
-    const cell = aligned ? 'min-w-0 px-1' : '';
+  // One button in view, the rest in a menu, most used first.
+  const actions = (tape: Tape) => {
+    const live = tape.status === 'live';
     const orderable = (tape.requested?.length ?? 0) > 0;
+    const shared = Boolean(tape.inDiscordAt);
+    const again: TapeAction = { key: 'again', label: 'Record again', run: () => setRecall(tape) };
+    const main: TapeAction | undefined = live
+      ? { key: 'copy', label: copied === tape.id ? 'Copied' : 'Copy link', run: () => void copyLink(tape) }
+      : orderable
+        ? again
+        : undefined;
+    const menu: Array<TapeAction | false> = [
+      discordActivityEnabled &&
+        (live || shared) && {
+          key: 'discord',
+          label: shared ? 'Hide from Discord' : 'Show in Discord',
+          run: () => void share(tape, !shared),
+        },
+      live && { key: 'extend', label: 'Extend', run: () => void extend(tape) },
+      orderable && { key: 'edit', label: 'Edit a copy', run: () => editOrder(tape) },
+      live && orderable && again,
+      {
+        key: 'name',
+        label: tape.name ? 'Rename' : 'Name this tape',
+        run: () => setNaming({ id: tape.id, value: tape.name || '' }),
+      },
+    ];
+    const destructive: Array<TapeAction | false> = [
+      live && { key: 'revoke', label: 'Turn off link', run: () => void revoke(tape) },
+      canDelete && { key: 'delete', label: 'Delete this tape', run: () => setDeleting(tape) },
+    ];
     return (
-      <span className={aligned ? 'grid grid-cols-3 gap-1' : 'flex flex-wrap gap-1'}>
-        {tape.status === 'live' ? (
-          <>
-            <Button size="sm" variant="light" className={cell} onPress={() => copyLink(tape)}>
-              {copied === tape.id ? 'Copied' : 'Copy link'}
-            </Button>
-            <Button size="sm" variant="light" className={cell} onPress={() => extend(tape)}>
-              Extend
-            </Button>
-            <Button size="sm" variant="light" color="danger" className={cell} onPress={() => revoke(tape)}>
-              Turn off link
-            </Button>
-          </>
-        ) : (
-          aligned && <span className="col-span-3 h-8" aria-hidden="true" />
-        )}
-        {orderable ? (
-          <>
-            <Button size="sm" variant="light" className={cell} onPress={() => editOrder(tape)}>
-              Edit a copy
-            </Button>
-            <Button size="sm" variant="flat" className={cell} onPress={() => setRecall(tape)}>
-              Record again
-            </Button>
-          </>
-        ) : (
-          aligned && <span className="col-span-2" aria-hidden="true" />
-        )}
-        <Button
-          size="sm"
-          variant="light"
-          className={cell}
-          onPress={() => setNaming({ id: tape.id, value: tape.name || '' })}
-        >
-          {tape.name ? 'Rename' : 'Name this tape'}
-        </Button>
-        {discordRow(tape, aligned)}
-        {canDelete && (
-          <Button
-            size="sm"
-            variant="light"
-            color="danger"
-            className={aligned ? 'col-span-3 justify-self-center' : ''}
-            onPress={() => setDeleting(tape)}
-          >
-            Delete this tape
-          </Button>
-        )}
-      </span>
+      <TapeActions
+        title={tape.name || tape.label}
+        main={main}
+        menu={menu.filter((item) => item !== false)}
+        destructive={destructive.filter((item) => item !== false)}
+        // A tape playing under a finger would otherwise carry on behind the menu.
+        onMenuOpen={stopPreview}
+      />
     );
   };
 
@@ -391,6 +367,23 @@ function RecentTapesShelf() {
         </li>
       ))}
     </ul>
+  );
+
+  const notes = (tape: Tape) => (
+    <>
+      {tape.status === 'failed' && tape.error && (
+        <details className="text-xs text-amber-300">
+          <summary className="cursor-pointer py-1">Why it failed</summary>
+          <p className="break-words">{tape.error}</p>
+        </details>
+      )}
+      {(tape.skipped?.length ?? 0) > 0 && (
+        <details className="text-xs text-amber-300">
+          <summary className="cursor-pointer py-1">Recorded without: {tape.skipped.length}</summary>
+          {leftOut(tape)}
+        </details>
+      )}
+    </>
   );
 
   return (
@@ -452,20 +445,12 @@ function RecentTapesShelf() {
                 crossfaded={tape.crossfadeMs > 0}
                 previewUrl={tape.proxyId ? `/v/${tape.proxyId}` : undefined}
               />
-              {actions(tape, true)}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {actions(tape)}
+                {discordMark(tape)}
+              </div>
               {nameForm(tape)}
-              {tape.status === 'failed' && tape.error && (
-                <details className="text-xs text-amber-300">
-                  <summary className="cursor-pointer py-1">Why it failed</summary>
-                  <p className="break-words">{tape.error}</p>
-                </details>
-              )}
-              {(tape.skipped?.length ?? 0) > 0 && (
-                <details className="text-xs text-amber-300">
-                  <summary className="cursor-pointer py-1">Recorded without: {tape.skipped.length}</summary>
-                  {leftOut(tape)}
-                </details>
-              )}
+              {notes(tape)}
             </li>
           ))}
         </ul>
@@ -480,10 +465,10 @@ function RecentTapesShelf() {
             <ul className="divide-y divide-gray-700">
               {shown.map((tape) => (
                 <li key={tape.id} className="py-2 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-3">
                     <Contributors contributors={tape.contributors} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">
+                    <div className="min-w-0 flex-1 break-words">
+                      <p>
                         {tape.name ? (
                           <>
                             <span className="font-medium">{tape.name}</span>
@@ -492,32 +477,27 @@ function RecentTapesShelf() {
                         ) : (
                           tape.label
                         )}
-                      </span>
-                      <span className="block truncate text-xs text-gray-400">
+                      </p>
+                      <p className="text-xs text-gray-400">
                         {[
                           `${(tape.recorded?.length ?? 0)} ${
                             (tape.recorded?.length ?? 0) === 1 ? 'track' : 'tracks'
                           }`,
                           when(tape.recordedAt),
-                          lifeLabel(tape),
+                          tape.status === 'failed' ? 'Recording failed' : lifeLabel(tape),
                           tape.visualize ? 'visuals' : null,
                           tape.crossfadeMs > 0 ? 'crossfaded' : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
-                      </span>
-                    </span>
+                      </p>
+                      {discordMark(tape)}
+                      {notes(tape)}
+                    </div>
                     {actions(tape)}
                   </div>
 
                   {nameForm(tape)}
-
-                  {(tape.skipped?.length ?? 0) > 0 && (
-                    <div className="mt-1 text-xs text-amber-300">
-                      <p>Recorded without:</p>
-                      {leftOut(tape)}
-                    </div>
-                  )}
                 </li>
               ))}
             </ul>

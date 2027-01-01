@@ -20,6 +20,9 @@ export type PreviewState =
 let player: HTMLAudioElement | null = null;
 let stopCurrent: (() => void) | null = null;
 
+/** Quietens whatever is playing, for when attention moves elsewhere. */
+export const stopPreview = () => stopCurrent?.();
+
 const stillness = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function useTapePreview(url: string | undefined, root: RefObject<HTMLElement | null>, full: number) {
