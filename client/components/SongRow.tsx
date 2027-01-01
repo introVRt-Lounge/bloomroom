@@ -61,6 +61,7 @@ type Props = {
   onFavourite: () => void;
   onSplit: () => void;
   onStartJoin: () => void;
+  onMakeMix: () => void;
   onJoinHere: () => void;
 };
 
@@ -198,15 +199,22 @@ function SongRow(props: Props) {
       )}
       <Dropdown>
         <DropdownTrigger>
-          <Button isIconOnly size={size} variant="light" aria-label={`Grouping of ${row.name || 'track'}`}>
+          <Button isIconOnly size={size} variant="light" aria-label={`More for ${row.name || 'track'}`}>
             <EllipsisVerticalIcon className={icon} />
           </Button>
         </DropdownTrigger>
         <DropdownMenu
-          aria-label="Grouping"
+          aria-label={`More for ${row.name || 'track'}`}
           disabledKeys={level === 2 ? [] : ['split']}
-          onAction={(key) => (key === 'split' ? props.onSplit() : props.onStartJoin())}
+          onAction={(key) => {
+            if (key === 'mix') props.onMakeMix();
+            else if (key === 'split') props.onSplit();
+            else props.onStartJoin();
+          }}
         >
+          <DropdownItem key="mix" description="About 30 minutes, starting with this song">
+            Make a mix from this song
+          </DropdownItem>
           <DropdownItem key="join">Same song as…</DropdownItem>
           <DropdownItem key="split">Not a version of this song</DropdownItem>
         </DropdownMenu>

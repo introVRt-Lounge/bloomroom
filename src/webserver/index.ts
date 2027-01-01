@@ -139,6 +139,7 @@ import { wantBeatmatch, withBeatmatchBakeKey } from "../audio/beatmatch";
 import { betterSpot } from "../audio/betterSpot";
 import { wantContinuousMix } from "../audio/djStructure";
 import { waveformsPath } from "../audio/joinAudition";
+import { songMixFor } from "../audio/songMixFor";
 import { auditionedJoin as planJoin, plannedSet as planCart } from "../audio/cartPlan";
 import { startBake } from "../audio/startBake";
 import { joinPicture } from "../audio/joinPicture";
@@ -899,6 +900,24 @@ app.get("/listen/cart/tracks", requireJellyfin, async (req, res) => {
     } catch (error) {
         logJellyfinError("Error loading mix cart tracks:", error);
         res.status(500).json({ error: "Failed to load these tracks" });
+    }
+});
+
+/** About half an hour seeded by one song, for the cart. Records nothing. */
+app.post("/listen/cart/from-song", requireJellyfin, async (req, res) => {
+    try {
+        const itemId = typeof req.body?.itemId === "string" ? req.body.itemId.trim().slice(0, 64) : "";
+        const mix = itemId
+            ? await songMixFor(itemId, req.body, (ids) => client.getAudioTracksByIds(ids))
+            : null;
+        if (!mix) {
+            res.status(404).json({ error: "That song is not in the library index" });
+            return;
+        }
+        res.json(mix);
+    } catch (error) {
+        logJellyfinError("Error making a mix from a song:", error);
+        res.status(500).json({ error: "Failed to make a mix from this song" });
     }
 });
 
