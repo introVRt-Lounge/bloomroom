@@ -26,4 +26,6 @@ Everything you have made is kept under **Tapes**. Copy a link again, extend it, 
 
 Discord server admins also see **Delete this tape**. It removes the tape, its link and its recording for everyone, after asking, and can't be undone.
 
+Rest the pointer on a live tape to hear a bit of it from somewhere in the mix; the reels show how far in you are. On a phone, tap the tape, and tap again to stop. A browser may ask for one click before it allows sound.
+
 ![Recent tapes](/screens/tapes.png)
