@@ -16,12 +16,14 @@ function TrackCover({ itemId, albumId, name, className, maxSize = 160 }: {
   const size = className ?? 'h-14 w-14';
 
   if (missing) {
+    // No art anywhere for this track: the station's mark, not a stray initial.
     return (
       <span
         aria-hidden="true"
-        className={`${size} flex shrink-0 items-center justify-center rounded bg-gray-800 ${className?.includes('text-') ? '' : 'text-lg'} text-gray-500`}
+        title={name ? `${name}: no cover art` : 'No cover art'}
+        className={`${size} flex shrink-0 items-center justify-center rounded bg-gray-800`}
       >
-        {(name || '?').trim().charAt(0).toUpperCase()}
+        <img src="/logo-dark.svg" alt="" className="h-3/5 w-3/5 object-contain opacity-40" data-testid="cover-placeholder" />
       </span>
     );
   }

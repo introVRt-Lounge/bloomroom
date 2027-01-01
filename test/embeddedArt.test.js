@@ -24,3 +24,19 @@ test("reads the picture inside a track, and answers null for one without", async
     assert.deepStrictEqual([...art.subarray(0, 2)], [0xff, 0xd8], "a JPEG");
     assert.strictEqual(await extractEmbeddedArt(bare, 160), null);
 });
+
+test("a track with no picture is looked at again later, not never", async (t) => {
+    const { cachedEmbeddedArt, NO_ART_TTL_MS } = require("../dist/audio/embeddedArt");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let reads = 0;
+    const read = async () => {
+        reads += 1;
+        return null;
+    };
+    await cachedEmbeddedArt("later:160", read);
+    await cachedEmbeddedArt("later:160", read);
+    assert.strictEqual(reads, 1);
+    t.mock.timers.tick(NO_ART_TTL_MS);
+    await cachedEmbeddedArt("later:160", read);
+    assert.strictEqual(reads, 2);
+});
