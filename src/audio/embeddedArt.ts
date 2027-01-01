@@ -11,6 +11,8 @@ const TIMEOUT_MS = 20_000;
 /** Art, and the lack of it, is remembered so a list does not re-read its files. */
 const CACHE_LIMIT = 300;
 const cache = new Map<string, Promise<Buffer | null>>();
+/** "No picture" is only believed this long: covers get added to files later. */
+export const NO_ART_TTL_MS = 10 * 60_000;
 
 /** The file's picture as a JPEG no larger than `max` a side, or null. */
 export async function extractEmbeddedArt(input: string, max: number): Promise<Buffer | null> {
@@ -32,6 +34,9 @@ export function cachedEmbeddedArt(key: string, read: () => Promise<Buffer | null
         return null;
     });
     cache.set(key, found);
+    void found.then((picture) => {
+        if (!picture) setTimeout(() => cache.get(key) === found && cache.delete(key), NO_ART_TTL_MS).unref();
+    });
     if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
     return found;
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import logo from '../../public/favicon.svg';
 
 /**
  * A track's art, trying the track itself then its album, which is the order the
@@ -16,12 +17,14 @@ function TrackCover({ itemId, albumId, name, className, maxSize = 160 }: {
   const size = className ?? 'h-14 w-14';
 
   if (missing) {
+    // No art anywhere for this track: the station's mark, not a stray initial.
     return (
       <span
         aria-hidden="true"
-        className={`${size} flex shrink-0 items-center justify-center rounded bg-gray-800 ${className?.includes('text-') ? '' : 'text-lg'} text-gray-500`}
+        title={name ? `${name}: no cover art` : 'No cover art'}
+        className={`${size} flex shrink-0 items-center justify-center rounded bg-gray-800`}
       >
-        {(name || '?').trim().charAt(0).toUpperCase()}
+        <img src={logo} alt="" className="h-3/5 w-3/5 object-contain opacity-50" data-testid="cover-placeholder" />
       </span>
     );
   }
