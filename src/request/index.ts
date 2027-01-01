@@ -9,7 +9,7 @@ import { startMovieRequestPoller } from "./poller";
 import { RadarrClient, readRadarrConfig } from "./radarrClient";
 import { defaultRequestStorePath, MovieRequestStore } from "./requestStore";
 import { mountMovieRequestRoutes } from "./routes";
-import { mountTrackVersionRoutes } from "./trackVersionRoutes";
+import { libraryHolds, mountTrackVersionRoutes } from "./trackVersionRoutes";
 import type express from "express";
 
 export { buildMovieRequestFeatureConfig } from "./featureConfig";
@@ -71,6 +71,7 @@ export function initAlbumRequests(app: express.Express): { stop: () => void } {
     return startAlbumRequestPoller({
         store,
         lidarr,
+        held: libraryHolds,
         pollMs: feature.pollMs,
     });
 }

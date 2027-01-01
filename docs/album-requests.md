@@ -8,10 +8,14 @@ The **Requests** page has an album request box and the list of wanted albums. On
 2. If the album is missing, keep the query and hit **Request**.
 3. Pick the matching album (title / artist / year / cover).
 4. Confirm that a **toast on this page** is how you will be notified when the album is ready (no Discord ping for Listen).
-5. The server queues the grab and shows a coming-soon row with an ETA.
+5. The server queues the grab and shows the request under **Wanted albums**.
 6. When every track is on disk, the Coming soon row shows **ready** and a HeroUI toast fires if you still have Listen open (or when you return). The client then acks `/api/album-requests/:id/ack-ready` so the row can clear.
 
 The panel only shows once a search query is active and the search is not in flight.
+
+## What the wanted list says
+
+The status is asked of the acquisition app each time, for albums and movies alike: a download ETA, downloaded and waiting to import, some tracks in, not found yet, not released yet (movies), or status unavailable when the app does not answer. A request leaves the list when its album or movie is removed or unmonitored there. It is marked ready when it arrives, including as the same album (artist, title, year, type) on another release, or, for one track, as a library copy of the expected length.
 
 ## Longer versions of one track
 

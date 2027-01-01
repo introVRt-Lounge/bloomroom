@@ -1,6 +1,7 @@
-import fetch from "node-fetch";
+import { arrFetch as fetch } from "./arrFetch";
 import { mapLidarrLookupHits, type LidarrLookupHit } from "./lidarrLookup";
 import { albumHasAllTracks, queueEtaLabel } from "./lidarrQueue";
+import { normalise } from "./trackVersions";
 
 export interface LidarrConfig {
     baseUrl: string;
@@ -17,6 +18,12 @@ export interface LidarrAlbumStatus {
     artist: string | null;
     year: number | null;
     ready: boolean;
+    monitored?: boolean;
+    artistMonitored?: boolean;
+    artistId?: number;
+    albumType?: string;
+    trackFiles?: number;
+    tracks?: number;
 }
 
 export interface LidarrQueueSnapshot {
@@ -101,6 +108,24 @@ export class LidarrClient {
         }
         const row = (await res.json()) as Record<string, unknown>;
         return this.statusFromRow(row, typeof row.foreignAlbumId === "string" ? row.foreignAlbumId : "");
+    }
+
+    /** The same album held under another release group: same artist, title, year and type. */
+    async readyTwin(album: LidarrAlbumStatus): Promise<boolean> {
+        if (!album.artistId || !album.year) return false;
+        const res = await fetch(this.api(`/album?artistId=${album.artistId}`), { headers: this.headers() });
+        if (!res.ok) throw new Error(`album query failed (${res.status})`);
+        const rows = (await res.json()) as Array<Record<string, unknown>>;
+        return rows
+            .map((row) => this.statusFromRow(row, ""))
+            .some(
+                (other) =>
+                    other.ready &&
+                    other.id !== album.id &&
+                    other.year === album.year &&
+                    other.albumType === album.albumType &&
+                    normalise(other.title) === normalise(album.title),
+            );
     }
 
     async coverUrlFor(foreignAlbumId: string): Promise<string | null> {
@@ -306,6 +331,7 @@ export class LidarrClient {
     private statusFromRow(row: Record<string, unknown>, fallbackForeignId: string): LidarrAlbumStatus {
         const artistObj =
             row.artist && typeof row.artist === "object" ? (row.artist as Record<string, unknown>) : null;
+        const statistics = row.statistics as { trackFileCount?: number; trackCount?: number } | undefined;
         return {
             id: Number(row.id) || 0,
             foreignAlbumId:
@@ -317,6 +343,12 @@ export class LidarrClient {
                 (artistObj && typeof artistObj.artistName === "string" && artistObj.artistName) || null,
             year: yearFromRelease(row.releaseDate),
             ready: albumHasAllTracks(row.statistics),
+            monitored: row.monitored !== false,
+            artistMonitored: artistObj?.monitored !== false,
+            artistId: Number(row.artistId) || 0,
+            albumType: typeof row.albumType === "string" ? row.albumType : "",
+            trackFiles: Number(statistics?.trackFileCount) || 0,
+            tracks: Number(statistics?.trackCount) || 0,
         };
     }
 

@@ -35,6 +35,10 @@ async function versionsFor(wanted: Wanted): Promise<TrackVersion[]> {
     return versionsFromRecordings(rows, wanted);
 }
 
+export async function libraryHolds(wanted: Wanted): Promise<boolean> {
+    return (await heldCopies(undefined, wanted)).some((c) => lengthMatches(c.seconds, wanted.seconds));
+}
+
 /** Every copy of the song in the library, asked live so new imports show up. */
 async function heldCopies(libraryId: string | undefined, wanted: Wanted, itemId = "") {
     // The whole song group when the index knows the track (#280); titles otherwise.

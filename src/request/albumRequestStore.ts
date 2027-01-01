@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 
-export type AlbumRequestStatus = "queued" | "available" | "notified";
+export type AlbumRequestStatus = "queued" | "available" | "notified" | "dropped";
 
 /** Present when the request was made to get a longer version of one track. */
 export interface RequestedTrack {
@@ -143,6 +143,15 @@ export class AlbumRequestStore {
         }
         this.write(store);
         return record;
+    }
+
+    /** No longer wanted downstream: off the list, and the same thing can be asked for again. */
+    markDropped(id: string): void {
+        const store = this.read();
+        const row = store.requests.find((r) => r.id === id);
+        if (!row) return;
+        row.status = "dropped";
+        this.write(store);
     }
 
     markAvailable(id: string): AlbumRequestRecord | null {

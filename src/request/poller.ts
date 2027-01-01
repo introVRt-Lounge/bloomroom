@@ -1,12 +1,13 @@
 import { RadarrClient } from "./radarrClient";
 import { postMovieRequestReady } from "./discordNotify";
 import { MovieRequestStore } from "./requestStore";
+import { movieWant, type WantRadarr } from "./wantStatus";
 import {
     availablePastGrace,
     DEFAULT_MOVIE_READY_GRACE_MS,
 } from "./movieReadyNotify";
 
-export type MoviePollRadarr = Pick<RadarrClient, "getByTmdbId">;
+export type MoviePollRadarr = WantRadarr;
 
 export type MovieReadyDiscordPost = (opts: {
     webhookUrl: string;
@@ -34,10 +35,15 @@ export async function advanceMovieRequestPoll(opts: {
     for (const row of opts.store.listPending()) {
         let current = row;
         if (current.status === "queued") {
-            const movie = await opts.radarr.getByTmdbId(current.tmdbId);
-            if (movie?.hasFile) {
-                const updated = opts.store.markAvailable(current.id);
-                if (updated) current = updated;
+            try {
+                const want = await movieWant(current, opts.radarr);
+                if (want.state === "gone") opts.store.markDropped(current.id);
+                if (want.state === "ready") {
+                    const updated = opts.store.markAvailable(current.id);
+                    if (updated) current = updated;
+                }
+            } catch {
+                console.error("movie request status check failed");
             }
         }
         if (current.status === "available") {
