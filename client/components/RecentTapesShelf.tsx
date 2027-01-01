@@ -116,6 +116,8 @@ function RecentTapesShelf() {
   /** A tape waiting on what to do with the tracks already in the cart. */
   const [asking, setAsking] = useState<Tape | null>(null);
   const [tapes, setTapes] = useState<Tape[]>([]);
+  const [canDelete, setCanDelete] = useState(false);
+  const [deleting, setDeleting] = useState<Tape | null>(null);
   const [copied, setCopied] = useState('');
   const [namedOnly, setNamedOnly] = useState(false);
   const [naming, setNaming] = useState<{ id: string; value: string } | null>(null);
@@ -147,7 +149,8 @@ function RecentTapesShelf() {
     const query = namedOnly ? '?limit=50&named=true' : '?limit=50';
     apiFetch(`/listen/ledger/recent${query}`)
       .then((response) => response.json())
-      .then((data: { tapes?: Tape[] }) => {
+      .then((data: { tapes?: Tape[]; canDelete?: boolean }) => {
+        setCanDelete(data.canDelete === true);
         setTapes(Array.isArray(data.tapes) ? data.tapes : []);
       })
       .catch((err) => {
@@ -230,6 +233,14 @@ function RecentTapesShelf() {
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) },
       { repeatable: true },
     ).catch((err) => addToast({ title: `${on ? 'Not showing' : 'Still showing'} in Discord. ${failureReason(err)}`, color: 'danger' }));
+    load();
+  };
+
+  const deleteTape = async (tape: Tape) => {
+    setDeleting(null);
+    await apiFetch(`/listen/ledger/${tape.id}`, { method: 'DELETE' })
+      .then(() => addToast({ title: 'Tape deleted' }))
+      .catch((err) => addToast({ title: `Not deleted. ${failureReason(err)}`, color: 'danger' }));
     load();
   };
 
@@ -321,6 +332,17 @@ function RecentTapesShelf() {
           {tape.name ? 'Rename' : 'Name this tape'}
         </Button>
         {discordRow(tape, aligned)}
+        {canDelete && (
+          <Button
+            size="sm"
+            variant="light"
+            color="danger"
+            className={aligned ? 'col-span-3 justify-self-center' : ''}
+            onPress={() => setDeleting(tape)}
+          >
+            Delete this tape
+          </Button>
+        )}
       </span>
     );
   };
@@ -502,6 +524,26 @@ function RecentTapesShelf() {
         </CardBody>
       </Card>
       )}
+
+      <Modal isOpen={Boolean(deleting)} onClose={() => setDeleting(null)}>
+        <ModalContent>
+          <ModalHeader>Delete this tape?</ModalHeader>
+          <ModalBody>
+            <p className="text-sm">
+              “{deleting?.name || deleting?.label}” goes for everyone: its link stops working, it leaves the
+              tape list and Discord, and its recording is removed. This can’t be undone.
+            </p>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="light" onPress={() => setDeleting(null)}>
+              Cancel
+            </Button>
+            <Button color="danger" onPress={() => deleting && void deleteTape(deleting)}>
+              Delete
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
 
       <Modal isOpen={Boolean(asking)} onClose={() => setAsking(null)}>
         <ModalContent>

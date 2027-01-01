@@ -290,3 +290,29 @@ test("a tape is shown in the Discord Activity and taken back", async ({ page }) 
     await items.nth(0).getByRole("button", { name: "Hide from Discord" }).click();
     await expect(items.nth(0).getByRole("button", { name: "Show in Discord" })).toBeVisible();
 });
+
+test("only an admin is offered Delete, and it asks first", async ({ page }) => {
+    const shelf = await open(page);
+    await expect(shelf.locator(".cassette")).toHaveCount(TAPES.length);
+    await expect(shelf.getByRole("button", { name: "Delete this tape" })).toHaveCount(0);
+
+    let tapes = TAPES;
+    const deleted: string[] = [];
+    await page.route("**/listen/ledger/recent**", (route) => route.fulfill({ json: { tapes, canDelete: true } }));
+    await page.route("**/listen/ledger/live", async (route) => {
+        deleted.push(route.request().method());
+        tapes = TAPES.slice(1);
+        await route.fulfill({ json: { deleted: true } });
+    });
+    await page.reload();
+    const first = shelf.locator("li:has(> .cassette)").first();
+    await first.getByRole("button", { name: "Delete this tape" }).click();
+    await expect(page.getByRole("dialog")).toContainText("can’t be undone");
+    await page.screenshot({ path: "test-results/delete-tape.png" });
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    expect(deleted).toEqual([]);
+    await first.getByRole("button", { name: "Delete this tape" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(shelf.locator(".cassette")).toHaveCount(TAPES.length - 1);
+    expect(deleted).toEqual(["DELETE"]);
+});
