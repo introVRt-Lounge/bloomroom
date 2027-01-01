@@ -513,6 +513,25 @@ app.get("/tracks/:trackId/preview", requireJellyfin, async (req, res) => {
     }
 });
 
+/** What a listener's browser said when a preview would not play. */
+app.post("/tracks/:trackId/playback-error", (req, res) => {
+    const text = (value: unknown) => String(value ?? "").slice(0, 300);
+    const body = req.body ?? {};
+    // JSON, so nothing a browser sends can start a log line of its own.
+    console.warn(
+        "Preview failed in a browser:",
+        JSON.stringify({
+            itemId: text(req.params.trackId),
+            reason: text(body.reason),
+            readyState: text(body.readyState),
+            networkState: text(body.networkState),
+            currentTime: text(body.currentTime),
+            userAgent: text(req.get("user-agent")),
+        }),
+    );
+    res.status(204).end();
+});
+
 /** Asked after a preview fails: an audio element keeps its reason to itself. */
 app.get("/tracks/:trackId/file", requireJellyfin, async (req, res) => {
     if (await fileMissing(client.buildStaticAudioUrl(req.params.trackId))) {

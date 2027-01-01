@@ -36,6 +36,7 @@ import ListenTabs from '../components/ListenTabs';
 import GenreRadio from '../components/GenreRadio';
 import MixCartPastePanel from '../components/MixCartPastePanel';
 import { followPlayback } from '../playbackVolume';
+import { mediaFailure, reportPlaybackFailure } from '../mediaFailure';
 import TrackVersionsModal, { type VersionSubject } from '../components/TrackVersionsModal';
 import { useSiteConfig } from '../SiteConfigContext';
 import { apiFetch, failureReason } from '../../src/httpRetry';
@@ -354,10 +355,13 @@ function BuildMixPage() {
       };
       // A silent revert to the play icon is indistinguishable from a dead button,
       // which is exactly how the broken preview looked for a week. Say it failed.
-      const failed = () => {
+      const failed = (rejection?: unknown) => {
         if (audioRef.current !== audio) return;
+        // Read before stop(), which clears the element.
+        const reason = mediaFailure(audio, rejection);
+        reportPlaybackFailure(row.itemId, audio, reason);
         stop();
-        const failure = `Could not preview ${row.name || 'that track'}.`;
+        const failure = `Could not preview ${row.name || 'that track'} (browser: ${reason}).`;
         // An audio element keeps its reason to itself, so ask the server for one.
         void apiFetch(`/tracks/${row.itemId}/file`, {}, { attempts: 1 }).then(
           () => setPreviewError(`${failure} The server could not play it.`),
@@ -370,7 +374,7 @@ function BuildMixPage() {
       audio.addEventListener('ended', () => {
         if (audioRef.current === audio) stop();
       });
-      audio.addEventListener('error', failed);
+      audio.addEventListener('error', () => failed());
       audioRef.current = audio;
       unfollowRef.current();
       unfollowRef.current = followPlayback(audio);
