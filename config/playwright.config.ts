@@ -11,7 +11,7 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = 4310;
 
 export default defineConfig({
-    testDir: "./test/e2e",
+    testDir: "../test/e2e",
     testMatch: /.*\.spec\.ts$/,
     timeout: 30_000,
     expect: { timeout: 7_000 },
@@ -29,6 +29,7 @@ export default defineConfig({
     projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
     webServer: {
         command: `node test/e2e/serve.mjs dist/client ${PORT}`,
+        cwd: "..",
         url: `http://127.0.0.1:${PORT}/index.html`,
         reuseExistingServer: !process.env.CI,
         timeout: 30_000,

@@ -324,8 +324,8 @@ docker run -d --name dj-analyze --restart unless-stopped \
   ghcr.io/introvrt-lounge/bloomroom-dj-analyze:master
 ```
 
-`docker-compose.yml` and `docker-compose.prod.yml` define that service, so
-those deployments get one without doing anything. `docker-compose.local.yml`
+`docker-compose.yml` and `docker/docker-compose.prod.yml` define that service, so
+those deployments get one without doing anything. `docker/docker-compose.local.yml`
 does not: it runs with `network_mode: host`, where `dj-analyze` would not
 resolve, so point `DJ_ANALYZE_URL` at a real address there. The image is
 built for amd64 only - on arm64, use the from-source path below.

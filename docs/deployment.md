@@ -1,6 +1,12 @@
 # Docker Deployment
 
-This project includes a `docker-compose.yml` file for easy deployment.
+This project includes a `docker-compose.yml` file for easy deployment. Variants
+live in `docker/`; run them from the repository root so `.env` and relative paths
+resolve there:
+
+```bash
+docker compose --project-directory . -f docker/docker-compose.prod.yml up -d
+```
 
 ## Environment Variables
 

@@ -1,10 +1,9 @@
 # The app image copies the whole build context, so anything not needed to build
 # or run it is listed here. .git in particular holds CI's checkout credential.
-# Dockerfile.dj-analyze shares this file and needs scripts/dj-analyze-server.py.
+# docker/Dockerfile.dj-analyze shares this file and needs scripts/dj-analyze-server.py.
 .git
 .github
 .gitignore
-.cursorignore
 .env
 .env.*
 data
@@ -13,16 +12,14 @@ node_modules
 **/__pycache__
 
 *.md
-!THIRD_PARTY_NOTICES.md
 docs
 test
 scripts/library
-Dockerfile*
-docker-compose*.yml
-eslint.config.mjs
-playwright.config.ts
-release-please-config.json
-.release-please-manifest.json
+Dockerfile
+docker
+docker-compose.yml
+config/eslint.config.mjs
+config/playwright.config.ts
 
 bakes
 bakes-dev

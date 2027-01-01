@@ -30,7 +30,7 @@ function inlineBrandImages(): Plugin {
         name: "inline-brand-images",
         apply: "build",
         closeBundle() {
-            const out = (file: string) => fileURLToPath(new URL(`./dist/client/${file}`, import.meta.url));
+            const out = (file: string) => fileURLToPath(new URL(`../dist/client/${file}`, import.meta.url));
             for (const page of ["index.html", "share.html"]) {
                 let html = readFileSync(out(page), "utf8");
                 for (const image of ["favicon.svg", "logo-dark.svg"]) {
@@ -59,7 +59,7 @@ export default defineConfig({
                 // Minifying strips the notices that bundled packages require to travel with them.
                 license({
                     thirdParty: {
-                        output: fileURLToPath(new URL("./dist/client/THIRD_PARTY_LICENSES.txt", import.meta.url)),
+                        output: fileURLToPath(new URL("../dist/client/THIRD_PARTY_LICENSES.txt", import.meta.url)),
                     },
                 }),
             ],

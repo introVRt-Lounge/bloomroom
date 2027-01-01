@@ -1,5 +1,0 @@
-{
-  "watch": ["dist"],
-  "ignore": ["data/**", "**/*.json"],
-  "ext": "js,mjs,cjs"
-}

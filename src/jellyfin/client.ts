@@ -12,10 +12,10 @@ import { ItemSortBy } from "@jellyfin/sdk/lib/models/api/item-sort-by";
 import { SortOrder } from "@jellyfin/sdk/lib/generated-client/models/sort-order";
 import axios from "axios";
 import fetch from "node-fetch";
-import { resolve } from "path";
 import { randomUUID } from "crypto";
 import { attachAxiosAuthRetry, withJellyfinAuthRetry } from "./authRetry";
 import { logJellyfinError } from "./safeLog";
+import { encodingSettings } from "./encodingSettings";
 import { ProxyOptions, SubtitleMethod } from "./proxy/proxy";
 import {
     buildPublicImageUrl,
@@ -39,7 +39,6 @@ import {
 import { ITEM_PAGE_SIZE, nextItemPageStart } from "./itemPages";
 import { artistNameMatches, type MixTrack } from "../audio/listenMix";
 
-const encodingSettings: Record<string, string> = require(resolve("./encodingSettings.js")).encodingSettings;
 
 export default class JellyfinClient {
     public static readonly APP_NAME = "Jellyfin VRChat Proxy (jellyfin-vrchat)";

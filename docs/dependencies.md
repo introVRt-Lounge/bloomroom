@@ -1,6 +1,6 @@
 # Dependencies
 
-What Bloomroom is built from, how each piece is obtained, and which version. Licences for what the published images carry are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); the exact version of every package in one image is inside it at `/app/THIRD_PARTY_PACKAGES.txt`.
+What Bloomroom is built from, how each piece is obtained, and which version. Licences for what the published images carry are in [licenses/THIRD_PARTY_NOTICES.md](../licenses/THIRD_PARTY_NOTICES.md); the exact version of every package in one image is inside it at `/app/THIRD_PARTY_PACKAGES.txt`.
 
 **Nothing is vendored.** This repository holds no copy of third-party source code. `scripts/lumibake-bake-server.py` is Bloomroom's own small baker server, now superseded by the one in LumiBake and still used by a test.
 
@@ -27,7 +27,7 @@ Separate because madmom and librosa need scipy and numba, which the Alpine app i
 | Component | Version | Pinned how |
 | --- | --- | --- |
 | Python on Debian | 3.11, bookworm | base image tag |
-| madmom code and model files | commit `27f032e8947204902c675e5e341a3faf5dc86dae` | `Dockerfile.dj-analyze` |
+| madmom code and model files | commit `27f032e8947204902c675e5e341a3faf5dc86dae` | `docker/Dockerfile.dj-analyze` |
 | librosa, numpy, soundfile | latest at image build | not pinned |
 
 **The madmom models make DJ analysis non-commercial only.** See [licence limits](dj-sets.md#licence-limits).
