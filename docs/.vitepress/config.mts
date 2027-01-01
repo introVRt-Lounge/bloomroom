@@ -87,6 +87,7 @@ export default withMermaid(
                     collapsed: true,
                     items: [
                         { text: "Architecture", link: "/architecture" },
+                        { text: "Deployment", link: "/deployment" },
                         { text: "Dependencies", link: "/dependencies" },
                         { text: "Capability URLs", link: "/capability-urls" },
                         { text: "DJ sets", link: "/dj-sets" },

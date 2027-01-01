@@ -4,7 +4,7 @@
 # numba, and the app runs on node:alpine where musl means building scipy and
 # llvmlite from source. Debian has wheels for all of it.
 #
-# Build:  docker build -f Dockerfile.dj-analyze -t bloomroom-dj-analyze .
+# Build:  docker build -f docker/Dockerfile.dj-analyze -t bloomroom-dj-analyze .
 # Run:    docker run -p 8768:8768 -e DJ_ANALYZE_TOKEN=... bloomroom-dj-analyze
 FROM python:3.11-slim-bookworm
 
@@ -28,10 +28,10 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY scripts/dj-analyze-server.py /app/dj-analyze-server.py
-COPY LICENSE THIRD_PARTY_NOTICES.md /app/
+COPY LICENSE /app/
 COPY licenses /app/licenses
 
-# Exact versions, so anyone can fetch the matching source (THIRD_PARTY_NOTICES.md).
+# Exact versions, so anyone can fetch the matching source (licenses/THIRD_PARTY_NOTICES.md).
 # madmom's model files make this image non-commercial.
 RUN { dpkg-query -W -f='${Package} ${Version} (source: ${source:Package} ${source:Version})\n'; pip freeze; } > /app/THIRD_PARTY_PACKAGES.txt
 LABEL org.opencontainers.image.licenses="MIT AND BSD-2-Clause AND GPL-2.0-or-later AND CC-BY-NC-SA-4.0"

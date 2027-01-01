@@ -1,4 +1,4 @@
-const encodingSettings = {
+export const encodingSettings: Record<string, string> = {
   audioBitrate: process.env.AUDIO_BITRATE || "128000", // 128kbps
   videoBitrate: process.env.VIDEO_BITRATE || "3000000", // 3mbps
   maxAudioChannels: process.env.MAX_AUDIO_CHANNELS || "2", // stereo
@@ -13,5 +13,3 @@ const encodingSettings = {
   SubtitleMethod: "Encode",
   SubtitleCodec: "srt"
 };
-
-module.exports.encodingSettings = encodingSettings;

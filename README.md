@@ -44,7 +44,7 @@ flowchart LR
 | [Dependencies](docs/dependencies.md) | what is inside the images, what you run yourself, and versions |
 | [Discord Activity](docs/discord-activity.md) | prototype: play one recorded tape together inside Discord |
 | [Capability URLs](docs/capability-urls.md) | how links expire and are revoked |
-| [Deployment](DOCKER_DEPLOYMENT.md) | compose, bake storage, updates, logs |
+| [Deployment](docs/deployment.md) | compose, bake storage, updates, logs |
 
 ## Discord link preview (Open Graph)
 
@@ -122,17 +122,17 @@ Capability stream URLs: see [docs/capability-urls.md](docs/capability-urls.md).
 
 ### Local Development
 
-For testing local changes, use the provided `docker-compose.local.yml`:
+For testing local changes, use the provided `docker/docker-compose.local.yml`, from the repository root:
 
 ```bash
 # Build and run locally
-docker-compose -f docker-compose.local.yml up --build
+docker compose --project-directory . -f docker/docker-compose.local.yml up --build
 
 # Or to run in background
-docker-compose -f docker-compose.local.yml up -d --build
+docker compose --project-directory . -f docker/docker-compose.local.yml up -d --build
 
 # To stop
-docker-compose -f docker-compose.local.yml down
+docker compose --project-directory . -f docker/docker-compose.local.yml down
 ```
 
 This will build the image locally from your current code instead of pulling from the registry.
@@ -208,7 +208,7 @@ For albums: **Listen** → music library → latest 20 or search → album → *
 
 Bloomroom's own source is [MIT](LICENSE). The published images also carry software
 under other licences, including the GPL: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[licenses/THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md).
 
 **DJ analysis is for non-commercial use only**, including the analyser image,
 because of the models it uses. See [licence limits](docs/dj-sets.md#licence-limits).

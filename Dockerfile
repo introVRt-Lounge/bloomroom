@@ -16,7 +16,7 @@ COPY . /app
 RUN npm install
 RUN npm run build
 
-# Exact versions, so anyone can fetch the matching source (THIRD_PARTY_NOTICES.md).
+# Exact versions, so anyone can fetch the matching source (licenses/THIRD_PARTY_NOTICES.md).
 RUN { apk list --installed; pip3 freeze; } > /app/THIRD_PARTY_PACKAGES.txt
 LABEL org.opencontainers.image.licenses="MIT AND GPL-2.0-only AND GPL-3.0-or-later"
 

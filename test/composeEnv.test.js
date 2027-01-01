@@ -38,7 +38,7 @@ function appEnvironment(file) {
     return new Set([...block.matchAll(/^ {6}- ([A-Z][A-Z0-9_]+)/gm)].map((m) => m[1]));
 }
 
-for (const file of ["docker-compose.yml", "docker-compose.prod.yml", "docker-compose.local.yml"]) {
+for (const file of ["docker-compose.yml", "docker/docker-compose.prod.yml", "docker/docker-compose.local.yml"]) {
     test(`${file} passes every setting the app reads`, () => {
         const passed = appEnvironment(file);
         const missing = [...read].filter((name) => !NOT_PASSED.has(name) && !passed.has(name)).sort();

@@ -10,7 +10,7 @@ function visualPresets() {
     return {
         name: "visual-presets",
         generateBundle(this: { emitFile: (file: { type: "asset"; fileName: string; source: string }) => void }) {
-            const lines = gunzipSync(readFileSync(fileURLToPath(new URL("./client/activity/presets.jsonl.gz", import.meta.url))));
+            const lines = gunzipSync(readFileSync(fileURLToPath(new URL("../client/activity/presets.jsonl.gz", import.meta.url))));
             lines
                 .toString()
                 .trim()
@@ -26,7 +26,7 @@ export default defineConfig({
     base: "./",
     plugins: [visualPresets()],
     esbuild: { jsx: "automatic" },
-    resolve: { alias: { "@heroui/react": fileURLToPath(new URL("./client/activity/popover.tsx", import.meta.url)) } },
+    resolve: { alias: { "@heroui/react": fileURLToPath(new URL("../client/activity/popover.tsx", import.meta.url)) } },
     build: {
         target: "es2022",
         outDir: "../../dist/activity",
@@ -35,7 +35,7 @@ export default defineConfig({
             plugins: [
                 license({
                     thirdParty: {
-                        output: fileURLToPath(new URL("./dist/activity/THIRD_PARTY_LICENSES.txt", import.meta.url)),
+                        output: fileURLToPath(new URL("../dist/activity/THIRD_PARTY_LICENSES.txt", import.meta.url)),
                     },
                 }),
             ],

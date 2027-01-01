@@ -361,15 +361,15 @@ describe("the client is type-checked", () => {
      * compiled, bundled, shipped, and blanked the page at render.
      */
     it("has a client tsconfig covering client/", () => {
-        const cfg = read("tsconfig.client.json");
-        assert.match(cfg, /"include":\s*\[\s*"client"/);
+        const cfg = read("client/tsconfig.json");
+        assert.match(cfg, /"include":\s*\[\s*"\."/);
         assert.match(cfg, /"noEmit":\s*true/);
         assert.match(cfg, /"strict":\s*true/);
     });
 
     it("runs that check in build and test, not just on request", () => {
         const pkg = JSON.parse(read("package.json"));
-        assert.match(pkg.scripts["typecheck:client"], /tsconfig\.client\.json/);
+        assert.match(pkg.scripts["typecheck:client"], /tsc -p client /);
         assert.match(pkg.scripts.test, /typecheck:client/);
         assert.match(pkg.scripts.build, /typecheck:client/);
     });
