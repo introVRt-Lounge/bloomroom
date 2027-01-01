@@ -24,11 +24,11 @@ Wait until the dialog shows the link: the file has to be made first. Then copy i
 
 Everything you have made is kept under **Tapes**, each one a cassette with its name, its track count and how long its link has left. Behind a sign-in that passes names and pictures on, the people who recorded a tape appear on it as stickers. **List** shows the same tapes as rows.
 
-**Copy link** gets the address again, **Extend** keeps it working longer and **Turn off link** ends it early. **Rename** a tape to keep it. **Record again** makes a new link from the same tracks, and **Edit a copy** opens them in your mix to change.
+Each tape has one button, **Copy link** (or **Record again** once its link is dead), and **More** for the rest. There, **Extend** keeps the link working longer and **Turn off link** ends it early. **Rename** a tape to keep it. **Record again** makes a new link from the same tracks, and **Edit a copy** opens them in your mix to change.
 
-If you run the [Discord Activity](../discord-activity.md), **Show in Discord** puts a live tape on its shelf and **Hide from Discord** takes it off.
+If you run the [Discord Activity](../discord-activity.md), **Show in Discord** under **More** puts a live tape on its shelf and **Hide from Discord** takes it off.
 
-Discord server admins also see **Delete this tape**. It removes the tape, its link and its recording for everyone, after asking, and can't be undone.
+Discord server admins also see **Delete this tape** under **More**. It removes the tape, its link and its recording for everyone, after asking, and can't be undone.
 
 Rest the pointer on a live tape to hear a bit of it from somewhere in the mix; the reels show how far in you are. On a phone, tap the tape, and tap again to stop. A browser may ask for one click before it allows sound.
 

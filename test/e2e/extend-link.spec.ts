@@ -25,7 +25,8 @@ test("extends a live link from the past tapes", async ({ page }) => {
     await page.goto(`/listen/${LIBRARY_ID}/tapes`);
     const shelf = page.getByRole("region", { name: "Recent tapes" });
     await expect(shelf).toContainText("Expires in 3 hours");
-    await shelf.getByRole("button", { name: "Extend" }).click();
+    await shelf.getByRole("button", { name: /^More for/ }).click();
+    await page.getByRole("menuitem", { name: "Extend" }).click();
     await expect(shelf).toContainText("Expires in 24 hours");
     await shelf.scrollIntoViewIfNeeded();
     await page.screenshot({ path: "test-results/extend.png" });
