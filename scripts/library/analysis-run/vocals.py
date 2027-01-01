@@ -37,15 +37,24 @@ def load_model():
 
 def separate(audio, model, order):
     """The levels array for one audio file."""
-    import torch
-    from demucs.apply import apply_model
+    return levels_of(decode(audio), model, order)
 
+
+def decode(audio):
+    """The file as interleaved float32 stereo: CPU work, free to run ahead."""
     raw = subprocess.run(
         ["ffmpeg", "-v", "quiet", "-i", str(audio), "-map", "0:a:0", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"],
         capture_output=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ).stdout
-    mix = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).copy()).reshape(-1, 2).T
+    return np.frombuffer(raw, dtype=np.float32).copy()
+
+
+def levels_of(samples, model, order):
+    import torch
+    from demucs.apply import apply_model
+
+    mix = torch.from_numpy(samples).reshape(-1, 2).T
     mean, std = mix.mean(), mix.std() + 1e-8
     with torch.no_grad():
         stems = apply_model(model, ((mix - mean) / std)[None].cuda(), split=True, overlap=0.1)[0]
