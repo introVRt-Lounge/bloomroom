@@ -171,7 +171,7 @@ describe("ledger wiring", () => {
 
     it("shows pressings with their life, and explains a dead one", () => {
         assert.match(shelf, /Recent tapes/);
-        assert.match(shelf, /Expires in \$\{hours\} hours/);
+        assert.match(shelf, /Expires in \$\{hours\} \$\{hours === 1/);
         assert.match(shelf, /Expired/);
         assert.match(shelf, /Record again/);
         assert.match(shelf, /Edit a copy/);
