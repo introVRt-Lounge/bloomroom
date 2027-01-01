@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import logo from '../../public/favicon.svg';
 
 /**
  * A track's art, trying the track itself then its album, which is the order the
@@ -23,7 +24,7 @@ function TrackCover({ itemId, albumId, name, className, maxSize = 160 }: {
         title={name ? `${name}: no cover art` : 'No cover art'}
         className={`${size} flex shrink-0 items-center justify-center rounded bg-gray-800`}
       >
-        <img src="/logo-dark.svg" alt="" className="h-3/5 w-3/5 object-contain opacity-40" data-testid="cover-placeholder" />
+        <img src={logo} alt="" className="h-3/5 w-3/5 object-contain opacity-50" data-testid="cover-placeholder" />
       </span>
     );
   }
