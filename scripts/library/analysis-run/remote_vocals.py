@@ -47,7 +47,8 @@ def serve(args):
     lock = threading.Lock()
 
     def pending(item):
-        if time.time() - claimed.get(item, 0) < CLAIM_SEC:
+        claim = data / "vocals-claims" / item  # a card here has it
+        if time.time() - claimed.get(item, 0) < CLAIM_SEC or (claim.exists() and time.time() - claim.stat().st_mtime < CLAIM_SEC):
             return False
         if item in skipped or (out / f"{item}.npy").exists() or (out / f"{item}.err").exists():
             return False
