@@ -450,6 +450,7 @@ function RecentTapesShelf() {
                 state={tape.status}
                 visuals={tape.visualize}
                 crossfaded={tape.crossfadeMs > 0}
+                previewUrl={tape.proxyId ? `/v/${tape.proxyId}` : undefined}
               />
               {actions(tape, true)}
               {nameForm(tape)}

@@ -17,12 +17,15 @@ import {
   HUB,
   LABEL,
   LIP,
+  REEL,
   SCREWS,
   SHELL,
   TAPE_WINDOW,
   TRAPEZOID,
   WINDOW,
+  packRadius,
 } from './cassetteGeometry';
+import { useTapePreview, type PreviewState } from './useTapePreview';
 import '@fontsource/caveat/500.css';
 import '@fontsource/caveat/700.css';
 
@@ -41,6 +44,8 @@ type Props = {
   state: CassetteState;
   visuals: boolean;
   crossfaded: boolean;
+  /** The recording to play when pointed at; only a live tape plays. */
+  previewUrl?: string;
 };
 
 const STAMPS: Record<CassetteState, string | null> = {
@@ -132,9 +137,9 @@ function LabelName({ text, blank }: { text: string; blank: boolean }) {
   );
 }
 
-function Hub({ x }: { x: number }) {
+function Hub({ side }: { side: 'left' | 'right' }) {
   return (
-    <g transform={`translate(${x} ${HUB.y})`}>
+    <g data-hub={side} transform={`translate(${HUB[side]} ${HUB.y})`}>
       <g className="cassette-hub" data-part="hub">
         <circle r={HUB.ring} fill="#d8e4de" />
         <circle r={HUB.hole} fill="#5d6f69" />
@@ -147,7 +152,7 @@ function Hub({ x }: { x: number }) {
 }
 
 /** Everything that is moulded or printed, drawn in millimetres. */
-function Shell({ wound }: { wound: number }) {
+function Shell({ full }: { full: number }) {
   const clip = useId();
   const { y, topHalf, bottomHalf } = TRAPEZOID;
   return (
@@ -165,12 +170,17 @@ function Shell({ wound }: { wound: number }) {
       <path stroke="#9db8ad" strokeWidth="0.25" d={`M14 16.9H93`} />
       <rect data-part="window" x={WINDOW.x} y={WINDOW.y} width={WINDOW.w} height={WINDOW.h} rx="1" fill="#10201d" />
       <rect x={TAPE_WINDOW.x} y={TAPE_WINDOW.y} width={TAPE_WINDOW.w} height={TAPE_WINDOW.h} fill="#8cb5a7" opacity="0.45" />
-      <g clipPath={`url(#${clip})`} fill="#5a3d2b">
-        <circle cx={HUB.left} cy={HUB.y} r={wound} />
-        <circle cx={HUB.right} cy={HUB.y} r="9" />
+      {/* Rewound: the whole tape on the left reel, the right one bare. */}
+      <g clipPath={`url(#${clip})`}>
+        <g fill="#86553a">
+          <circle data-reel="left" cx={HUB.left} cy={HUB.y} r={full} />
+          <circle data-reel="right" cx={HUB.right} cy={HUB.y} r={REEL.core} />
+        </g>
+        <circle cx={HUB.left} cy={HUB.y} r={REEL.core} fill="#71877f" />
+        <circle cx={HUB.right} cy={HUB.y} r={REEL.core} fill="#71877f" />
       </g>
-      <Hub x={HUB.left} />
-      <Hub x={HUB.right} />
+      <Hub side="left" />
+      <Hub side="right" />
       <path
         data-part="trapezoid"
         className="cassette-raised"
@@ -198,14 +208,53 @@ function Shell({ wound }: { wound: number }) {
   );
 }
 
-function CassetteTape({ id, name, contributors, label, trackCount, date, life, state, visuals, crossfaded }: Props) {
+function clock(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = String(Math.floor(whole / 60) % 60).padStart(hours ? 2 : 1, '0');
+  return `${hours ? `${hours}:` : ''}${minutes}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** What the bottom edge says while a tape is being listened to. */
+function previewLine(state: PreviewState): string | null {
+  if (state.phase === 'playing') return `${clock(state.at)} of ${clock(state.of)}`;
+  if (state.phase === 'loading') return 'Finding a spot…';
+  if (state.phase === 'blocked') return 'Click to listen';
+  if (state.phase === 'failed') return "Couldn't play it";
+  return null;
+}
+
+function CassetteTape({ id, name, contributors, label, trackCount, date, life, state, visuals, crossfaded, previewUrl }: Props) {
   // The tape pack grows with the length of the set.
-  const wound = 8 + Math.min(trackCount, 20) * 0.3;
+  const full = packRadius(1, REEL.full - 4 + Math.min(trackCount, 20) * 0.2);
   const stamp = STAMPS[state];
 
+  const url = state === 'live' ? previewUrl : undefined;
+  const root = useRef<HTMLDivElement>(null);
+  const preview = useTapePreview(url, root, full);
+  const playing = preview.state.phase === 'playing' || preview.state.phase === 'loading';
+
   return (
-    <div className={`cassette cassette-shell-${shellFor(id)}`} data-state={state}>
-      <Shell wound={wound} />
+    <div
+      ref={root}
+      className={`cassette cassette-shell-${shellFor(id)}`}
+      data-state={state}
+      data-preview={url ? preview.state.phase : undefined}
+      // A finger has no hover: touch goes through the button instead.
+      onPointerEnter={(event) => event.pointerType !== 'touch' && preview.hover()}
+      onPointerLeave={(event) => event.pointerType !== 'touch' && preview.stop()}
+    >
+      <Shell full={full} />
+      {url && (
+        <button
+          type="button"
+          className="cassette-play"
+          aria-label={`${playing ? 'Stop' : 'Play a bit of'} ${name || label}`}
+          onClick={preview.toggle}
+          onKeyDown={(event) => event.key === 'Escape' && preview.stop()}
+          onBlur={preview.stop}
+        />
+      )}
       <div className="cassette-title">
         <Mark />
         <LabelName text={name || label} blank={!name} />
@@ -223,7 +272,7 @@ function CassetteTape({ id, name, contributors, label, trackCount, date, life, s
         {visuals && <span className="cassette-chip">visuals</span>}
         {crossfaded && <span className="cassette-chip">crossfaded</span>}
       </p>
-      <p className="cassette-life">{life}</p>
+      <p className="cassette-life">{previewLine(preview.state) ?? life}</p>
     </div>
   );
 }

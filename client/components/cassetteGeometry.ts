@@ -24,7 +24,22 @@ export const HUB = {
   ring: 5.75, // NONAME, radius
   hole: 4.6, // NONAME, radius
 };
-export const LABEL = { x: 5.1, y: 4.75, w: 90.6, h: 41.5 }; // NONAME
+/**
+ * The tape wound on each reel, radius in mm. UNVERIFIED: the commonly quoted
+ * 22 mm hub, and a full pack of about 50 mm across (a C90's 135 m of 12 um tape
+ * on that hub works out to the same).
+ */
+export const REEL = { core: 11, full: 25 };
+/** Playing speed of a compact cassette, mm per second. QUOTED */
+export const TAPE_SPEED = 47.6;
+
+/** Tape takes up area, so a reel holding `fraction` of a full pack has this radius. */
+export function packRadius(fraction: number, full: number = REEL.full): number {
+  const held = Math.min(1, Math.max(0, fraction));
+  return Math.sqrt(REEL.core ** 2 + held * (full ** 2 - REEL.core ** 2));
+}
+
+export const LABEL ={ x: 5.1, y: 4.75, w: 90.6, h: 41.5 }; // NONAME
 export const WINDOW = { x: 14.1, y: 21.75, w: 71.4, h: 14.85 }; // NONAME
 export const TAPE_WINDOW = { x: 39.2, y: 23.9, w: 21.9, h: 10.5 }; // NONAME
 /** The raised bottom edge that holds the head and capstan openings. */

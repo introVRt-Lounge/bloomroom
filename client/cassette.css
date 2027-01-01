@@ -149,10 +149,17 @@
 .cassette[data-state='failed'] .cassette-stamp { color: #a31621; }
 .cassette[data-state='failed'] { --shell: #6d3a3a; }
 
-@media (prefers-reduced-motion: no-preference) {
-  li:hover > .cassette[data-state='live'] .cassette-hub,
-  li:focus-within > .cassette[data-state='live'] .cassette-hub {
-    animation: cassette-spin 3s linear infinite;
-  }
+/* The whole cassette is the play button; stickers and "more" sit above it. */
+.cassette-play {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: 2.6cqw;
+  background: transparent;
+  cursor: pointer;
 }
-@keyframes cassette-spin { to { rotate: 1turn; } }
+.cassette-play:focus-visible { outline: 2px solid #5eeab0; outline-offset: 2px; }
+.cassette-more { position: relative; z-index: 1; }
+/* Writing lies over the button and must not take the press from it. */
+.cassette-title, .cassette-sub, .cassette-meta, .cassette-life, .cassette-stamp { pointer-events: none; }
+.cassette-more { pointer-events: auto; }
