@@ -107,7 +107,7 @@ function SubtitleModal({
   const [ttlHours, setTtlHours] = useState(24);
   const [extendedGated, setExtendedGated] = useState(false);
   const [fanoutEnabled, setFanoutEnabled] = useState(false);
-  const [fanoutMaxSeconds, setFanoutMaxSeconds] = useState(120);
+  const [fanoutMaxSeconds, setFanoutMaxSeconds] = useState(0);
   const [audience, setAudience] = useState<AudienceSize>('friends');
   const [subtitles, setSubtitles] = useState<Subtitle[]>([]);
   const [mediaSources, setMediaSources] = useState<MediaSourceOption[]>([]);
@@ -531,12 +531,20 @@ function SubtitleModal({
                   orientation="vertical"
                 >
                   <Radio value="vrchat">VRChat cinema (paste link)</Radio>
-                  <Radio value="watchTogether">{playLabel} (browser sync)</Radio>
+                  <Radio value="watchTogether" isDisabled={!site.ociHlsFanoutEnabled}>
+                    {playLabel} (browser sync)
+                  </Radio>
                 </RadioGroup>
               ) : (
                 <p className="text-sm text-gray-300">
                   Start a <span className="font-medium text-white">{playLabel}</span> browser
                   sync room for this title.
+                </p>
+              )}
+
+              {!site.ociHlsFanoutEnabled && (
+                <p className="text-xs text-gray-400">
+                  {playLabel} is off: this server has no object storage set up for it.
                 </p>
               )}
 
@@ -684,6 +692,7 @@ function SubtitleModal({
                       {!watchTogether ? (
                         <Button
                           color="secondary"
+                          isDisabled={!site.ociHlsFanoutEnabled}
                           isLoading={watchLoading}
                           onPress={() => void startWatchTogether()}
                         >

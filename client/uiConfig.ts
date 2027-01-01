@@ -40,6 +40,8 @@ export interface UiConfig {
   albumRequestsEnabled: boolean;
   youtubePasteEnabled: boolean;
   youtubeAcquireEnabled: boolean;
+  visualsEnabled: boolean;
+  djAnalyzerEnabled: boolean;
   streamUrlDurations: StreamDurationOption[];
   streamUrlDefaultHours: number;
   streamUrlExtendedRoleGated: boolean;
@@ -71,11 +73,13 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
   albumRequestsEnabled: false,
   youtubePasteEnabled: true,
   youtubeAcquireEnabled: false,
+  visualsEnabled: true,
+  djAnalyzerEnabled: true,
   streamUrlDurations: [{ id: '24h', label: '24 hours', hours: 24, extended: false }],
   streamUrlDefaultHours: 24,
   streamUrlExtendedRoleGated: false,
   ociHlsFanoutEnabled: false,
-  ociHlsMaxSeconds: 120,
+  ociHlsMaxSeconds: 0,
 };
 
 export function discordChannelUrl(guildId: string, channelId: string): string {
@@ -157,6 +161,8 @@ export async function fetchUiConfig(): Promise<UiConfig> {
       albumRequestsEnabled: Boolean(data.albumRequestsEnabled),
       youtubePasteEnabled: data.youtubePasteEnabled !== false,
       youtubeAcquireEnabled: Boolean(data.youtubeAcquireEnabled),
+      visualsEnabled: data.visualsEnabled !== false,
+      djAnalyzerEnabled: data.djAnalyzerEnabled !== false,
       streamUrlDurations:
         streamUrlDurations.length > 0
           ? streamUrlDurations

@@ -87,7 +87,7 @@ docker compose exec bloomroom wget -qO- http://dj-analyze:8768/healthz
 
 Then record an album with **DJ join**. The check above does not test the token; a recording does.
 
-**Without it:** recording with matched tempo answers "DJ analyser is not configured". Straight cuts and crossfades work.
+**Without it:** **DJ mix**, **Matched fades** and the tempo options are greyed out and say why. Straight cuts and crossfades work.
 
 ## LumiBake visuals
 
@@ -132,7 +132,7 @@ docker compose logs bloomroom | grep "Visuals skipped"
 
 No output means the baker did the work.
 
-**Without it:** with no baker set, recording with visuals is refused ("Visualization baker is not configured"). With a baker set but unreachable, the recording **succeeds with cover art instead**, and only the log says why. Recordings with visuals take about 1.7 GB per hour of disk on the Bloomroom machine; see [bake storage](../deployment.md#bake-storage).
+**Without it:** with no baker set, **Add visualizations** is greyed out and says why. With a baker set but unreachable, the recording **succeeds with cover art instead**; the recording window and the tape list say so, and recording it again tries the visuals again. Recordings with visuals take about 1.7 GB per hour of disk on the Bloomroom machine; see [bake storage](../deployment.md#bake-storage).
 
 ## Object storage (Watch Together)
 
@@ -148,18 +148,15 @@ OCI_S3_SECRET_KEY=...
 OCI_S3_BUCKET=<bucket>
 OCI_S3_NAMESPACE=<your Oracle namespace, or any word elsewhere>
 OCI_PUBLIC_BASE=https://<public-address-of-the-bucket>
-OCI_HLS_MAX_SECONDS=0
 ```
 
-::: warning
-Without `OCI_HLS_MAX_SECONDS=0`, a room plays only the first **two minutes** of a film.
-:::
+A room plays the whole film. `OCI_HLS_MAX_SECONDS` caps the encoded length for test runs; leave it unset.
 
 Also set `OCI_S3_REGION` if your service needs one. Encoding runs on the Bloomroom machine; [dffmpeg](https://github.com/brwyatt/dffmpeg) (`DFFMPEG_*`) can spread it across others.
 
 **Check:** `/config` shows `"ociHlsFanoutEnabled":true` and `"ociHlsMaxSeconds":0`. Then create a room, open the guest link in a private window and press play.
 
-**Without it:** creating a room answers "Watch Together requires OCI HLS fan-out".
+**Without it:** the Watch Together choice is greyed out and says why.
 
 ## Movie and album requests
 

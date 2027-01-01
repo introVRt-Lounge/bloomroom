@@ -44,6 +44,8 @@ export interface ProxyOptions {
     mediaSourceId?: string;
     /** Local still-art MP4 from an album bake. When set, /v/:id serves this file. */
     bakedFilePath?: string;
+    /** Visuals were asked for and this file has cover art instead. */
+    visualsSkipped?: boolean;
 }
 
 export enum SubtitleMethod {

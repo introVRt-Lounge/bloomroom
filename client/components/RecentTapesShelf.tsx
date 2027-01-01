@@ -71,6 +71,7 @@ type Tape = {
   skipped: LedgerTrack[];
   timeline?: { dropped: Array<{ itemId: string; reason: string }> };
   visualize: boolean;
+  visualsSkipped?: boolean;
   crossfadeMs: number;
   /** Set while the tape is shown in the Discord Activity. */
   inDiscordAt?: string | null;
@@ -441,7 +442,7 @@ function RecentTapesShelf() {
                       : 'No longer plays'
                 }
                 state={tape.status}
-                visuals={tape.visualize}
+                visuals={tape.visualize && !tape.visualsSkipped}
                 crossfaded={tape.crossfadeMs > 0}
                 previewUrl={tape.proxyId ? `/v/${tape.proxyId}` : undefined}
               />
@@ -485,7 +486,7 @@ function RecentTapesShelf() {
                           }`,
                           when(tape.recordedAt),
                           tape.status === 'failed' ? 'Recording failed' : lifeLabel(tape),
-                          tape.visualize ? 'visuals' : null,
+                          tape.visualsSkipped ? 'cover art, visuals skipped' : tape.visualize ? 'visuals' : null,
                           tape.crossfadeMs > 0 ? 'crossfaded' : null,
                         ]
                           .filter(Boolean)

@@ -48,6 +48,8 @@ export type LedgerEntry = {
     recorded: LedgerTrack[];
     skipped: LedgerTrack[];
     visualize: boolean;
+    /** Visuals were asked for and the tape has cover art instead. */
+    visualsSkipped?: boolean;
     crossfadeMs: number;
     proxyId: string | null;
     recordedAt: string;
@@ -188,6 +190,8 @@ export function ledgerEntryFromJob(job: AudioJobRecord): LedgerEntry {
         recorded,
         skipped,
         visualize: visual.visualize,
+        // The one warning a recording job carries is dropped visuals.
+        ...(visual.visualize && job.warning ? { visualsSkipped: true } : {}),
         crossfadeMs: fade.crossfadeMs,
         proxyId: job.result?.proxyId ?? null,
         recordedAt: job.updatedAt || job.createdAt,
