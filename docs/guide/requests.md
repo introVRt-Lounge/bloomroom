@@ -2,7 +2,7 @@
 
 Requests are off until you configure them. When they are on, the header gains a **Requests** place beside Watch and Listen, where people ask for a movie or album and see what is still wanted.
 
-Set these in `.env`, and add each name to the `environment:` list of the `bloomroom` service:
+Set these in `.env`. [Maximal setup](maximal.md#movie-and-album-requests) has the steps and the check.
 
 | Feature | Settings | Details |
 | --- | --- | --- |

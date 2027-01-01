@@ -12,7 +12,7 @@ hero:
       text: Set it up
       link: /guide/setup
     - theme: alt
-      text: What you need
+      text: Choose your setup
       link: /guide/what-you-need
 features:
   - title: Watch

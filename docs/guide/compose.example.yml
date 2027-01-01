@@ -15,23 +15,14 @@ services:
       - "4000:4000"
     volumes:
       - bloomroom-data:/data
+    # Optional settings you later add to .env reach Bloomroom through this.
+    env_file: .env
     environment:
-      JELLYFIN_HOST: http://jellyfin:8096
+      JELLYFIN_HOST: ${JELLYFIN_HOST:-http://jellyfin:8096}
       JELLYFIN_USERNAME: ${JELLYFIN_USERNAME:?}
       JELLYFIN_PASSWORD: ${JELLYFIN_PASSWORD:?}
       PROXY_STORE_PATH: /data/proxies.json
-      DJ_ANALYZE_URL: http://dj-analyze:8768
-      DJ_ANALYZE_TOKEN: ${DJ_ANALYZE_TOKEN:?}
-
-  dj-analyze:
-    image: ghcr.io/introvrt-lounge/bloomroom-dj-analyze:master
-    restart: unless-stopped
-    environment:
-      DJ_ANALYZE_TOKEN: ${DJ_ANALYZE_TOKEN:?}
-    volumes:
-      - dj-analyze-cache:/cache
 
 volumes:
   jellyfin-config:
   bloomroom-data:
-  dj-analyze-cache:

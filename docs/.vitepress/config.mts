@@ -1,5 +1,6 @@
 import { defineConfig, type HeadConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
+import llmstxt from "vitepress-plugin-llms";
 
 const repo = "https://github.com/introVRt-Lounge/bloomroom";
 const site = "https://introvrt-lounge.github.io/bloomroom/";
@@ -31,6 +32,8 @@ export default withMermaid(
                 ["meta", { name: "twitter:card", content: "summary_large_image" }],
             ];
         },
+        // llms.txt, llms-full.txt and a .md copy of each page (llmstxt.org), built from these pages.
+        vite: { plugins: [llmstxt({ domain: "https://introvrt-lounge.github.io", customLLMsTxtTemplate: "# {title}\n\n{description}\n\n{details}\n\n{toc}", details: "Install with the minimal setup first, then add services from the maximal setup. Run each check before calling it installed.", ignoreFiles: ["terms.md", "privacy.md"] })] },
         // Local addresses in setup steps are not pages.
         ignoreDeadLinks: "localhostLinks",
         markdown: {
@@ -61,8 +64,9 @@ export default withMermaid(
                 {
                     text: "Start",
                     items: [
-                        { text: "What you need", link: "/guide/what-you-need" },
-                        { text: "Set up", link: "/guide/setup" },
+                        { text: "Choose your setup", link: "/guide/what-you-need" },
+                        { text: "Minimal setup", link: "/guide/setup" },
+                        { text: "Maximal setup", link: "/guide/maximal" },
                         { text: "Troubleshooting", link: "/guide/troubleshooting" },
                     ],
                 },
