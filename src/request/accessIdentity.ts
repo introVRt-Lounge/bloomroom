@@ -8,6 +8,7 @@
 import { createHash } from "crypto";
 import fetch from "node-fetch";
 import { discordPicture, type Person } from "../audio/tapeContributors";
+import { requestHostname, SITE_PROFILES } from "../webserver/siteProfile";
 
 export interface AccessIdentity {
     discordUserId: string;
@@ -22,7 +23,7 @@ export interface AccessRequestLike {
     header(name: string): string | undefined;
 }
 
-type IdentityFetcher = (token: string) => Promise<Record<string, unknown> | null>;
+type IdentityFetcher = (token: string, req?: AccessRequestLike) => Promise<Record<string, unknown> | null>;
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const DEFAULT_IDENTITY_URLS = [
@@ -189,13 +190,30 @@ export function identityFromRequestHeaders(headers: {
     return identityFromAccessJwt(jwt);
 }
 
-function identityUrls(): string[] {
+/** Our own site hosts: the only ones a token is ever sent to, whatever Host header arrives. */
+const SITE_HOSTS = new Set(
+    SITE_PROFILES.flatMap((site) => site.hosts).filter((host) => host !== "localhost" && host !== "127.0.0.1"),
+);
+
+/**
+ * Where to ask about a token. Each hostname is its own Access application, so
+ * the one the request came in on goes first; the rest are fallbacks.
+ */
+export function identityUrls(req?: AccessRequestLike): string[] {
+    const host = req ? requestHostname({ get: (name: string) => req.header(name) }) : "";
     const override = (process.env.CF_ACCESS_IDENTITY_URL || "").trim();
-    return override ? [override, ...DEFAULT_IDENTITY_URLS] : DEFAULT_IDENTITY_URLS;
+    const urls = [
+        override,
+        SITE_HOSTS.has(host) ? `https://${host}/cdn-cgi/access/get-identity` : "",
+        ...DEFAULT_IDENTITY_URLS,
+    ];
+    return [...new Set(urls.filter(Boolean))];
 }
 
-async function defaultFetchIdentity(token: string): Promise<Record<string, unknown> | null> {
-    for (const url of identityUrls()) {
+async function defaultFetchIdentity(token: string, req?: AccessRequestLike): Promise<Record<string, unknown> | null> {
+    const refusals: string[] = [];
+    for (const url of identityUrls(req)) {
+        const { host } = new URL(url);
         try {
             const response = await fetch(url, {
                 timeout: 5000,
@@ -204,15 +222,21 @@ async function defaultFetchIdentity(token: string): Promise<Record<string, unkno
                     accept: "application/json",
                 },
             });
-            if (!response.ok) continue;
+            if (!response.ok) {
+                refusals.push(`${host} answered ${response.status}`);
+                continue;
+            }
             const parsed = await response.json();
             if (parsed && typeof parsed === "object") {
                 return parsed as Record<string, unknown>;
             }
-        } catch {
-            continue;
+            refusals.push(`${host} sent no document`);
+        } catch (err) {
+            refusals.push(`${host} failed (${err instanceof Error ? err.name : "unknown"})`);
         }
     }
+    // Never the token or anything from it.
+    console.warn(`Access identity lookup failed: ${refusals.join("; ")}`);
     return null;
 }
 
@@ -239,13 +263,13 @@ export async function accessIdentityDocument(req: AccessRequestLike): Promise<Re
     const token = accessTokenFromRequest(req);
     if (!token) return null;
     try {
-        return await (identityFetcher || defaultFetchIdentity)(token);
+        return await (identityFetcher || defaultFetchIdentity)(token, req);
     } catch {
         return null;
     }
 }
 
-async function identityFromAccessEndpoint(token: string): Promise<AccessIdentity | null> {
+async function identityFromAccessEndpoint(token: string, req: AccessRequestLike): Promise<AccessIdentity | null> {
     const now = Date.now();
     for (const [cachedKey, row] of identityCache) {
         if (row.expiresAt <= now) identityCache.delete(cachedKey);
@@ -257,7 +281,7 @@ async function identityFromAccessEndpoint(token: string): Promise<AccessIdentity
     const fetcher = identityFetcher || defaultFetchIdentity;
     let identity: AccessIdentity | null = null;
     try {
-        const doc = await fetcher(token);
+        const doc = await fetcher(token, req);
         identity = identityFromAccessIdentity(doc);
     } catch {
         identity = null;
@@ -278,7 +302,7 @@ export async function identityFromRequest(req: AccessRequestLike): Promise<Acces
     const payload = decodeAccessJwtPayload(token);
     if (!payload || tokenExpired(payload)) return null;
 
-    return identityFromAccessEndpoint(token);
+    return identityFromAccessEndpoint(token, req);
 }
 
 /**
@@ -291,7 +315,7 @@ export async function contributorFromRequest(req: AccessRequestLike): Promise<Pe
     let identity = await identityFromRequest(req);
     // Access trims custom claims from a large token; the identity document has them.
     if (identity && !(identity.displayName && identity.picture)) {
-        const full = await identityFromAccessEndpoint(token);
+        const full = await identityFromAccessEndpoint(token, req);
         if (full) identity = { ...full, ...identity };
     }
     if (!identity) return null;

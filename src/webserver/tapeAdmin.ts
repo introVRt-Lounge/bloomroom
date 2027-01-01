@@ -11,10 +11,20 @@ export async function isTapeAdmin(
 ): Promise<boolean> {
     const site = resolveSiteProfileFromHeaders(req.headers);
     if (!site.features.listen || !site.tapeAdminRoleIds.length) return false;
-    const fields = (await accessIdentityDocument(req))?.oidc_fields;
-    if (!fields || typeof fields !== "object") return false;
+    const refuse = (why: string) => {
+        console.log(`No tape delete on this request: ${why}`);
+        return false;
+    };
+    const document = await accessIdentityDocument(req);
+    if (!document) return refuse("Access gave no identity document");
+    const fields = document.oidc_fields;
+    if (!fields || typeof fields !== "object") return refuse("the identity document has no OIDC claims");
     const roles = (fields as Record<string, unknown>)[`roles:${site.discordGuildId}`];
-    return Array.isArray(roles) && roles.some((role) => site.tapeAdminRoleIds.includes(String(role)));
+    if (!Array.isArray(roles)) return refuse("the identity document lists no roles for this server");
+    return (
+        roles.some((role) => site.tapeAdminRoleIds.includes(String(role))) ||
+        refuse(`none of ${roles.length} roles is an admin role`)
+    );
 }
 
 export function registerTapeDelete(app: Express): void {

@@ -202,3 +202,21 @@ describe("album lookup identity", () => {
         }
     });
 });
+
+describe("where a token is looked up", () => {
+    const { identityUrls } = require("../dist/request/accessIdentity");
+    const from = (headers) => identityUrls({ header: (name) => headers[name] });
+    const own = (host) => `https://${host}/cdn-cgi/access/get-identity`;
+
+    it("asks the host the request came in on first, keeping the fallbacks", () => {
+        const urls = from({ host: "bloomroom.introvrtlounge.com" });
+        assert.equal(urls[0], own("bloomroom.introvrtlounge.com"));
+        assert.deepEqual(urls.slice(1), identityUrls());
+    });
+
+    it("never sends a token to a host that is not one of ours", () => {
+        for (const host of ["evil.example", "bloomroom.introvrtlounge.com.evil.example", "localhost:4000"]) {
+            assert.deepEqual(from({ "x-forwarded-host": host }), identityUrls(), host);
+        }
+    });
+});
