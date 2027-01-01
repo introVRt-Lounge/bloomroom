@@ -42,7 +42,7 @@ function timeLeft(expiresAt?: string | null): string {
     if (!Number.isFinite(ms)) return "On the shelf";
     const hours = Math.round(ms / 3_600_000);
     if (hours < 1) return "Less than an hour left";
-    if (hours < 48) return `${hours} hours left`;
+    if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
     return `${Math.round(hours / 24)} days left`;
 }
 
@@ -75,7 +75,7 @@ function Shelf({ view, actions }: { view: ShelfView; actions: Actions }) {
             {tapes && !tapes.length && (
                 <p className="muted">
                     No tapes here yet. {building === null ? "" : "Make one, or "}
-                    {building === null ? "Press" : "press"} Share in Discord on a tape in the Bloomroom web app.
+                    {building === null ? "Press" : "press"} Show in Discord on a tape in the Bloomroom web app.
                 </p>
             )}
             <ul className="shelf">

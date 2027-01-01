@@ -266,7 +266,7 @@ test("shows what the stickers look like", async ({ page }) => {
     }
 });
 
-test("a tape is shared to the Discord Activity and taken back", async ({ page }) => {
+test("a tape is shown in the Discord Activity and taken back", async ({ page }) => {
     const rows = TAPES.map((t) => ({ ...t })) as Array<Record<string, unknown>>;
     rows[3].inDiscordAt = new Date().toISOString();
     const shelf = await open(page, rows as typeof TAPES);
@@ -281,12 +281,12 @@ test("a tape is shared to the Discord Activity and taken back", async ({ page })
     });
     await page.reload();
     const items = shelf.locator("li:has(> .cassette)");
-    await expect(items.nth(3)).toContainText("Shared, but expired: not showing in Discord");
-    // Only a live tape can be shared.
-    await expect(items.nth(2).getByRole("button", { name: "Share in Discord" })).toHaveCount(0);
-    await items.nth(0).getByRole("button", { name: "Share in Discord" }).click();
-    await expect(items.nth(0)).toContainText("Shared in Discord");
-    await page.screenshot({ path: "test-results/share-in-discord.png", fullPage: true });
-    await items.nth(0).getByRole("button", { name: "Stop sharing" }).click();
-    await expect(items.nth(0).getByRole("button", { name: "Share in Discord" })).toBeVisible();
+    await expect(items.nth(3)).toContainText("Expired: not showing in Discord");
+    // Only a live tape can be shown there.
+    await expect(items.nth(2).getByRole("button", { name: "Show in Discord" })).toHaveCount(0);
+    await items.nth(0).getByRole("button", { name: "Show in Discord" }).click();
+    await expect(items.nth(0)).toContainText("Showing in Discord");
+    await page.screenshot({ path: "test-results/show-in-discord.png", fullPage: true });
+    await items.nth(0).getByRole("button", { name: "Hide from Discord" }).click();
+    await expect(items.nth(0).getByRole("button", { name: "Show in Discord" })).toBeVisible();
 });
